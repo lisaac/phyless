@@ -170,7 +170,7 @@ func busyboxMount(ctx context.Context, cli client.APIClient) (mount.Mount, error
 		return mount.Mount{}, err
 	}
 	resp, err := createDebug(ctx, cli, HelperName("busybox-init", ""), &container.Config{
-		Cmd:    []string{"/bin/busybox"},
+		Cmd:    []string{"/bin/busybox", "true"},
 		Labels: map[string]string{docker.RoleLabel: Role},
 	}, &container.HostConfig{NetworkMode: "none", Mounts: []mount.Mount{{
 		Type: mount.TypeVolume, Source: a.volume(), Target: "/bin",
@@ -179,11 +179,33 @@ func busyboxMount(ctx context.Context, cli client.APIClient) (mount.Mount, error
 	if err != nil {
 		return mount.Mount{}, fmt.Errorf("创建 busybox 卷失败: %w", err)
 	}
-	// Created, never started: the copy happens at create. Keep the volume.
+	// Docker copies the image's /bin into the empty volume at create, Podman
+	// only on first mount (start), so run it once; then drop it, keep the volume.
+	runErr := runToExit(ctx, cli, resp.ID)
 	if _, err := cli.ContainerRemove(context.WithoutCancel(ctx), resp.ID, client.ContainerRemoveOptions{Force: true}); err != nil {
 		return mount.Mount{}, err
 	}
+	if runErr != nil {
+		_, _ = cli.VolumeRemove(context.WithoutCancel(ctx), a.volume(), client.VolumeRemoveOptions{Force: true})
+		return mount.Mount{}, fmt.Errorf("初始化 busybox 卷失败: %w", runErr)
+	}
 	return m, nil
+}
+
+func runToExit(ctx context.Context, cli client.APIClient, id string) error {
+	if _, err := cli.ContainerStart(ctx, id, client.ContainerStartOptions{}); err != nil {
+		return err
+	}
+	w := cli.ContainerWait(ctx, id, client.ContainerWaitOptions{Condition: container.WaitConditionNotRunning})
+	select {
+	case r := <-w.Result:
+		if r.StatusCode != 0 {
+			return fmt.Errorf("exit code %d", r.StatusCode)
+		}
+		return nil
+	case err := <-w.Error:
+		return err
+	}
 }
 
 func rootfsTar(bin []byte) ([]byte, error) {

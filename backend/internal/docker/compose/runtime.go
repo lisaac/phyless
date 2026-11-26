@@ -23,6 +23,8 @@ import (
 	"github.com/moby/moby/api/types/registry"
 	"github.com/moby/moby/client"
 	"github.com/spf13/pflag"
+
+	"phyless/backend/internal/docker"
 )
 
 // Runtime owns the process-scoped Docker CLI state needed by Compose and
@@ -41,8 +43,38 @@ type Runtime struct {
 	baseConfig   *configfile.ConfigFile
 	// buildKit: build in-process through the daemon's BuildKit (buildkit.go).
 	// False only for daemons without it (Windows) or DOCKER_BUILDKIT=0; those
-	// fall back to Compose's classic builder.
+	// fall back to Compose's classic builder. Podman is decided per build, see
+	// builder.
 	buildKit bool
+}
+
+type builderKind int
+
+const (
+	builderClassic  builderKind = iota // Compose's own classic builder
+	builderBuildKit                    // buildkit.go
+	builderBuildah                     // buildah.go: Podman's compat /build
+)
+
+// builder picks how this build runs. Podman advertises the classic builder
+// (Builder-Version: 1) yet the CLI's BuildKitEnabled still says true on Linux,
+// so the daemon is asked at build time; that also survives phyless starting
+// before the daemon does.
+func (r *Runtime) builder(ctx context.Context) (builderKind, error) {
+	if !r.buildKit {
+		return builderClassic, nil
+	}
+	if os.Getenv("DOCKER_BUILDKIT") != "" { // explicit opt-in wins, as in the CLI
+		return builderBuildKit, nil
+	}
+	engine, err := docker.DetectEngine(ctx, r.client)
+	if err != nil {
+		return 0, fmt.Errorf("detect container engine: %w", err)
+	}
+	if engine.Podman() {
+		return builderBuildah, nil
+	}
+	return builderBuildKit, nil
 }
 
 // NewRuntime initializes the official Docker CLI once against the already

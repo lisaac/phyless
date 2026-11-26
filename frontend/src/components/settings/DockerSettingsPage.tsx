@@ -1,4 +1,4 @@
-import { Component, Show, createSignal, onMount } from "solid-js";
+import { Component, For, Show, createSignal, onMount } from "solid-js";
 import { request } from "../../api/client";
 import { queued } from "../../stores/taskQueue";
 import { cancelDockerServerRequests, dockerServerChanged } from "../../stores/dockerServer";
@@ -11,6 +11,13 @@ import type { DockerServer, DockerSettings } from "../../types";
 type Form = { name: string; host: string; tls: boolean; ca_pem: string; cert_pem: string; key_pem: string };
 
 const emptyForm = (): Form => ({ name: "", host: "", tls: false, ca_pem: "", cert_pem: "", key_pem: "" });
+
+// Podman's Docker-compatible API sockets (docs/podman.md).
+const hostPresets = [
+  { label: "Docker", host: "unix:///var/run/docker.sock" },
+  { label: "Podman（root）", host: "unix:///run/podman/podman.sock" },
+  { label: "Podman（rootless）", host: "unix:///run/user/1000/podman/podman.sock" },
+];
 
 export const DockerSettingsPage: Component = () => {
   const [settings, setSettings] = createSignal<DockerSettings>({ servers: [], active_id: "" });
@@ -120,6 +127,13 @@ export const DockerSettingsPage: Component = () => {
           Docker API 地址
           <input class={`mt-1 ${fieldCls}`} placeholder="留空使用本机 Docker，或 tcp://docker.example.com:2375、unix:///var/run/docker.sock" value={form().host} onInput={(e) => setText("host", e.currentTarget.value)} />
         </label>
+        <div class="-mt-2 mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
+          <span>常用：</span>
+          <For each={hostPresets}>
+            {(p) => <button type="button" class="text-zinc-400 underline hover:text-zinc-200" title={p.host} onClick={() => setText("host", p.host)}>{p.label}</button>}
+          </For>
+          <span>Podman 需先执行 systemctl [--user] enable --now podman.socket；rootless 路径里的 1000 换成实际 UID</span>
+        </div>
         <label class="flex items-center gap-2 text-sm text-zinc-300">
           <input type="checkbox" checked={form().tls} onChange={(e) => setForm((f) => ({ ...f, tls: e.currentTarget.checked }))} />
           使用 TLS（通常为 tcp://host:2376）

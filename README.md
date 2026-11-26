@@ -19,7 +19,7 @@
 
 ## 快速开始
 
-前提：服务器上已运行 Docker Engine（19.03 及以上，即 API 1.40+），除此之外不需要任何东西。
+前提：服务器上已运行 Docker Engine（19.03 及以上，即 API 1.40+），或 Podman 5.0 及以上（见 [使用 Podman](#使用-podman)），除此之外不需要任何东西。
 
 **用容器运行：**
 
@@ -261,6 +261,32 @@ services:
 在「设置 → Docker 连接」添加 `tcp://<主机>:2375`（或启用 TLS 并填写证书），保存后切换即可。远程主机需要自行开放 Docker API，务必配 TLS 或限定内网访问。
 
 也可以填 `unix:///path/to/docker.sock` 连接非默认位置的 Socket，例如 rootless Docker 的 `unix:///run/user/1000/docker.sock`，或经 SSH 转发来的远程 Socket（见 [作为客户端使用](#作为客户端使用)）。
+
+### 使用 Podman
+
+phyless 通过 Podman 的 Docker 兼容 API 管理 Podman（5.0 及以上）。不需要额外组件，二进制只增加约 44 KB。先开启 Socket：
+
+```bash
+sudo systemctl enable --now podman.socket
+```
+
+rootless：
+
+```bash
+systemctl --user enable --now podman.socket
+```
+
+然后在「Docker 连接」里选 `unix:///run/podman/podman.sock`（root），或 `unix:///run/user/<UID>/podman/podman.sock`（rootless）。以容器方式运行 phyless 时，把这个 Socket 挂载为容器里的 `/var/run/docker.sock`；SELinux 主机还要加 `--security-opt label=disable`。
+
+和 Docker 不同的地方（总览页连上 Podman 后会显示提示）：
+
+- **重启策略**：`always`、`unless-stopped` 在宿主机重启后要靠 `podman-restart.service` 才会生效（`systemctl [--user] enable podman-restart`；rootless 还要 `loginctl enable-linger`）。phyless 自己的容器也一样。
+- **健康检查**：依赖宿主机的 systemd 定时器。没有 systemd 时健康状态一直是 starting，`depends_on: service_healthy` 会卡住。
+- **Compose 构建**：用 Podman 内置的 Buildah 构建，支持 build secrets、`additional_contexts`、`RUN --mount`；不支持 `build.ssh`、远程构建上下文和一次构建多个平台。
+- **rootless**：不能绑定 1024 以下的端口；宿主机不能直接访问容器 IP；资源限制需要 cgroup v2 并把控制器委派给用户。
+- Pod 的 infra 容器会出现在容器列表里；Python 版 podman-compose 创建的项目不会归入 Compose 页。
+
+调研依据和更多细节见 [docs/podman.md](docs/podman.md)。
 
 ### 部署参数
 

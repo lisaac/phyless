@@ -93,13 +93,14 @@ func (f *fakeClient) ContainerCreate(_ context.Context, o client.ContainerCreate
 	if strings.HasPrefix(c.Image, "phyless-debug:") && !f.imported {
 		return client.ContainerCreateResult{}, cerrdefs.ErrNotFound.WithMessage("No such image")
 	}
-	for _, m := range h.Mounts {
-		if m.Target == "/bin" { // populating the busybox volume
-			f.volume = true
-		}
-	}
 	f.creates, f.hosts = append(f.creates, c), append(f.hosts, h)
 	return client.ContainerCreateResult{ID: "c" + string(rune('0'+len(f.creates)))}, nil
+}
+
+func (f *fakeClient) ContainerWait(context.Context, string, client.ContainerWaitOptions) client.ContainerWaitResult {
+	r := make(chan container.WaitResponse, 1)
+	r <- container.WaitResponse{}
+	return client.ContainerWaitResult{Result: r}
 }
 
 func (f *fakeClient) ContainerAttach(context.Context, string, client.ContainerAttachOptions) (client.ContainerAttachResult, error) {
@@ -110,6 +111,15 @@ func (f *fakeClient) ContainerAttach(context.Context, string, client.ContainerAt
 func (f *fakeClient) ContainerStart(_ context.Context, id string, _ client.ContainerStartOptions) (client.ContainerStartResult, error) {
 	f.mu.Lock()
 	f.startedIDs = append(f.startedIDs, id)
+	// Podman semantics (stricter than Docker's copy-at-create): an empty
+	// volume is populated from the image only when a container mounting it starts.
+	if i := int(id[len(id)-1] - '1'); i >= 0 && i < len(f.hosts) {
+		for _, m := range f.hosts[i].Mounts {
+			if m.Target == "/bin" {
+				f.volume = true
+			}
+		}
+	}
 	f.mu.Unlock()
 	return client.ContainerStartResult{}, nil
 }
@@ -229,7 +239,7 @@ func TestPoolSharesOneBrowseContainerAcrossConcurrentListings(t *testing.T) {
 	if !host.AutoRemove || host.NetworkMode != "none" || len(host.Mounts) != 1 || !host.Mounts[0].ReadOnly || host.Mounts[0].Target != "/.phyless" {
 		t.Fatalf("browse host %+v", host)
 	}
-	// The volume was empty: one populating container, created then removed.
+	// The volume was empty: one populating container, run to exit then removed.
 	if !f.volume || len(f.creates) != 2 || len(f.removed) != 1 {
 		t.Fatalf("populate: volume=%v creates=%d removed=%v", f.volume, len(f.creates), f.removed)
 	}

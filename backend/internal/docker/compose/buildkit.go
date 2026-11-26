@@ -313,6 +313,11 @@ func cacheEntries(specs []string) ([]bkclient.CacheOptionsEntry, error) {
 }
 
 func ulimitAttr(ulimits map[string]*composetypes.UlimitsConfig) string {
+	return strings.Join(ulimitList(ulimits), ",")
+}
+
+// ulimitList renders ulimits as sorted "name=soft:hard" entries.
+func ulimitList(ulimits map[string]*composetypes.UlimitsConfig) []string {
 	var parts []string
 	for name, u := range ulimits {
 		if u == nil {
@@ -325,12 +330,12 @@ func ulimitAttr(ulimits map[string]*composetypes.UlimitsConfig) string {
 		parts = append(parts, fmt.Sprintf("%s=%d:%d", name, soft, hard))
 	}
 	slices.Sort(parts)
-	return strings.Join(parts, ",")
+	return parts
 }
 
 // secretStore resolves build secrets from the project definition only:
 // file, project environment or inline content — never phyless's own env.
-func secretStore(project *composetypes.Project, refs []composetypes.ServiceSecretConfig) (secrets.SecretStore, error) {
+func secretStore(project *composetypes.Project, refs []composetypes.ServiceSecretConfig) (mapSecrets, error) {
 	m := make(mapSecrets, len(refs))
 	for _, ref := range refs {
 		def, ok := project.Secrets[ref.Source]

@@ -12,8 +12,10 @@ vi.mock("../../api/client", () => ({
   setToken: apiMock.setToken,
 }));
 
+let info: Record<string, unknown>;
+
 beforeEach(() => {
-  const info = {
+  info = {
     host_name: "docker-host", server_version: "28.0.1", api_version: "1.50", min_api_version: "1.24",
     operating_system: "Ubuntu 24.04", os_type: "linux", architecture: "amd64", kernel_version: "6.8",
     n_cpu: 8, mem_total: 16_000_000_000, n_goroutines: 42, n_fds: 99, docker_root_dir: "/var/lib/docker",
@@ -42,5 +44,17 @@ describe("OverviewPage", () => {
     expect(screen.getByText("16.0 GB")).toBeTruthy();
     expect(screen.getByText("/var/lib/docker")).toBeTruthy();
     expect(screen.getByText("120 GB")).toBeTruthy();
+    expect(screen.queryByText(/podman-restart/)).toBeNull();
+  });
+
+  it("names Podman and explains its rootless differences", async () => {
+    info = { ...info, server_version: "5.0.0", engine: { kind: "podman", version: "6.2.1", rootless: true } };
+    render(() => <OverviewPage />);
+
+    await screen.findByText("Podman 信息");
+    expect(screen.getByText("6.2.1")).toBeTruthy();
+    expect(screen.getByText("rootless")).toBeTruthy();
+    expect(screen.getByText(/podman-restart\.service（rootless 还需 loginctl enable-linger）/)).toBeTruthy();
+    expect(screen.getByText(/不能绑定 1024 以下端口/)).toBeTruthy();
   });
 });

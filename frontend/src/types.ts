@@ -119,6 +119,7 @@ export interface DockerInfo {
   logging_driver: string;
   default_runtime: string;
   live_restore: boolean;
+  engine?: { kind: "docker" | "podman"; version: string; rootless: boolean };
 }
 
 export interface AuditEntry {

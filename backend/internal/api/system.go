@@ -32,6 +32,9 @@ type dockerInfoResponse struct {
 	LoggingDriver    string `json:"logging_driver"`
 	DefaultRuntime   string `json:"default_runtime"`
 	LiveRestore      bool   `json:"live_restore"`
+	// Engine lets the UI explain engine-specific behaviour (Podman restart
+	// policies, rootless networking); see docs/podman.md.
+	Engine docker.Engine `json:"engine"`
 }
 
 // handleSystemInfo returns the small, non-secret part of Docker's daemon
@@ -73,6 +76,7 @@ func (s *Server) handleSystemInfo(w http.ResponseWriter, r *http.Request) {
 		LoggingDriver:    info.LoggingDriver,
 		DefaultRuntime:   info.DefaultRuntime,
 		LiveRestore:      info.LiveRestoreEnabled,
+		Engine:           docker.EngineFrom(version, info),
 	})
 }
 
