@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -79,9 +80,16 @@ func (c *Client) PodAction(ctx context.Context, name, verb string) error {
 		return fmt.Errorf("unknown pod action %q", verb)
 	}
 	err := c.call(ctx, http.MethodPost, "/pods/"+url.PathEscape(name)+"/"+verb, nil, nil, nil, nil)
-	if se, ok := err.(*docker.StatusError); ok && se.Code == http.StatusConflict {
-		// libpod answers 409 with per-container errors that JSON-encode as {}.
-		return fmt.Errorf("Pod 中部分容器%s失败，请查看各容器日志", verbLabel[verb])
+	var se *docker.StatusError
+	if errors.As(err, &se) {
+		switch {
+		case se.Code == http.StatusNotModified: // start/stop: already in that state
+			return nil
+		case se.Code == http.StatusConflict && strings.Contains(se.Message, `"Errs"`):
+			// A per-container report whose errors JSON-encode as {}; a plain
+			// 409 (kill with nothing running) keeps its message.
+			return fmt.Errorf("Pod 中部分容器%s失败，请查看各容器日志", verbLabel[verb])
+		}
 	}
 	return err
 }
@@ -160,7 +168,16 @@ func (c *Client) RemoveQuadlet(ctx context.Context, name string, force bool) err
 	if force {
 		q.Set("force", "true")
 	}
-	return c.call(ctx, http.MethodDelete, "/quadlets/"+url.PathEscape(name), q, nil, nil, nil)
+	// Failures other than "missing" or "running without force" come back as
+	// 200 with a report; its errors JSON-encode as {}.
+	var report struct{ Errors map[string]json.RawMessage }
+	if err := c.call(ctx, http.MethodDelete, "/quadlets/"+url.PathEscape(name), q, nil, nil, &report); err != nil {
+		return err
+	}
+	if len(report.Errors) > 0 {
+		return fmt.Errorf("删除 quadlet %s 失败，请查看 Podman 服务日志", name)
+	}
+	return nil
 }
 
 // checkQuadletName keeps names to one plain file name; Podman validates the

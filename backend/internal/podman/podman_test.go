@@ -37,6 +37,11 @@ func TestPods(t *testing.T) {
 		case strings.HasSuffix(r.URL.Path, "/start"):
 			w.WriteHeader(http.StatusConflict)
 			_, _ = io.WriteString(w, `{"Errs":[{}],"Id":"p1"}`)
+		case strings.HasSuffix(r.URL.Path, "/stop"): // pod not running
+			w.WriteHeader(http.StatusNotModified)
+		case strings.HasSuffix(r.URL.Path, "/kill"):
+			w.WriteHeader(http.StatusConflict)
+			_, _ = io.WriteString(w, `{"cause":"x","message":"cannot kill a pod with no running containers: p1","response":409}`)
 		default:
 			_, _ = io.WriteString(w, `{}`)
 		}
@@ -50,7 +55,10 @@ func TestPods(t *testing.T) {
 		t.Errorf("409 = %v", err)
 	}
 	if err := c.PodAction(ctx, "web", "stop"); err != nil {
-		t.Error(err)
+		t.Errorf("304 = %v", err)
+	}
+	if err := c.PodAction(ctx, "web", "kill"); err == nil || !strings.Contains(err.Error(), "no running containers") {
+		t.Errorf("409 with a message = %v", err)
 	}
 	if err := c.PodAction(ctx, "web", "rm"); err == nil {
 		t.Error("unknown verb accepted")
@@ -58,7 +66,7 @@ func TestPods(t *testing.T) {
 	if err := c.RemovePod(ctx, "web", true); err != nil {
 		t.Error(err)
 	}
-	want := []string{"GET /v4.0.0/libpod/pods/json", "POST /v4.0.0/libpod/pods/web/start", "POST /v4.0.0/libpod/pods/web/stop", "DELETE /v4.0.0/libpod/pods/web?force=true"}
+	want := []string{"GET /v4.0.0/libpod/pods/json", "POST /v4.0.0/libpod/pods/web/start", "POST /v4.0.0/libpod/pods/web/stop", "POST /v4.0.0/libpod/pods/web/kill", "DELETE /v4.0.0/libpod/pods/web?force=true"}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("requests:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
@@ -82,6 +90,9 @@ func TestQuadlets(t *testing.T) {
 				installed[h.Name] = string(b)
 			}
 			_, _ = io.WriteString(w, `{"InstalledQuadlets":{}}`)
+		case r.Method == http.MethodDelete && r.URL.Query().Get("force") == "true":
+			// libpod reports per-quadlet failures in a 200 body; errors encode as {}.
+			_, _ = io.WriteString(w, `{"Removed":[],"Errors":{"web.container":{}}}`)
 		case r.Method == http.MethodDelete:
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = io.WriteString(w, `{"cause":"x","message":"quadlet web.container is running and force is not set","response":400}`)
@@ -106,6 +117,9 @@ func TestQuadlets(t *testing.T) {
 	var se *docker.StatusError
 	if err := c.RemoveQuadlet(ctx, "web.container", false); !errors.As(err, &se) || !strings.Contains(se.Message, "force is not set") {
 		t.Errorf("remove error = %v", err)
+	}
+	if err := c.RemoveQuadlet(ctx, "web.container", true); err == nil {
+		t.Error("remove with errors in a 200 report: want an error")
 	}
 	for _, bad := range []string{"", "../x.container", "a/b.container", ".hidden.container"} {
 		if err := c.InstallQuadlet(ctx, bad, "", false); err == nil {
