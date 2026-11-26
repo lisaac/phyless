@@ -170,7 +170,7 @@
 
 | 项 | 位置 | 说明 |
 |---|---|---|
-| 引擎识别 | `docker/engine_kind.go` | `Engine{Kind, Version, Rootless}`，依据 `/version` 的 `Podman Engine` 组件和 `/info` 的 `name=rootless`。**不缓存**：只在构建和总览时查询，省掉 daemon 重启、切换服务器时的失效处理。§9.2 的能力表目前只落地了这三个字段，其余能力等有调用方时再加 |
+| 引擎识别 | `docker/engine_kind.go` | `Engine{Kind, Version, Rootless}`，依据 `/version` 的 `Podman Engine` 组件和 `/info` 的 `name=rootless`。**不缓存**：构建前只查 `/version`（同时完成 API 版本协商），总览页从已有的 `/version`、`/info` 结果里推出；省掉 daemon 重启、切换服务器时的缓存失效处理。§9.2 的能力表目前只落地了这三个字段，其余能力等有调用方时再加 |
 | 构建路径 | `compose/runtime.go` 的 `builder`、`compose/ops.go` | 每次构建时决定：`DOCKER_BUILDKIT=0` 或 Windows 走经典构建器；显式设置了 `DOCKER_BUILDKIT` 走 BuildKit；否则问 daemon，Podman 走 Buildah，其余走 BuildKit。没有 `build:` 的项目不会多发请求 |
 | Buildah 构建 | `compose/buildah.go` | 用 multipart 上传 `MainContext`（应用 .dockerignore）和本地额外上下文 `build-context-<名字>`；`service:`、`docker-image://` 映射为 `image:`，远程地址映射为 `url:`。secrets 以扁平文件名放进上下文根目录，Podman 会在构建前把它移出上下文。内联或位于上下文之外的 Dockerfile 同样注入上下文。凭据经 `X-Registry-Config` 传递，只包含本次请求的账号。请求复用 SDK 的 `Dialer()`，unix、tcp、TLS 都适用。明确报错的情况：`ssh`、`privileged`、`entitlements`、多平台、远程主上下文、`target:` 上下文、自定义 `build.network`。`cache_from` 只保留 registry 类型 |
 | busybox 卷 | `debugshell/busybox.go` | 初始化容器改为运行 `busybox true` 直到退出，Docker 和 Podman 共用这一条路径。测试里的 fake 按 Podman 语义实现（启动时才填充卷） |
@@ -188,7 +188,7 @@
 | 原始请求 | `docker/raw.go` | `Request`：非 2xx 转成 `*StatusError{Code, Message}`，body 关闭时一并释放一次性 transport；`CompatPath` 给路径加上协商好的 API 版本 |
 | libpod 客户端 | `podman/podman.go` | 固定用 `/v4.0.0/libpod` 前缀，Podman 4.0 及以上都接受。Pod：列表、start/stop/restart/pause/unpause/kill、强制删除（409 改成可读提示）。Quadlet：列表、读文件、安装（单文件 tar，`replace` 覆盖）、删除（`force` 先停止单元）；文件名只允许单个普通文件名，扩展名由 Podman 校验 |
 | API | `api/podman.go` | `GET /api/podman/pods`、`/quadlets`、`/quadlets/{name}/file`（viewer）；`POST /api/podman/pods/{name}/{verb}`、`DELETE /pods/{name}`、`PUT`/`DELETE /quadlets/{name}`（operator，写入审计日志）。列表路由返回 404 说明 daemon 没有这个路由，改成「需要 Podman / Podman 5.7+」的提示 |
-| 系统信息 store | `stores/systemInfo.ts` | 总览页、侧栏和 Podman 页面共用一份 `/api/system/info`，切换服务器时重新获取。总览页每次进入时刷新 |
+| 系统信息 store | `stores/systemInfo.ts` | 总览页、侧栏和 Podman 页面共用一份 `/api/system/info`。每台服务器（`dockerServerEpoch`）各一份，切换后从加载状态开始，不会显示旧服务器的数据。总览页每次进入时刷新 |
 | 页面 | `components/podman/` | Pod 列表：状态、成员容器（标出 infra，点击进入容器详情）、网络，操作走任务队列，复用容器的状态点和动词文案。Quadlet 列表：状态、应用和 Pod，在 CodeEditor 里查看或编辑，新建时带示例模板。侧栏只在 Podman 下显示这两项，分组标题随引擎变化 |
 
 **限制**：
