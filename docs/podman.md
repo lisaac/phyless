@@ -185,7 +185,7 @@
 
 | 项 | 位置 | 说明 |
 |---|---|---|
-| 原始请求 | `docker/raw.go` | `Request`：非 2xx 转成 `*StatusError{Code, Message}`，body 关闭时一并释放一次性 transport；`CompatPath` 给路径加上协商好的 API 版本 |
+| 原始请求 | `docker/raw.go` | `Request`：非 2xx 转成 `*StatusError{Code, Message}`；请求失败时错误里不带查询参数（里面可能有 build args）。`*docker.Client` 复用一个 keep-alive transport，列表轮询不会每次重连，`Client.Close` 时释放；其他 APIClient 用一次性 transport，随 body 关闭。保留 `tcp://host/base` 里的路径前缀。`CompatPath` 给路径加上协商好的 API 版本 |
 | libpod 客户端 | `podman/podman.go` | 固定用 `/v4.0.0/libpod` 前缀，Podman 4.0 及以上都接受。Pod：列表、start/stop/restart/pause/unpause/kill、强制删除（409 改成可读提示）。Quadlet：列表、读文件、安装（单文件 tar，`replace` 覆盖）、删除（`force` 先停止单元）；文件名只允许单个普通文件名，扩展名由 Podman 校验 |
 | API | `api/podman.go` | `GET /api/podman/pods`、`/quadlets`、`/quadlets/{name}/file`（viewer）；`POST /api/podman/pods/{name}/{verb}`、`DELETE /pods/{name}`、`PUT`/`DELETE /quadlets/{name}`（operator，写入审计日志）。列表路由返回 404 说明 daemon 没有这个路由，改成「需要 Podman / Podman 5.7+」的提示 |
 | 系统信息 store | `stores/systemInfo.ts` | 总览页、侧栏和 Podman 页面共用一份 `/api/system/info`。每台服务器（`dockerServerEpoch`）各一份，切换后从加载状态开始，不会显示旧服务器的数据。总览页每次进入时刷新 |

@@ -138,3 +138,12 @@ func TestUnsupportedRouteIs404(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestQuadletFileTooLargeIsNotTruncated(t *testing.T) {
+	c := fakeLibpod(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, strings.Repeat("x", maxQuadletFile+1))
+	})
+	if f, err := c.QuadletFile(context.Background(), "big.container"); err == nil || f != "" {
+		t.Fatalf("got %d bytes, err %v", len(f), err)
+	}
+}

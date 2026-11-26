@@ -34,8 +34,7 @@ func (s *Server) podman() *podman.Client { return podman.New(s.docker) }
 // means the route itself is missing: the daemon is Docker, or a Podman too
 // old for the feature (unsupported says which).
 func writePodmanError(w http.ResponseWriter, err error, unsupported string) {
-	var se *docker.StatusError
-	if unsupported != "" && errors.As(err, &se) && se.Code == http.StatusNotFound {
+	if se, ok := errors.AsType[*docker.StatusError](err); ok && unsupported != "" && se.Code == http.StatusNotFound {
 		writeError(w, http.StatusNotFound, unsupported)
 		return
 	}
@@ -62,21 +61,23 @@ func (s *Server) handlePodAction(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "unknown pod action")
 		return
 	}
-	if err := s.podman().PodAction(r.Context(), name, verb); err != nil {
+	err := s.podman().PodAction(r.Context(), name, verb)
+	s.auditFromCtx(r, "pod."+verb, name, auditResult(r, err))
+	if err != nil {
 		writePodmanError(w, err, "")
 		return
 	}
-	s.auditFromCtx(r, "pod."+verb, name, "ok")
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleDeletePod(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	if err := s.podman().RemovePod(r.Context(), name, r.URL.Query().Get("force") == "1"); err != nil {
+	err := s.podman().RemovePod(r.Context(), name, r.URL.Query().Get("force") == "1")
+	s.auditFromCtx(r, "pod.delete", name, auditResult(r, err))
+	if err != nil {
 		writePodmanError(w, err, "")
 		return
 	}
-	s.auditFromCtx(r, "pod.delete", name, "ok")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -108,21 +109,22 @@ func (s *Server) handleInstallQuadlet(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
-	if err := s.podman().InstallQuadlet(r.Context(), name, body.Content, body.Replace); err != nil {
-		s.auditFromCtx(r, "quadlet.install", name, err.Error())
+	err := s.podman().InstallQuadlet(r.Context(), name, body.Content, body.Replace)
+	s.auditFromCtx(r, "quadlet.install", name, auditResult(r, err))
+	if err != nil {
 		writePodmanError(w, err, "")
 		return
 	}
-	s.auditFromCtx(r, "quadlet.install", name, "ok")
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleDeleteQuadlet(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	if err := s.podman().RemoveQuadlet(r.Context(), name, r.URL.Query().Get("force") == "1"); err != nil {
+	err := s.podman().RemoveQuadlet(r.Context(), name, r.URL.Query().Get("force") == "1")
+	s.auditFromCtx(r, "quadlet.delete", name, auditResult(r, err))
+	if err != nil {
 		writePodmanError(w, err, "")
 		return
 	}
-	s.auditFromCtx(r, "quadlet.delete", name, "ok")
 	w.WriteHeader(http.StatusNoContent)
 }

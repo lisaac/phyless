@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 
 	"github.com/moby/moby/client"
 	"phyless/backend/internal/models"
@@ -19,6 +20,26 @@ import (
 // operations in engine.go that api/ws call instead of importing the SDK.
 type Client struct {
 	client.APIClient
+	raw atomic.Pointer[http.Transport] // docker.Request's keep-alive transport, made on first use
+}
+
+func (c *Client) rawTransport() *http.Transport {
+	if t := c.raw.Load(); t != nil {
+		return t
+	}
+	t := newRawTransport(c.APIClient)
+	if !c.raw.CompareAndSwap(nil, t) {
+		return c.raw.Load()
+	}
+	return t
+}
+
+// Close also drops docker.Request's idle connections (server switch, shutdown).
+func (c *Client) Close() error {
+	if t := c.raw.Load(); t != nil {
+		t.CloseIdleConnections()
+	}
+	return c.APIClient.Close()
 }
 
 var _ client.APIClient = (*Client)(nil)

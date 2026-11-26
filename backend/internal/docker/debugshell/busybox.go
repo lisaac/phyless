@@ -181,13 +181,22 @@ func busyboxMount(ctx context.Context, cli client.APIClient) (mount.Mount, error
 	}
 	// Docker copies the image's /bin into the empty volume at create, Podman
 	// only on first mount (start), so run it once; then drop it, keep the volume.
-	runErr := runToExit(ctx, cli, resp.ID)
-	if _, err := cli.ContainerRemove(context.WithoutCancel(ctx), resp.ID, client.ContainerRemoveOptions{Force: true}); err != nil {
-		return mount.Mount{}, err
+	fillErr := runToExit(ctx, cli, resp.ID)
+	if fillErr != nil {
+		// Start refused (e.g. a daemon policy): a stat mounts the container
+		// too, which is when Podman copies; Docker has copied already.
+		if _, err := cli.ContainerStatPath(ctx, resp.ID, client.ContainerStatPathOptions{Path: "/bin/busybox"}); err == nil {
+			fillErr = nil
+		}
 	}
-	if runErr != nil {
+	_, rmErr := cli.ContainerRemove(context.WithoutCancel(ctx), resp.ID, client.ContainerRemoveOptions{Force: true})
+	if fillErr != nil {
+		// Never leave an empty volume behind: the next try would reuse it.
 		_, _ = cli.VolumeRemove(context.WithoutCancel(ctx), a.volume(), client.VolumeRemoveOptions{Force: true})
-		return mount.Mount{}, fmt.Errorf("初始化 busybox 卷失败: %w", runErr)
+		return mount.Mount{}, fmt.Errorf("初始化 busybox 卷失败: %w", fillErr)
+	}
+	if rmErr != nil {
+		return mount.Mount{}, rmErr
 	}
 	return m, nil
 }

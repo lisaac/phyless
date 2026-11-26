@@ -30,3 +30,14 @@ func (s *Server) auditFromCtx(r *http.Request, action, target, result string) {
 		log.Printf("audit: write failed: %v", err)
 	}
 }
+
+// auditResult maps an operation's outcome onto the audit vocabulary.
+func auditResult(r *http.Request, err error) string {
+	switch {
+	case err == nil:
+		return "ok"
+	case r.Context().Err() != nil:
+		return "canceled"
+	}
+	return "failed"
+}

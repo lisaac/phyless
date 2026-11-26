@@ -2,7 +2,7 @@ import { Component, For, Show } from "solid-js";
 import { A, useNavigate } from "@solidjs/router";
 import { currentUser, doLogout, hasRole } from "../../stores/auth";
 import { ThemeButton } from "./ThemeIcon";
-import { engineName, isPodman } from "../../stores/systemInfo";
+import { engine, engineName, isPodman, systemInfo } from "../../stores/systemInfo";
 
 // Flat list kept as the single source of truth for path→label lookups
 // (stores/tabs.ts builds its labelFor() map from this + adminLinks) — the
@@ -77,7 +77,8 @@ export const Sidebar: Component<{ onClose?: () => void }> = (props) => {
         </A>
 
         <div class="mx-4 mt-4 mb-1 border-t border-zinc-800 pt-3 text-[10px] font-medium uppercase tracking-widest text-zinc-500">
-          {engineName()}
+          {/* Blank (height kept) until the engine is known, so it never flips Docker → Podman. */}
+          {engine() || systemInfo()[0].error ? engineName() : "\u00a0"}
         </div>
         <For each={engineLinks()}>
           {(l) => (

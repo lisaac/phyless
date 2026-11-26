@@ -3,7 +3,7 @@ import { useNavigate } from "@solidjs/router";
 import { fmtBytes } from "../../api/download";
 import { createPollingResource, settled } from "../../stores/resource";
 import { REFRESH_EVENT } from "../../stores/refresh";
-import { engineName, systemInfo } from "../../stores/systemInfo";
+import { engineName, refreshSystemInfo, systemInfo } from "../../stores/systemInfo";
 import { ContainerIcon } from "../containers/ContainerIcon";
 import { ComposeIcon } from "../compose/composeShared";
 
@@ -12,18 +12,17 @@ export const OverviewPage: Component = () => {
   const summary = createPollingResource("/api/system/summary", {
     containers: 0, running: 0, images: 0, compose: 0, volumes: 0, networks: 0,
   });
-  const [dockerInfo, { refetch: refetchDockerInfo }] = systemInfo();
-  const refreshDockerInfo = () => { void refetchDockerInfo(); };
+  const [dockerInfo] = systemInfo();
 
   onMount(() => {
-    // Shared with the sidebar: reload on each visit unless the first load is still running.
-    if (dockerInfo.state === "ready" || dockerInfo.state === "errored") refreshDockerInfo();
+    // Shared with the sidebar: reload on each visit unless a load is running.
+    refreshSystemInfo();
     summary.startPolling();
-    window.addEventListener(REFRESH_EVENT, refreshDockerInfo);
+    window.addEventListener(REFRESH_EVENT, refreshSystemInfo);
   });
   onCleanup(() => {
     summary.stopPolling();
-    window.removeEventListener(REFRESH_EVENT, refreshDockerInfo);
+    window.removeEventListener(REFRESH_EVENT, refreshSystemInfo);
   });
 
 
@@ -93,7 +92,7 @@ export const OverviewPage: Component = () => {
         </For>
       </div>
 
-      <Show when={settled(dockerInfo)} fallback={<Show when={dockerInfo.error}><p class="mt-6 text-sm text-red-400" role="status">无法加载 Docker 信息</p></Show>}>
+      <Show when={settled(dockerInfo)} fallback={<Show when={dockerInfo.error}><p class="mt-6 text-sm text-red-400" role="status">无法加载系统信息</p></Show>}>
         <section class="mt-6 border border-zinc-800 bg-zinc-900">
           <h2 class="border-b border-zinc-800 px-4 py-3 text-sm font-semibold text-zinc-200">{engineName()} 信息</h2>
           <Show when={podmanNotes().length}>

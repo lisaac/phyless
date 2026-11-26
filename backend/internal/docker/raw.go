@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/moby/moby/client"
 )
@@ -21,17 +22,24 @@ import (
 // as given (callers add any /v<version> prefix). Non-2xx answers become
 // errors carrying the daemon's message; the caller closes the body.
 func Request(ctx context.Context, api client.APIClient, method, path string, q url.Values, h http.Header, body io.Reader) (*http.Response, error) {
-	dial := api.Dialer()
-	// ponytail: one transport (one connection) per call, closed with the body;
-	// a list poll costs a dial (plus a TLS handshake on tcp+TLS). Cache one
-	// transport per APIClient if that ever shows up.
-	tr := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }}
-	u := "http://docker" + path
+	// A *Client keeps one keep-alive transport (list polls reuse the
+	// connection); any other APIClient gets a one-off transport closed with the body.
+	tr, shared := newRawTransport(api), false
+	if c, ok := api.(*Client); ok {
+		tr, shared = c.rawTransport(), true
+	}
+	release := func() {
+		if !shared {
+			tr.CloseIdleConnections()
+		}
+	}
+	u := "http://docker" + basePath(api) + path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u, body)
 	if err != nil {
+		release()
 		return nil, err
 	}
 	if h != nil {
@@ -39,21 +47,40 @@ func Request(ctx context.Context, api client.APIClient, method, path string, q u
 	}
 	resp, err := (&http.Client{Transport: tr}).Do(req)
 	if err != nil {
-		tr.CloseIdleConnections()
+		release()
 		// *url.Error quotes the full URL, and the query can carry build args.
-		var ue *url.Error
-		if errors.As(err, &ue) {
+		if ue, ok := errors.AsType[*url.Error](err); ok {
 			err = fmt.Errorf("%s %s: %w", method, path, ue.Err)
 		}
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		defer tr.CloseIdleConnections()
+		defer release()
 		defer resp.Body.Close()
 		return nil, responseError(resp)
 	}
-	resp.Body = closeAll{resp.Body, tr}
+	if !shared {
+		resp.Body = closeAll{resp.Body, tr}
+	}
 	return resp, nil
+}
+
+func newRawTransport(api client.APIClient) *http.Transport {
+	dial := api.Dialer()
+	return &http.Transport{
+		DialContext:     func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) },
+		IdleConnTimeout: 90 * time.Second,
+	}
+}
+
+// basePath keeps a path prefix from a tcp:// DOCKER_HOST (a daemon behind a
+// reverse proxy), as the SDK itself does.
+func basePath(api client.APIClient) string {
+	u, err := url.Parse(api.DaemonHost())
+	if err != nil || u.Scheme == "unix" || u.Scheme == "npipe" {
+		return ""
+	}
+	return strings.TrimSuffix(u.Path, "/")
 }
 
 // closeAll releases the one-off transport with the body.

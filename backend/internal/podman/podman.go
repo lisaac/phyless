@@ -80,8 +80,7 @@ func (c *Client) PodAction(ctx context.Context, name, verb string) error {
 		return fmt.Errorf("unknown pod action %q", verb)
 	}
 	err := c.call(ctx, http.MethodPost, "/pods/"+url.PathEscape(name)+"/"+verb, nil, nil, nil, nil)
-	var se *docker.StatusError
-	if errors.As(err, &se) {
+	if se, ok := errors.AsType[*docker.StatusError](err); ok {
 		switch {
 		case se.Code == http.StatusNotModified: // start/stop: already in that state
 			return nil
@@ -133,9 +132,15 @@ func (c *Client) QuadletFile(ctx context.Context, name string) (string, error) {
 		return "", err
 	}
 	defer resp.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxQuadletFile+1))
+	if err == nil && len(b) > maxQuadletFile {
+		// Never hand out a truncated file: saving it back would lose the rest.
+		return "", fmt.Errorf("quadlet %s 超过 %d MB，请在主机上编辑", name, maxQuadletFile>>20)
+	}
 	return string(b), err
 }
+
+const maxQuadletFile = 1 << 20
 
 // InstallQuadlet writes one quadlet file and reloads systemd. The unit then
 // starts with the next boot (or `systemctl start`): libpod has no unit start.

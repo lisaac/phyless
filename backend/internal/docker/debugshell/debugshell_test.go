@@ -25,20 +25,21 @@ import (
 
 type fakeClient struct {
 	client.APIClient
-	mu         sync.Mutex
-	imported   bool
-	volume     bool
-	files      map[string]int64
-	platform   string
-	creates    []*container.Config
-	hosts      []*container.HostConfig
-	removed    []string
-	execs      int
-	execGoneN  int // fail this many exec creates with NotFound
-	execMissN  int // this many execs exit 126 (busybox missing)
-	volRemoved int
-	names      []string
-	startedIDs []string
+	mu          sync.Mutex
+	imported    bool
+	volume      bool
+	files       map[string]int64
+	platform    string
+	creates     []*container.Config
+	hosts       []*container.HostConfig
+	removed     []string
+	execs       int
+	execGoneN   int // fail this many exec creates with NotFound
+	execMissN   int // this many execs exit 126 (busybox missing)
+	volRemoved  int
+	names       []string
+	startedIDs  []string
+	refuseStart bool
 }
 
 func (f *fakeClient) ContainerInspect(context.Context, string, client.ContainerInspectOptions) (client.ContainerInspectResult, error) {
@@ -108,11 +109,15 @@ func (f *fakeClient) ContainerAttach(context.Context, string, client.ContainerAt
 	return client.ContainerAttachResult{HijackedResponse: client.HijackedResponse{Conn: a}}, nil
 }
 
-func (f *fakeClient) ContainerStart(_ context.Context, id string, _ client.ContainerStartOptions) (client.ContainerStartResult, error) {
+// ContainerStatPath mounts the container like a start does (Podman copy-up).
+func (f *fakeClient) ContainerStatPath(_ context.Context, id string, _ client.ContainerStatPathOptions) (client.ContainerStatPathResult, error) {
 	f.mu.Lock()
-	f.startedIDs = append(f.startedIDs, id)
-	// Podman semantics (stricter than Docker's copy-at-create): an empty
-	// volume is populated from the image only when a container mounting it starts.
+	defer f.mu.Unlock()
+	f.mountVolume(id)
+	return client.ContainerStatPathResult{}, nil
+}
+
+func (f *fakeClient) mountVolume(id string) {
 	if i := int(id[len(id)-1] - '1'); i >= 0 && i < len(f.hosts) {
 		for _, m := range f.hosts[i].Mounts {
 			if m.Target == "/bin" {
@@ -120,6 +125,18 @@ func (f *fakeClient) ContainerStart(_ context.Context, id string, _ client.Conta
 			}
 		}
 	}
+}
+
+func (f *fakeClient) ContainerStart(_ context.Context, id string, _ client.ContainerStartOptions) (client.ContainerStartResult, error) {
+	f.mu.Lock()
+	if f.refuseStart {
+		f.mu.Unlock()
+		return client.ContainerStartResult{}, errors.New("start refused by policy")
+	}
+	f.startedIDs = append(f.startedIDs, id)
+	// Podman semantics (stricter than Docker's copy-at-create): an empty
+	// volume is populated from the image only when a container mounting it starts.
+	f.mountVolume(id)
 	f.mu.Unlock()
 	return client.ContainerStartResult{}, nil
 }
@@ -371,5 +388,15 @@ func TestEmbeddedBusyboxMatchesEachArch(t *testing.T) {
 	}
 	if len(assets) != len(machine) {
 		t.Errorf("assets %d, tested %d", len(assets), len(machine))
+	}
+}
+
+func TestBusyboxVolumeFillsWhenStartIsRefused(t *testing.T) {
+	f := &fakeClient{imported: true, refuseStart: true}
+	if _, err := busyboxMount(context.Background(), f); err != nil {
+		t.Fatal(err)
+	}
+	if !f.volume || f.volRemoved != 0 || len(f.removed) != 1 {
+		t.Fatalf("volume=%v volRemoved=%d removed=%v", f.volume, f.volRemoved, f.removed)
 	}
 }
