@@ -133,12 +133,14 @@ func (s *Server) routes() http.Handler {
 		r.Use(auth.MiddlewareWithUser(jwtSecret, models.RoleViewer, s.lookupUser))
 		r.Get("/api/auth/me", s.handleMe)
 		s.mountViewerResourceRoutes(r)
+		s.mountPodmanViewerRoutes(r)
 	})
 
 	// Operator+
 	r.Group(func(r chi.Router) {
 		r.Use(auth.MiddlewareWithUser(jwtSecret, models.RoleOperator, s.lookupUser))
 		s.mountDockerRoutes(r)
+		s.mountPodmanRoutes(r)
 		s.mountComposeRoutes(r)
 		r.Get("/api/settings/compose", s.handleGetComposeSettings)
 		s.mountConfigRoutes(r)

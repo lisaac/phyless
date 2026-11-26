@@ -1,0 +1,128 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+
+	"phyless/backend/internal/docker"
+	"phyless/backend/internal/podman"
+)
+
+// Podman-only resources (pods, quadlets) via internal/podman. The UI shows
+// these pages only when /api/system/info reports a Podman engine; against
+// Docker the routes answer 404.
+
+func (s *Server) mountPodmanViewerRoutes(r chi.Router) {
+	r.Get("/api/podman/pods", s.handleListPods)
+	r.Get("/api/podman/quadlets", s.handleListQuadlets)
+	r.Get("/api/podman/quadlets/{name}/file", s.handleQuadletFile)
+}
+
+func (s *Server) mountPodmanRoutes(r chi.Router) {
+	r.Post("/api/podman/pods/{name}/{verb}", s.handlePodAction)
+	r.Delete("/api/podman/pods/{name}", s.handleDeletePod)
+	r.Put("/api/podman/quadlets/{name}", s.handleInstallQuadlet)
+	r.Delete("/api/podman/quadlets/{name}", s.handleDeleteQuadlet)
+}
+
+func (s *Server) podman() *podman.Client { return podman.New(s.docker) }
+
+// writePodmanError answers a failed libpod call. A 404 from a list route
+// means the route itself is missing: the daemon is Docker, or a Podman too
+// old for the feature (unsupported says which).
+func writePodmanError(w http.ResponseWriter, err error, unsupported string) {
+	var se *docker.StatusError
+	if unsupported != "" && errors.As(err, &se) && se.Code == http.StatusNotFound {
+		writeError(w, http.StatusNotFound, unsupported)
+		return
+	}
+	writeError(w, http.StatusBadRequest, err.Error())
+}
+
+const (
+	podsUnsupported     = "Pod 仅在连接 Podman 时可用"
+	quadletsUnsupported = "Quadlet 管理需要 Podman 5.7 及以上"
+)
+
+func (s *Server) handleListPods(w http.ResponseWriter, r *http.Request) {
+	pods, err := s.podman().ListPods(r.Context())
+	if err != nil {
+		writePodmanError(w, err, podsUnsupported)
+		return
+	}
+	writeJSON(w, http.StatusOK, pods)
+}
+
+func (s *Server) handlePodAction(w http.ResponseWriter, r *http.Request) {
+	name, verb := chi.URLParam(r, "name"), chi.URLParam(r, "verb")
+	if !podman.PodActions[verb] {
+		writeError(w, http.StatusNotFound, "unknown pod action")
+		return
+	}
+	if err := s.podman().PodAction(r.Context(), name, verb); err != nil {
+		writePodmanError(w, err, "")
+		return
+	}
+	s.auditFromCtx(r, "pod."+verb, name, "ok")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleDeletePod(w http.ResponseWriter, r *http.Request) {
+	name := chi.URLParam(r, "name")
+	if err := s.podman().RemovePod(r.Context(), name, r.URL.Query().Get("force") == "1"); err != nil {
+		writePodmanError(w, err, "")
+		return
+	}
+	s.auditFromCtx(r, "pod.delete", name, "ok")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleListQuadlets(w http.ResponseWriter, r *http.Request) {
+	qs, err := s.podman().ListQuadlets(r.Context())
+	if err != nil {
+		writePodmanError(w, err, quadletsUnsupported)
+		return
+	}
+	writeJSON(w, http.StatusOK, qs)
+}
+
+func (s *Server) handleQuadletFile(w http.ResponseWriter, r *http.Request) {
+	content, err := s.podman().QuadletFile(r.Context(), chi.URLParam(r, "name"))
+	if err != nil {
+		writePodmanError(w, err, "")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"content": content})
+}
+
+func (s *Server) handleInstallQuadlet(w http.ResponseWriter, r *http.Request) {
+	name := chi.URLParam(r, "name")
+	var body struct {
+		Content string `json:"content"`
+		Replace bool   `json:"replace"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if err := s.podman().InstallQuadlet(r.Context(), name, body.Content, body.Replace); err != nil {
+		s.auditFromCtx(r, "quadlet.install", name, err.Error())
+		writePodmanError(w, err, "")
+		return
+	}
+	s.auditFromCtx(r, "quadlet.install", name, "ok")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleDeleteQuadlet(w http.ResponseWriter, r *http.Request) {
+	name := chi.URLParam(r, "name")
+	if err := s.podman().RemoveQuadlet(r.Context(), name, r.URL.Query().Get("force") == "1"); err != nil {
+		writePodmanError(w, err, "")
+		return
+	}
+	s.auditFromCtx(r, "quadlet.delete", name, "ok")
+	w.WriteHeader(http.StatusNoContent)
+}

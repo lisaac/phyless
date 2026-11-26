@@ -158,3 +158,24 @@ export interface Template {
   cmd: string;
   created: string;
 }
+
+// Podman-only (backend/internal/podman); fields as libpod sends them.
+export interface Pod {
+  Id: string;
+  Name: string;
+  Status: string; // Running, Degraded, Exited, Stopped, Created, Paused, Error, Dead
+  Created: string;
+  InfraId: string;
+  Networks?: string[] | null;
+  Labels?: Record<string, string> | null;
+  Containers?: { Id: string; Names: string; Status: string }[] | null;
+}
+
+export interface Quadlet {
+  Name: string;
+  UnitName: string;
+  Path: string;
+  Status: string;
+  App: string;
+  Pod: string;
+}

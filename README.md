@@ -284,7 +284,11 @@ systemctl --user enable --now podman.socket
 - **健康检查**：依赖宿主机的 systemd 定时器。没有 systemd 时健康状态一直是 starting，`depends_on: service_healthy` 会卡住。
 - **Compose 构建**：用 Podman 内置的 Buildah 构建，支持 build secrets、`additional_contexts`、`RUN --mount`；不支持 `build.ssh`、远程构建上下文和一次构建多个平台。
 - **rootless**：不能绑定 1024 以下的端口；宿主机不能直接访问容器 IP；资源限制需要 cgroup v2 并把控制器委派给用户。
-- Pod 的 infra 容器会出现在容器列表里；Python 版 podman-compose 创建的项目不会归入 Compose 页。
+- 侧栏多出「Pod」和「Quadlet」两页：
+  - **Pod**：查看、启停、删除 Pod。
+  - **Quadlet**：查看、编辑、安装、删除 systemd 管理的 Podman 单元，需要 Podman 5.7 及以上。保存后会重新加载 systemd，但单元要等下次开机，或在主机上执行 `systemctl [--user] start` 才会启动。
+- Pod 的 infra 容器也会出现在容器列表里。
+- Python 版 podman-compose 创建的项目不会归入 Compose 页。
 
 调研依据和更多细节见 [docs/podman.md](docs/podman.md)。
 

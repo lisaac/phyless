@@ -1,6 +1,6 @@
 # Podman 适配方案（评估稿）
 
-状态：第一阶段（§9.4 的 A）已实现，见 §10；**尚未在真实 Podman 上验证**。依据：Podman v6.2.1 源码（下文路径都相对于 [containers/podman@v6.2.1](https://github.com/containers/podman/tree/v6.2.1)），部分条目对照了 v5.0 / v5.4 / v5.8；phyless 当前 main；体积为实测。**没有在真实 Podman 上跑过**，因此「未实测」的结论都要经第 7 节的测试确认。
+状态：第一阶段（§9.4 的 A）和第二阶段（B：Pod、Quadlet）已实现，见 §10、§11；**尚未在真实 Podman 上验证**。依据：Podman v6.2.1 源码（下文路径都相对于 [containers/podman@v6.2.1](https://github.com/containers/podman/tree/v6.2.1)），部分条目对照了 v5.0 / v5.4 / v5.8；phyless 当前 main；体积为实测。**没有在真实 Podman 上跑过**，因此「未实测」的结论都要经第 7 节的测试确认。
 
 ## 1. 结论
 
@@ -178,3 +178,20 @@
 | 体积 | — | 实测 +44 KB（linux/amd64 发布构建，26,706,082 → 26,751,138 字节）：新代码只用到已经链接进来的 docker/cli 构建辅助函数、go-archive 和 jsonmessage |
 
 还需要在真实环境验证（§7）：Buildah 的 multipart 上下文在 Podman 5.0 到 5.4 上的行为、`additionalbuildcontexts` 在 5.x 上是否可用、rootless 下的文件浏览，以及自升级 helper。
+
+## 11. 第二阶段实现记录（libpod 原生扩展）
+
+**边界**：Podman 独有的调用全部收在 `internal/podman` 里，只经 `docker.Request` 访问 daemon。`docker.Request` 是共享入口，用 SDK 的 `Dialer()` 发 SDK 没有封装的请求，`compose/buildah.go` 也走它。`internal/podman` 里的类型只声明用到的字段，不引入 bindings。api 层只有 `api/podman.go`，前端只有 `components/podman/` 和侧栏的两个条件链接。
+
+| 项 | 位置 | 说明 |
+|---|---|---|
+| 原始请求 | `docker/raw.go` | `Request`：非 2xx 转成 `*StatusError{Code, Message}`，body 关闭时一并释放一次性 transport；`CompatPath` 给路径加上协商好的 API 版本 |
+| libpod 客户端 | `podman/podman.go` | 固定用 `/v4.0.0/libpod` 前缀，Podman 4.0 及以上都接受。Pod：列表、start/stop/restart/pause/unpause/kill、强制删除（409 改成可读提示）。Quadlet：列表、读文件、安装（单文件 tar，`replace` 覆盖）、删除（`force` 先停止单元）；文件名只允许单个普通文件名，扩展名由 Podman 校验 |
+| API | `api/podman.go` | `GET /api/podman/pods`、`/quadlets`、`/quadlets/{name}/file`（viewer）；`POST /api/podman/pods/{name}/{verb}`、`DELETE /pods/{name}`、`PUT`/`DELETE /quadlets/{name}`（operator，写入审计日志）。列表路由返回 404 说明 daemon 没有这个路由，改成「需要 Podman / Podman 5.7+」的提示 |
+| 系统信息 store | `stores/systemInfo.ts` | 总览页、侧栏和 Podman 页面共用一份 `/api/system/info`，切换服务器时重新获取。总览页每次进入时刷新 |
+| 页面 | `components/podman/` | Pod 列表：状态、成员容器（标出 infra，点击进入容器详情）、网络，操作走任务队列，复用容器的状态点和动词文案。Quadlet 列表：状态、应用和 Pod，在 CodeEditor 里查看或编辑，新建时带示例模板。侧栏只在 Podman 下显示这两项，分组标题随引擎变化 |
+
+**限制**：
+- libpod 没有启动 systemd 单元的接口。安装 Quadlet 后单元在下次开机时启动，或者要在主机上执行 `systemctl [--user] start`。页面头部有说明。
+- 新建 Pod 不在 phyless 里做，请用 `podman pod create`、`kube play` 或 Quadlet。
+- 容器列表仍然会显示 infra 容器，只在 Pod 页面里标出。

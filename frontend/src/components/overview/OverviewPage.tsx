@@ -1,10 +1,9 @@
-import { Component, For, Show, createResource, onMount, onCleanup } from "solid-js";
+import { Component, For, Show, onMount, onCleanup } from "solid-js";
 import { useNavigate } from "@solidjs/router";
-import { get } from "../../api/client";
 import { fmtBytes } from "../../api/download";
 import { createPollingResource, settled } from "../../stores/resource";
 import { REFRESH_EVENT } from "../../stores/refresh";
-import type { DockerInfo } from "../../types";
+import { engineName, systemInfo } from "../../stores/systemInfo";
 import { ContainerIcon } from "../containers/ContainerIcon";
 import { ComposeIcon } from "../compose/composeShared";
 
@@ -13,10 +12,12 @@ export const OverviewPage: Component = () => {
   const summary = createPollingResource("/api/system/summary", {
     containers: 0, running: 0, images: 0, compose: 0, volumes: 0, networks: 0,
   });
-  const [dockerInfo, { refetch: refetchDockerInfo }] = createResource(() => get<DockerInfo>("/api/system/info"));
+  const [dockerInfo, { refetch: refetchDockerInfo }] = systemInfo();
   const refreshDockerInfo = () => { void refetchDockerInfo(); };
 
   onMount(() => {
+    // Shared with the sidebar: reload on each visit unless the first load is still running.
+    if (dockerInfo.state === "ready" || dockerInfo.state === "errored") refreshDockerInfo();
     summary.startPolling();
     window.addEventListener(REFRESH_EVENT, refreshDockerInfo);
   });
@@ -33,7 +34,6 @@ export const OverviewPage: Component = () => {
     { label: "存储卷", value: `${summary.items().volumes}`, sub: "总数", to: "/volumes", icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-5 w-5"><ellipse cx="12" cy="5" rx="7" ry="3" /><path d="M5 5v9c0 1.7 3.1 3 7 3s7-1.3 7-3V5" /><path d="M5 10c0 1.7 3.1 3 7 3s7-1.3 7-3" /></svg> },
     { label: "网络", value: `${summary.items().networks}`, sub: "总数", to: "/networks", icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-5 w-5"><circle cx="5" cy="12" r="2" /><circle cx="19" cy="6" r="2" /><circle cx="19" cy="18" r="2" /><path d="m7 11 10-4M7 13l10 4" /></svg> },
   ];
-  const engineName = () => (settled(dockerInfo)?.engine?.kind === "podman" ? "Podman" : "Docker");
   // Behaviour that differs from Docker and surprises users; see docs/podman.md §4.
   const podmanNotes = () => {
     const engine = settled(dockerInfo)?.engine;

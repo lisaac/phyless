@@ -20,6 +20,8 @@ const ComposeListPage = lazy(() => import("./components/compose/ComposeListPage"
 const ComposeDetailPage = lazy(() => import("./components/compose/ComposeDetailPage").then((m) => ({ default: m.ComposeDetailPage })));
 const NetworkListPage = lazy(() => import("./components/networks/NetworkListPage").then((m) => ({ default: m.NetworkListPage })));
 const VolumeListPage = lazy(() => import("./components/volumes/VolumeListPage").then((m) => ({ default: m.VolumeListPage })));
+const PodListPage = lazy(() => import("./components/podman/PodListPage").then((m) => ({ default: m.PodListPage })));
+const QuadletListPage = lazy(() => import("./components/podman/QuadletListPage").then((m) => ({ default: m.QuadletListPage })));
 const EventsPage = lazy(() => import("./components/events/EventsPage").then((m) => ({ default: m.EventsPage })));
 const ConfigFilesPage = lazy(() => import("./components/config/ConfigFilesPage").then((m) => ({ default: m.ConfigFilesPage })));
 const UsersPage = lazy(() => import("./components/settings/UsersPage").then((m) => ({ default: m.UsersPage })));
@@ -71,6 +73,8 @@ export const App: Component = () => {
           <Route path="/compose/:id" component={ComposeDetailPage} />
           <Route path="/networks" component={NetworkListPage} />
           <Route path="/volumes" component={VolumeListPage} />
+          <Route path="/pods" component={PodListPage} />
+          <Route path="/quadlets" component={QuadletListPage} />
           <Route path="/events" component={EventsPage} />
           <Route path="/config" component={ConfigFilesPage} />
           <Route path="/auto-updates" component={AutoUpdatesPage} />

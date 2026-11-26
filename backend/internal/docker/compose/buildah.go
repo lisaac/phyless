@@ -10,7 +10,6 @@ package compose
 
 import (
 	"archive/tar"
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -21,7 +20,6 @@ import (
 	"io"
 	"maps"
 	"mime/multipart"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -38,6 +36,8 @@ import (
 	"github.com/moby/moby/api/types/registry"
 	"github.com/moby/moby/client"
 	"github.com/moby/moby/client/pkg/jsonmessage"
+
+	"phyless/backend/internal/docker"
 )
 
 func (s *Service) buildahServices(ctx context.Context, project *composetypes.Project, names []string, progress io.Writer) error {
@@ -70,18 +70,14 @@ func buildahService(ctx context.Context, api client.APIClient, project *composet
 	}
 	body, contentType := req.multipart()
 	defer body.Close()
-	resp, closeTransport, err := postDaemon(ctx, api, "/build", req.query, http.Header{
+	resp, err := docker.Request(ctx, api, http.MethodPost, docker.CompatPath(api, "/build"), req.query, http.Header{
 		"Content-Type":      {contentType},
 		"X-Registry-Config": {auth},
 	}, body)
 	if err != nil {
 		return err
 	}
-	defer closeTransport()
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return daemonError(resp)
-	}
 	return jsonmessage.DisplayJSONMessagesStream(resp.Body, progress, 0, false, nil)
 }
 
@@ -333,36 +329,4 @@ func registryConfigHeader(config *configfile.ConfigFile) (string, error) {
 		return "", err
 	}
 	return base64.URLEncoding.EncodeToString(b), nil
-}
-
-// postDaemon sends one request the SDK has no method for over the client's
-// own connection (unix, tcp or TLS), on the negotiated API version.
-func postDaemon(ctx context.Context, api client.APIClient, path string, q url.Values, h http.Header, body io.Reader) (*http.Response, func(), error) {
-	dial := api.Dialer()
-	tr := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }}
-	if v := api.ClientVersion(); v != "" {
-		path = "/v" + v + path
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://docker"+path+"?"+q.Encode(), body)
-	if err != nil {
-		return nil, nil, err
-	}
-	req.Header = h
-	resp, err := (&http.Client{Transport: tr}).Do(req)
-	if err != nil {
-		tr.CloseIdleConnections()
-		return nil, nil, err
-	}
-	return resp, tr.CloseIdleConnections, nil
-}
-
-func daemonError(resp *http.Response) error {
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	var e struct {
-		Message string `json:"message"`
-	}
-	if json.Unmarshal(b, &e) == nil && e.Message != "" {
-		return fmt.Errorf("daemon: %s", e.Message)
-	}
-	return fmt.Errorf("daemon: %s: %s", resp.Status, bytes.TrimSpace(b))
 }

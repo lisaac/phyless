@@ -2,6 +2,7 @@ import { Component, For, Show } from "solid-js";
 import { A, useNavigate } from "@solidjs/router";
 import { currentUser, doLogout, hasRole } from "../../stores/auth";
 import { ThemeButton } from "./ThemeIcon";
+import { engineName, isPodman } from "../../stores/systemInfo";
 
 // Flat list kept as the single source of truth for path→label lookups
 // (stores/tabs.ts builds its labelFor() map from this + adminLinks) — the
@@ -14,6 +15,8 @@ export const mainLinks = [
   { to: "/images",     label: "镜像" },
   { to: "/networks",   label: "网络" },
   { to: "/volumes",    label: "存储卷" },
+  { to: "/pods",       label: "Pod" },
+  { to: "/quadlets",   label: "Quadlet" },
   { to: "/events",     label: "事件" },
   { to: "/config",     label: "本机配置" },
   { to: "/auto-updates", label: "自动更新" },
@@ -24,8 +27,11 @@ export const adminLinks = [
   { to: "/settings/audit",      label: "审计日志" },
 ];
 
-const DOCKER_PATHS = new Set(["/containers", "/compose", "/images", "/networks", "/volumes", "/events"]);
+const DOCKER_PATHS = new Set(["/containers", "/compose", "/images", "/networks", "/volumes", "/pods", "/quadlets", "/events"]);
+// Podman-only pages (pods, quadlets) appear only while a Podman engine is selected.
+const PODMAN_PATHS = new Set(["/pods", "/quadlets"]);
 const dockerLinks = mainLinks.filter((l) => DOCKER_PATHS.has(l.to));
+const engineLinks = () => dockerLinks.filter((l) => !PODMAN_PATHS.has(l.to) || isPodman());
 const overviewLink = mainLinks.find((l) => l.to === "/overview")!;
 const configLink = mainLinks.find((l) => l.to === "/config")!;
 const autoUpdateLink = mainLinks.find((l) => l.to === "/auto-updates")!;
@@ -71,9 +77,9 @@ export const Sidebar: Component<{ onClose?: () => void }> = (props) => {
         </A>
 
         <div class="mx-4 mt-4 mb-1 border-t border-zinc-800 pt-3 text-[10px] font-medium uppercase tracking-widest text-zinc-500">
-          Docker
+          {engineName()}
         </div>
-        <For each={dockerLinks}>
+        <For each={engineLinks()}>
           {(l) => (
             <A
               href={l.to}
