@@ -1,7 +1,7 @@
 import { Component, For, Show, createSignal, onCleanup, onMount } from "solid-js";
 import { get } from "../../api/client";
 import { createResourceStore } from "../../stores/resource";
-import { queued } from "../../stores/taskQueue";
+import { isPending, queued } from "../../stores/taskQueue";
 import { hasRole } from "../../stores/auth";
 import { Button, PageHeader, fieldCls } from "../shared/Button";
 import { IBtn, Ico } from "../shared/ActionButton";
@@ -25,6 +25,8 @@ WantedBy=default.target
 
 const running = (q: Quadlet) => q.Status.startsWith("active");
 const url = (name: string) => `/api/podman/quadlets/${encodeURIComponent(name)}`;
+// Writes to one file run under one task key; block a second submit meanwhile.
+const busy = (name: string) => isPending((t) => t.key === `quadlet:${name}`);
 
 // Editor state: an existing quadlet (name fixed, replace on save) or a new one.
 interface Draft { name: string; content: string; existing: boolean }
@@ -92,7 +94,7 @@ export const QuadletListPage: Component = () => {
                       <Ico path="M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM21 21l-4.35-4.35" />
                     </IBtn>
                     <Show when={hasRole("operator")}>
-                      <IBtn title="删除" danger onClick={() => void remove(q)}>⊖</IBtn>
+                      <IBtn title="删除" danger loading={busy(q.Name)} onClick={() => void remove(q)}>⊖</IBtn>
                     </Show>
                   </div>
                 </div>
@@ -127,7 +129,7 @@ export const QuadletListPage: Component = () => {
               <div class="mt-3 flex justify-end gap-2">
                 <Button onClick={() => setDraft(null)}>{hasRole("operator") ? "取消" : "关闭"}</Button>
                 <Show when={hasRole("operator")}>
-                  <Button variant="primary" onClick={() => void save()} disabled={!d().name}>{d().existing ? "保存" : "安装"}</Button>
+                  <Button variant="primary" onClick={() => void save()} disabled={!d().name || busy(d().name)}>{d().existing ? "保存" : "安装"}</Button>
                 </Show>
               </div>
             </>

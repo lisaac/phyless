@@ -6,11 +6,18 @@ import type { DockerInfo } from "../types";
 
 // One /api/system/info per selected server, shared by the overview (which
 // shows it) and everything that depends on the engine (sidebar, Podman
-// pages). Created on first use; a server switch refetches it.
-const make = () => createRoot(() => createResource(dockerServerEpoch, () => get<DockerInfo>("/api/system/info")));
-let store: ReturnType<typeof make> | undefined;
+// pages). Created on first use; a server switch starts a fresh resource
+// rather than refetching, so the old server's info (and engine) is never
+// shown as `latest` while the new one loads. The root is unowned, so the
+// replaced resource is simply garbage.
+const make = () => createRoot(() => createResource(() => get<DockerInfo>("/api/system/info")));
+let store: { epoch: number; res: ReturnType<typeof make> } | undefined;
 
-export const systemInfo = () => (store ??= make());
+export const systemInfo = () => {
+  const epoch = dockerServerEpoch();
+  if (store?.epoch !== epoch) store = { epoch, res: make() };
+  return store.res;
+};
 export const engine = () => settled(systemInfo()[0])?.engine;
 export const isPodman = () => engine()?.kind === "podman";
 export const engineName = () => (isPodman() ? "Podman" : "Docker");

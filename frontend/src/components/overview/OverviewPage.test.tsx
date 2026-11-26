@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import { OverviewPage } from "./OverviewPage";
+import { setDockerServerEpoch } from "../../stores/dockerServer";
 
 const apiMock = vi.hoisted(() => ({ get: vi.fn(), setToken: vi.fn() }));
 
@@ -56,5 +57,18 @@ describe("OverviewPage", () => {
     expect(screen.getByText("rootless")).toBeTruthy();
     expect(screen.getByText(/podman-restart\.service（rootless 还需 loginctl enable-linger）/)).toBeTruthy();
     expect(screen.getByText(/不能绑定 1024 以下端口/)).toBeTruthy();
+  });
+
+  it("does not show the previous server's info after a server switch", async () => {
+    render(() => <OverviewPage />);
+    await screen.findByText("docker-host");
+    cleanup();
+
+    // Guard remounts the page on a switch; the new server has not answered yet.
+    apiMock.get.mockImplementation((path: string) => path === "/api/system/info" ? new Promise(() => {}) : Promise.resolve({}));
+    setDockerServerEpoch((e) => e + 1);
+    render(() => <OverviewPage />);
+    await Promise.resolve();
+    expect(screen.queryByText("docker-host")).toBeNull();
   });
 });
