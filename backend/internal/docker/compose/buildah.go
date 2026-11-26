@@ -114,30 +114,37 @@ func buildahRequest(project *composetypes.Project, service composetypes.ServiceC
 	}
 
 	main := buildahPart{field: "MainContext", extra: map[string][]byte{}}
-	contextDir, err := filepath.Abs(b.Context)
+	contextDir, err := localDir(b.Context)
 	if err != nil {
 		return buildahReq{}, err
 	}
 	main.dir = contextDir
-	dockerfile := b.Dockerfile
-	if dockerfile == "" {
-		dockerfile = "Dockerfile"
-	}
-	if !filepath.IsAbs(dockerfile) {
-		dockerfile = filepath.Join(contextDir, dockerfile)
-	}
-	rel, err := filepath.Rel(contextDir, dockerfile)
-	switch {
-	case b.DockerfileInline != "":
+	var rel string
+	if b.DockerfileInline != "" {
 		rel = injectName("dockerfile")
 		main.extra[rel] = []byte(b.DockerfileInline)
-	case err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)):
-		content, err := os.ReadFile(dockerfile)
-		if err != nil {
+	} else {
+		dockerfile := b.Dockerfile
+		if dockerfile == "" {
+			dockerfile = "Dockerfile"
+		}
+		if !filepath.IsAbs(dockerfile) {
+			dockerfile = filepath.Join(contextDir, dockerfile)
+		}
+		// Resolved like the Docker CLI: the tar carries symlinks as links, so
+		// a linked Dockerfile is located by its target.
+		if dockerfile, err = filepath.EvalSymlinks(dockerfile); err != nil {
 			return buildahReq{}, fmt.Errorf("dockerfile: %w", err)
 		}
-		rel = injectName("dockerfile")
-		main.extra[rel] = content
+		rel, err = filepath.Rel(contextDir, dockerfile)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			content, err := os.ReadFile(dockerfile)
+			if err != nil {
+				return buildahReq{}, fmt.Errorf("dockerfile: %w", err)
+			}
+			rel = injectName("dockerfile")
+			main.extra[rel] = content
+		}
 	}
 	rel = filepath.ToSlash(rel)
 	q.Set("dockerfile", rel)
@@ -154,6 +161,11 @@ func buildahRequest(project *composetypes.Project, service composetypes.ServiceC
 		}
 		var specs []string
 		for _, id := range slices.Sorted(maps.Keys(store)) {
+			// The spec is comma-separated and Podman renames every src= it
+			// finds, so a comma in a (target) id would inject a host path.
+			if strings.Contains(id, ",") {
+				return buildahReq{}, fmt.Errorf("build secret %q: id 不能包含逗号", id)
+			}
 			v, err := store[id]()
 			if err != nil {
 				return buildahReq{}, fmt.Errorf("build secret %q: %w", id, err)
@@ -184,7 +196,7 @@ func buildahRequest(project *composetypes.Project, service composetypes.ServiceC
 		case strings.HasPrefix(v, "target:"):
 			return buildahReq{}, fmt.Errorf("additional context %q: Podman 不支持 target: 上下文", name)
 		default:
-			dir, err := filepath.Abs(v)
+			dir, err := localDir(v)
 			if err != nil {
 				return buildahReq{}, err
 			}
@@ -295,6 +307,16 @@ func (p buildahPart) writeTar(w io.Writer) error {
 	defer src.Close()
 	_, err = io.Copy(w, src)
 	return err
+}
+
+// localDir resolves a context directory: the tar walk would send a symlinked
+// root as the bare link.
+func localDir(p string) (string, error) {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(abs)
 }
 
 // injectName is a context-root file name that cannot collide with the

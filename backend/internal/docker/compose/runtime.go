@@ -67,11 +67,13 @@ func (r *Runtime) builder(ctx context.Context) (builderKind, error) {
 	if os.Getenv("DOCKER_BUILDKIT") != "" { // explicit opt-in wins, as in the CLI
 		return builderBuildKit, nil
 	}
-	engine, err := docker.DetectEngine(ctx, r.client)
+	// /version alone tells the engine (no /info); it also negotiates the API
+	// version buildah.go's docker.CompatPath relies on.
+	v, err := r.client.ServerVersion(ctx, client.ServerVersionOptions{})
 	if err != nil {
 		return 0, fmt.Errorf("detect container engine: %w", err)
 	}
-	if engine.Podman() {
+	if docker.EngineFrom(v, docker.SystemInfo{}).Podman() {
 		return builderBuildah, nil
 	}
 	return builderBuildKit, nil

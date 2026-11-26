@@ -1,11 +1,6 @@
 package docker
 
-import (
-	"context"
-	"slices"
-
-	"github.com/moby/moby/client"
-)
+import "slices"
 
 // Engine says which daemon sits behind the Docker API. Podman speaks the same
 // API (its compat service), so code branches only where behaviour differs —
@@ -31,19 +26,4 @@ func EngineFrom(v ServerVersion, info SystemInfo) Engine {
 	}
 	e.Rootless = slices.Contains(info.SecurityOptions, "name=rootless")
 	return e
-}
-
-// DetectEngine asks the daemon. Not cached: callers run it once per operation
-// that needs it (a build, the overview), which is cheaper than invalidating a
-// cache across daemon restarts and server switches.
-func DetectEngine(ctx context.Context, api client.APIClient) (Engine, error) {
-	v, err := api.ServerVersion(ctx, client.ServerVersionOptions{})
-	if err != nil {
-		return Engine{}, err
-	}
-	info, err := api.Info(ctx, client.InfoOptions{})
-	if err != nil {
-		return Engine{}, err
-	}
-	return EngineFrom(v, info.Info), nil
 }

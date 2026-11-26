@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -21,6 +22,9 @@ import (
 // errors carrying the daemon's message; the caller closes the body.
 func Request(ctx context.Context, api client.APIClient, method, path string, q url.Values, h http.Header, body io.Reader) (*http.Response, error) {
 	dial := api.Dialer()
+	// ponytail: one transport (one connection) per call, closed with the body;
+	// a list poll costs a dial (plus a TLS handshake on tcp+TLS). Cache one
+	// transport per APIClient if that ever shows up.
 	tr := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }}
 	u := "http://docker" + path
 	if len(q) > 0 {
@@ -36,6 +40,11 @@ func Request(ctx context.Context, api client.APIClient, method, path string, q u
 	resp, err := (&http.Client{Transport: tr}).Do(req)
 	if err != nil {
 		tr.CloseIdleConnections()
+		// *url.Error quotes the full URL, and the query can carry build args.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = fmt.Errorf("%s %s: %w", method, path, ue.Err)
+		}
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {

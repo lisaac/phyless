@@ -175,7 +175,7 @@ func TestBuildahServicePostsPodmanBuild(t *testing.T) {
 
 func TestBuildahServiceInlineDockerfileAndErrors(t *testing.T) {
 	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{"a": "1"})
+	writeFiles(t, dir, map[string]string{"a": "1", "Dockerfile": "FROM scratch\n"})
 	project := &composetypes.Project{Name: "p"}
 	svc := func(b composetypes.BuildConfig) composetypes.ServiceConfig {
 		b.Context = dir
@@ -210,6 +210,11 @@ func TestBuildahServiceInlineDockerfileAndErrors(t *testing.T) {
 			t.Errorf("%s: want an explicit error", name)
 		}
 	}
+	withSecret := &composetypes.Project{Name: "p", Secrets: composetypes.Secrets{"s": {Content: "x"}}}
+	injected := svc(composetypes.BuildConfig{Secrets: []composetypes.ServiceSecretConfig{{Source: "s", Target: "a,src=../../etc/passwd"}}})
+	if _, err := buildahRequest(withSecret, injected); err == nil {
+		t.Error("secret id with a comma: want an error")
+	}
 	remote := composetypes.ServiceConfig{Name: "s", WorkloadSpec: composetypes.WorkloadSpec{Build: &composetypes.BuildConfig{Context: "https://github.com/x/y.git"}}}
 	if _, err := buildahRequest(project, remote); err == nil {
 		t.Error("remote context: want an explicit error")
@@ -225,9 +230,7 @@ func (v versionClient) ServerVersion(context.Context, client.ServerVersionOption
 	return client.ServerVersionResult{Components: v.components}, nil
 }
 
-func (v versionClient) Info(context.Context, client.InfoOptions) (client.SystemInfoResult, error) {
-	return client.SystemInfoResult{}, nil
-}
+// No Info method: picking the builder must cost one /version call only.
 
 func TestBuilderPicksBuildahOnPodman(t *testing.T) {
 	t.Setenv("DOCKER_BUILDKIT", "")
@@ -246,6 +249,28 @@ func TestBuilderPicksBuildahOnPodman(t *testing.T) {
 		if err != nil || got != c.want {
 			t.Errorf("buildKit=%v %v: got %v, %v; want %v", c.buildKit, c.api.(versionClient).components, got, err, c.want)
 		}
+	}
+}
+
+func TestBuildahFollowsSymlinkedContextAndDockerfile(t *testing.T) {
+	real, shared, links := t.TempDir(), t.TempDir(), t.TempDir()
+	writeFiles(t, real, map[string]string{"app.go": "package main"})
+	writeFiles(t, shared, map[string]string{"Dockerfile": "FROM shared\n"})
+	ctxLink := filepath.Join(links, "ctx")
+	if err := os.Symlink(real, ctxLink); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(shared, "Dockerfile"), filepath.Join(real, "Dockerfile")); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakePodmanBuild{answer: `{"stream":"ok\n"}` + "\n"}
+	svc := composetypes.ServiceConfig{Name: "s", WorkloadSpec: composetypes.WorkloadSpec{Build: &composetypes.BuildConfig{Context: ctxLink}}}
+	if err := buildahService(context.Background(), fakeDaemon(t, fake), &composetypes.Project{Name: "p"}, svc, "", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	main := fake.parts["MainContext"]
+	if main["app.go"] == "" || main[fake.query.Get("dockerfile")] != "FROM shared\n" {
+		t.Errorf("dockerfile=%q context=%v", fake.query.Get("dockerfile"), keys(main))
 	}
 }
 
