@@ -121,6 +121,9 @@ func TestQuadlets(t *testing.T) {
 	if err := c.RemoveQuadlet(ctx, "web.container", true); err == nil {
 		t.Error("remove with errors in a 200 report: want an error")
 	}
+	if err := c.InstallQuadlet(ctx, "big.container", strings.Repeat("x", maxQuadletFile+1), false); err == nil {
+		t.Error("oversized quadlet accepted")
+	}
 	for _, bad := range []string{"", "../x.container", "a/b.container", ".hidden.container"} {
 		if err := c.InstallQuadlet(ctx, bad, "", false); err == nil {
 			t.Errorf("name %q accepted", bad)

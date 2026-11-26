@@ -159,7 +159,7 @@ let suspendPump = false;
 
 const DETAIL_LABELS: Record<string, string> = {
   image: "镜像", images: "镜像", ids: "镜像 ID", ref: "镜像引用", source: "来源",
-  name: "名称", tag: "标签", platform: "平台", mode: "模式", force: "强制",
+  name: "名称", tag: "标签", replace: "覆盖", platform: "平台", mode: "模式", force: "强制",
   username: "用户名", role: "角色", driver: "驱动", subnet: "子网", gateway: "网关", parent: "父接口",
   old_path: "原路径", new_path: "新路径", target_id: "目标容器", target_path: "目标路径", container: "容器",
   base_dir: "项目目录", compose_file: "Compose 文件", env_file: "环境文件", pull_policy: "拉取策略",

@@ -185,11 +185,11 @@
 
 | 项 | 位置 | 说明 |
 |---|---|---|
-| 原始请求 | `docker/raw.go` | `Request`：非 2xx 转成 `*StatusError{Code, Message}`；请求失败时错误里不带查询参数（里面可能有 build args）。`*docker.Client` 复用一个 keep-alive transport，列表轮询不会每次重连，`Client.Close` 时释放；其他 APIClient 用一次性 transport，随 body 关闭。保留 `tcp://host/base` 里的路径前缀。`CompatPath` 给路径加上协商好的 API 版本 |
-| libpod 客户端 | `podman/podman.go` | 固定用 `/v4.0.0/libpod` 前缀，Podman 4.0 及以上都接受。Pod：列表、start/stop/restart/pause/unpause/kill、强制删除（409 改成可读提示）。Quadlet：列表、读文件、安装（单文件 tar，`replace` 覆盖）、删除（`force` 先停止单元）；文件名只允许单个普通文件名，扩展名由 Podman 校验 |
-| API | `api/podman.go` | `GET /api/podman/pods`、`/quadlets`、`/quadlets/{name}/file`（viewer）；`POST /api/podman/pods/{name}/{verb}`、`DELETE /pods/{name}`、`PUT`/`DELETE /quadlets/{name}`（operator，写入审计日志）。列表路由返回 404 说明 daemon 没有这个路由，改成「需要 Podman / Podman 5.7+」的提示 |
+| 原始请求 | `docker/raw.go` | `Request`：非 2xx 转成 `*StatusError{Code, Message}`；请求失败时错误里不带查询参数（里面可能有 build args）。`*docker.Client` 复用一个 keep-alive transport，列表轮询不会每次重连，`Client.Close` 时释放，之后仍在进行的请求改用一次性 transport，不再把连接放回池里；其他 APIClient 用一次性 transport，随 body 关闭。保留 `tcp://host/base` 里的路径前缀。`CompatPath` 给路径加上协商好的 API 版本 |
+| libpod 客户端 | `podman/podman.go` | 固定用 `/v4.0.0/libpod` 前缀，Podman 4.0 及以上都接受。Pod：列表、start/stop/restart/pause/unpause/kill、强制删除（409 改成可读提示）。Quadlet：列表、读文件、安装（单文件 tar，`replace` 覆盖；读写都限 1 MB，超限读取报错而不截断）、删除（`force` 先停止单元）；文件名只允许单个普通文件名，扩展名由 Podman 校验 |
+| API | `api/podman.go` | `GET /api/podman/pods`、`/quadlets`、`/quadlets/{name}/file`（viewer）；`POST /api/podman/pods/{name}/{verb}`、`DELETE /pods/{name}`、`PUT`/`DELETE /quadlets/{name}`（operator，写入审计日志）。列表路由返回 404 说明 daemon 没有这个路由，改成「需要 Podman / Podman 5.7+」的提示；其余请求的 404、409 原样返回，其他错误一律 400（daemon 的 401/403 不透传，免得前端误判为登录过期） |
 | 系统信息 store | `stores/systemInfo.ts` | 总览页、侧栏和 Podman 页面共用一份 `/api/system/info`。每台服务器（`dockerServerEpoch`）各一份，切换后从加载状态开始，不会显示旧服务器的数据。总览页每次进入时刷新 |
-| 页面 | `components/podman/` | Pod 列表：状态、成员容器（标出 infra，点击进入容器详情）、网络，操作走任务队列，复用容器的状态点和动词文案。Quadlet 列表：状态、应用和 Pod，在 CodeEditor 里查看或编辑，新建时带示例模板。侧栏只在 Podman 下显示这两项，分组标题随引擎变化 |
+| 页面 | `components/podman/` | Pod 列表：状态（部分运行的 Pod 也能启动其余容器）、成员容器（标出 infra，点击进入容器详情）、网络，操作走任务队列，复用容器的状态点和动词文案。Quadlet 列表：状态、应用和 Pod，在 CodeEditor 里查看或编辑，新建时带示例模板。侧栏只在 Podman 下显示这两项，分组标题随引擎变化 |
 
 **限制**：
 - libpod 没有启动 systemd 单元的接口。安装 Quadlet 后单元在下次开机时启动，或者要在主机上执行 `systemctl [--user] start`。页面头部有说明。

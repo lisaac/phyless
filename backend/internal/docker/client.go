@@ -20,10 +20,16 @@ import (
 // operations in engine.go that api/ws call instead of importing the SDK.
 type Client struct {
 	client.APIClient
-	raw atomic.Pointer[http.Transport] // docker.Request's keep-alive transport, made on first use
+	raw    atomic.Pointer[http.Transport] // docker.Request's keep-alive transport, made on first use
+	closed atomic.Bool
 }
 
+// rawTransport is nil once closed: a request still running on a retired
+// client then gets a one-off transport instead of re-pooling connections.
 func (c *Client) rawTransport() *http.Transport {
+	if c.closed.Load() {
+		return nil
+	}
 	if t := c.raw.Load(); t != nil {
 		return t
 	}
@@ -36,6 +42,7 @@ func (c *Client) rawTransport() *http.Transport {
 
 // Close also drops docker.Request's idle connections (server switch, shutdown).
 func (c *Client) Close() error {
+	c.closed.Store(true)
 	if t := c.raw.Load(); t != nil {
 		t.CloseIdleConnections()
 	}

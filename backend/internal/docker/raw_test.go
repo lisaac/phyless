@@ -9,7 +9,10 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/moby/moby/client"
 )
@@ -34,15 +37,21 @@ func TestRequestErrorOmitsQuery(t *testing.T) {
 // A *Client reuses one keep-alive connection across calls (list polls) and
 // keeps a tcp:// base path, as the SDK does.
 func TestRequestReusesConnectionAndKeepsBasePath(t *testing.T) {
-	var conns int
+	var conns, closed atomic.Int32
+	var mu sync.Mutex
 	var paths []string
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		paths = append(paths, r.URL.Path)
+		mu.Unlock()
 		_, _ = io.WriteString(w, "[]")
 	}))
 	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
-		if s == http.StateNew {
-			conns++
+		switch s {
+		case http.StateNew:
+			conns.Add(1)
+		case http.StateClosed:
+			closed.Add(1)
 		}
 	}
 	srv.Start()
@@ -60,8 +69,24 @@ func TestRequestReusesConnectionAndKeepsBasePath(t *testing.T) {
 		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()
 	}
+	mu.Lock()
+	got := paths
+	mu.Unlock()
+	if conns.Load() != 1 || len(got) != 3 || got[0] != "/proxy/libpod/pods/json" {
+		t.Fatalf("conns=%d paths=%v", conns.Load(), got)
+	}
+	// A retired client still answers, but on a one-off connection, never the pool.
 	_ = c.Close()
-	if conns != 1 || len(paths) != 3 || paths[0] != "/proxy/libpod/pods/json" {
-		t.Fatalf("conns=%d paths=%v", conns, paths)
+	resp, err := Request(context.Background(), c, http.MethodGet, "/libpod/pods/json", nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+	for deadline := time.Now().Add(2 * time.Second); closed.Load() < 2 && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if conns.Load() != 2 || closed.Load() != 2 {
+		t.Fatalf("after Close: conns=%d closed=%d", conns.Load(), closed.Load())
 	}
 }

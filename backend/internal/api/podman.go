@@ -34,11 +34,17 @@ func (s *Server) podman() *podman.Client { return podman.New(s.docker) }
 // means the route itself is missing: the daemon is Docker, or a Podman too
 // old for the feature (unsupported says which).
 func writePodmanError(w http.ResponseWriter, err error, unsupported string) {
-	if se, ok := errors.AsType[*docker.StatusError](err); ok && unsupported != "" && se.Code == http.StatusNotFound {
+	se, ok := errors.AsType[*docker.StatusError](err)
+	switch {
+	case ok && unsupported != "" && se.Code == http.StatusNotFound:
 		writeError(w, http.StatusNotFound, unsupported)
-		return
+	// Missing pod/quadlet and conflicts keep their status; never forward the
+	// daemon's 401/403, which the UI would read as its own session expiring.
+	case ok && (se.Code == http.StatusNotFound || se.Code == http.StatusConflict):
+		writeError(w, se.Code, err.Error())
+	default:
+		writeError(w, http.StatusBadRequest, err.Error())
 	}
-	writeError(w, http.StatusBadRequest, err.Error())
 }
 
 const (
@@ -57,7 +63,7 @@ func (s *Server) handleListPods(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePodAction(w http.ResponseWriter, r *http.Request) {
 	name, verb := chi.URLParam(r, "name"), chi.URLParam(r, "verb")
-	if !podman.PodActions[verb] {
+	if _, ok := podman.PodActions[verb]; !ok {
 		writeError(w, http.StatusNotFound, "unknown pod action")
 		return
 	}

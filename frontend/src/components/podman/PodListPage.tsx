@@ -73,7 +73,8 @@ export const PodListPage: Component = () => {
                       <Show when={p.Status === "Paused"}>
                         <IBtn title="恢复运行" loading={pending(p, "unpause")} onClick={() => act(p, "unpause")}>▶</IBtn>
                       </Show>
-                      <Show when={!live(p) && p.Status !== "Paused"}>
+                      {/* Degraded included: start brings up the stopped members. */}
+                      <Show when={p.Status !== "Running" && p.Status !== "Paused"}>
                         <IBtn title="启动" loading={pending(p, "start")} onClick={() => act(p, "start")}>▶</IBtn>
                       </Show>
                       <Show when={live(p)}>

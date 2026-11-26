@@ -72,11 +72,11 @@ func (c *Client) ListPods(ctx context.Context) ([]Pod, error) {
 	return pods, err
 }
 
-// PodActions are the verbs PodAction accepts, mapped to libpod routes.
-var PodActions = map[string]bool{"start": true, "stop": true, "restart": true, "pause": true, "unpause": true, "kill": true}
+// PodActions are the verbs PodAction accepts (libpod routes) and their labels.
+var PodActions = map[string]string{"start": "启动", "stop": "停止", "restart": "重启", "pause": "暂停", "unpause": "恢复", "kill": "强制关闭"}
 
 func (c *Client) PodAction(ctx context.Context, name, verb string) error {
-	if !PodActions[verb] {
+	if _, ok := PodActions[verb]; !ok {
 		return fmt.Errorf("unknown pod action %q", verb)
 	}
 	err := c.call(ctx, http.MethodPost, "/pods/"+url.PathEscape(name)+"/"+verb, nil, nil, nil, nil)
@@ -87,13 +87,11 @@ func (c *Client) PodAction(ctx context.Context, name, verb string) error {
 		case se.Code == http.StatusConflict && strings.Contains(se.Message, `"Errs"`):
 			// A per-container report whose errors JSON-encode as {}; a plain
 			// 409 (kill with nothing running) keeps its message.
-			return fmt.Errorf("Pod 中部分容器%s失败，请查看各容器日志", verbLabel[verb])
+			return fmt.Errorf("Pod 中部分容器%s失败，请查看各容器日志", PodActions[verb])
 		}
 	}
 	return err
 }
-
-var verbLabel = map[string]string{"start": "启动", "stop": "停止", "restart": "重启", "pause": "暂停", "unpause": "恢复", "kill": "强制关闭"}
 
 func (c *Client) RemovePod(ctx context.Context, name string, force bool) error {
 	q := url.Values{}
@@ -147,6 +145,9 @@ const maxQuadletFile = 1 << 20
 func (c *Client) InstallQuadlet(ctx context.Context, name, content string, replace bool) error {
 	if err := checkQuadletName(name); err != nil {
 		return err
+	}
+	if len(content) > maxQuadletFile { // QuadletFile could never hand it back
+		return fmt.Errorf("quadlet 文件不能超过 %d MB", maxQuadletFile>>20)
 	}
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)

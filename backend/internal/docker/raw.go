@@ -24,9 +24,13 @@ import (
 func Request(ctx context.Context, api client.APIClient, method, path string, q url.Values, h http.Header, body io.Reader) (*http.Response, error) {
 	// A *Client keeps one keep-alive transport (list polls reuse the
 	// connection); any other APIClient gets a one-off transport closed with the body.
-	tr, shared := newRawTransport(api), false
+	var tr *http.Transport
 	if c, ok := api.(*Client); ok {
-		tr, shared = c.rawTransport(), true
+		tr = c.rawTransport()
+	}
+	shared := tr != nil
+	if !shared {
+		tr = newRawTransport(api)
 	}
 	release := func() {
 		if !shared {
@@ -116,7 +120,7 @@ func responseError(resp *http.Response) error {
 	var e struct {
 		Message string `json:"message"`
 	}
-	msg := strings.TrimSpace(string(bytes.TrimSpace(b)))
+	msg := string(bytes.TrimSpace(b))
 	if json.Unmarshal(b, &e) == nil && e.Message != "" {
 		msg = e.Message
 	} else if msg == "" {
