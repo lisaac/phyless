@@ -233,10 +233,23 @@ func (c *Client) ResizeContainerTTY(ctx context.Context, id string, rows, cols u
 }
 
 // EventStream streams daemon events; since/until are Docker's timestamp
-// strings ("" = live from now / no end). Both channels end with ctx.
-func (c *Client) EventStream(ctx context.Context, since, until string) (<-chan Event, <-chan error) {
-	res := c.Events(ctx, client.EventsListOptions{Since: since, Until: until})
+// strings ("" = live from now / no end). filters (term → values, e.g.
+// "type"/"event") are applied by the daemon, so unwanted events never leave
+// it. Both channels end with ctx.
+func (c *Client) EventStream(ctx context.Context, since, until string, filters map[string][]string) (<-chan Event, <-chan error) {
+	res := c.Events(ctx, eventsOptions(since, until, filters))
 	return res.Messages, res.Err
+}
+
+func eventsOptions(since, until string, filters map[string][]string) client.EventsListOptions {
+	opts := client.EventsListOptions{Since: since, Until: until}
+	if len(filters) > 0 {
+		opts.Filters = make(client.Filters)
+		for term, values := range filters {
+			opts.Filters.Add(term, values...)
+		}
+	}
+	return opts
 }
 
 // --- images -------------------------------------------------------------

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -304,8 +305,19 @@ type eventLine struct {
 // seconds, query params) let the events page show a past time range instead
 // of only live-tailing — Docker replays history up to until (or now, if
 // omitted) and then keeps streaming live only when until is unset/future.
+//
+// Optional repeated type= / event= params become daemon-side event filters, so
+// an always-on alert socket never receives e.g. the exec_* events every
+// healthcheck tick produces. Docker prefix-matches event=health_status
+// against "health_status: unhealthy"; Podman matches it exactly (its health
+// state is outside the Docker event fields).
 func Events(cli *docker.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		filters, err := eventFilters(r.URL.Query())
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		conn, err := upgrader.Upgrade(w, r, nil)
 		if err != nil {
 			return
@@ -313,7 +325,7 @@ func Events(cli *docker.Client) http.HandlerFunc {
 		ctx, stop := MonitorConnection(r.Context(), conn)
 		defer stop()
 
-		eventCh, errCh := cli.EventStream(ctx, r.URL.Query().Get("since"), r.URL.Query().Get("until"))
+		eventCh, errCh := cli.EventStream(ctx, r.URL.Query().Get("since"), r.URL.Query().Get("until"), filters)
 		for eventCh != nil || errCh != nil {
 			select {
 			case <-ctx.Done():
@@ -341,6 +353,41 @@ func Events(cli *docker.Client) http.HandlerFunc {
 			}
 		}
 	}
+}
+
+var (
+	eventTypes   = map[string]bool{"container": true, "image": true, "volume": true, "network": true, "daemon": true, "plugin": true, "service": true, "node": true, "secret": true, "config": true}
+	eventNameRe  = regexp.MustCompile(`^[a-z_]{1,64}$`)
+	maxEventVals = 16
+)
+
+// eventFilters validates the type=/event= query params; nil = no filtering.
+func eventFilters(q url.Values) (map[string][]string, error) {
+	types, events := q["type"], q["event"]
+	if len(types)+len(events) > maxEventVals {
+		return nil, fmt.Errorf("at most %d type/event values", maxEventVals)
+	}
+	for _, t := range types {
+		if !eventTypes[t] {
+			return nil, fmt.Errorf("invalid event type %q", t)
+		}
+	}
+	for _, e := range events {
+		if !eventNameRe.MatchString(e) {
+			return nil, fmt.Errorf("invalid event name %q", e)
+		}
+	}
+	if len(types)+len(events) == 0 {
+		return nil, nil
+	}
+	filters := map[string][]string{}
+	if len(types) > 0 {
+		filters["type"] = types
+	}
+	if len(events) > 0 {
+		filters["event"] = events
+	}
+	return filters, nil
 }
 
 // wsWriter adapts WebSocket conn to io.Writer (one message per Write call).

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -107,4 +108,29 @@ func (r *oneByteReader) Read(p []byte) (int, error) {
 	p[0] = r.data[0]
 	r.data = r.data[1:]
 	return 1, nil
+}
+
+func TestEventFilters(t *testing.T) {
+	q := func(s string) url.Values { v, _ := url.ParseQuery(s); return v }
+	got, err := eventFilters(q("since=1&type=container&event=die&event=health_status"))
+	if err != nil || len(got) != 2 || strings.Join(got["type"], ",") != "container" || strings.Join(got["event"], ",") != "die,health_status" {
+		t.Fatalf("filters = %v, %v", got, err)
+	}
+	if got, err := eventFilters(q("since=1&until=2")); err != nil || got != nil {
+		t.Fatalf("no params = %v, %v; want nil (unfiltered)", got, err)
+	}
+	for _, bad := range []string{"type=bogus", "type=", "event=", "event=Die", "event=health_status:+unhealthy", "event=die%26x", "event=" + strings.Repeat("a", 65),
+		"type=container" + strings.Repeat("&event=die", 16)} {
+		if _, err := eventFilters(q(bad)); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func TestEventsRejectsBadFiltersBeforeUpgrade(t *testing.T) {
+	rec := httptest.NewRecorder()
+	Events(nil)(rec, httptest.NewRequest(http.MethodGet, "/ws/events?type=bogus", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
 }

@@ -3,6 +3,7 @@ import { A, useNavigate } from "@solidjs/router";
 import { currentUser, doLogout, hasRole } from "../../stores/auth";
 import { ThemeButton } from "./ThemeIcon";
 import { engine, engineName, isPodman, systemInfo } from "../../stores/systemInfo";
+import { unread } from "../../stores/alerts";
 
 // Flat list kept as the single source of truth for path→label lookups
 // (stores/tabs.ts builds its labelFor() map from this + adminLinks) — the
@@ -90,6 +91,11 @@ export const Sidebar: Component<{ onClose?: () => void }> = (props) => {
               onClick={() => props.onClose?.()}
             >
               {l.label}
+              <Show when={l.to === "/events" && unread()}>
+                <span class="ml-auto min-w-[18px] border border-red-900/50 bg-red-950/20 px-1 text-center text-[10px] font-semibold leading-4 text-red-400" title={`${unread()} 条容器异常未读`}>
+                  {unread()}
+                </span>
+              </Show>
             </A>
           )}
         </For>

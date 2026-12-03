@@ -8,6 +8,7 @@ import { TaskQueueWidget } from "./TaskQueueWidget";
 import { ImageInspectModal } from "./Inspect";
 import { panelHidden, setPanelHidden, ENQUEUED_EVENT, runningCount, runningPct, showTaskPanel, unseenFailureCount } from "../../stores/taskQueue";
 import { autoRefresh, refreshSeconds, setAutoRefresh, setRefreshSeconds, refreshAll } from "../../stores/refresh";
+import { markAlertsRead, unread, watchAlerts } from "../../stores/alerts";
 
 const CLOSE_ANIM_MS = 200;
 // Pinned first chip: sidebar pages get no tab, except 总览 as the home tab.
@@ -98,6 +99,11 @@ export const Layout: Component<{ children?: JSX.Element }> = (props) => {
   const navigate = useNavigate();
   let refreshMenu!: HTMLDetailsElement;
   let taskButton!: HTMLButtonElement;
+
+  // Layout lives exactly as long as a login on one Docker server (Guard is
+  // keyed by dockerServerEpoch), which is the alert socket's lifetime too.
+  onMount(() => onCleanup(watchAlerts()));
+  createEffect(() => { if (location.pathname === "/events" && unread()) markAlertsRead(); });
 
   onMount(() => {
     const closeRefreshMenu = (e: PointerEvent) => {

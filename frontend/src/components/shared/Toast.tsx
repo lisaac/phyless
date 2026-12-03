@@ -1,7 +1,7 @@
 import { Component, createSignal, For, Show } from "solid-js";
 
 type Kind = "info" | "success" | "error";
-interface ToastMsg { id: number; text: string; kind: Kind; sticky?: boolean; }
+interface ToastMsg { id: number; text: string; kind: Kind; sticky?: boolean; href?: string; }
 
 const [messages, setMessages] = createSignal<ToastMsg[]>([]);
 let nextId = 1;
@@ -15,7 +15,7 @@ export const BACKEND_DOWN = "无法连接后端服务，请检查服务是否运
 
 const dismiss = (id: number) => setMessages((m) => m.filter((x) => x.id !== id));
 
-function push(text: string, kind: Kind) {
+function push(text: string, kind: Kind, href?: string) {
   if (text === BACKEND_DOWN) {
     if (!messages().some((m) => m.sticky && m.text === text)) setMessages((m) => [...m, { id: nextId++, text, kind: "error", sticky: true }]);
     return;
@@ -26,14 +26,15 @@ function push(text: string, kind: Kind) {
   if (kind === "error" && text === lastErrorText && now - lastErrorAt < 4000) return;
   if (kind === "error") { lastErrorAt = now; lastErrorText = text; }
   const id = nextId++;
-  setMessages((m) => [...m, { id, text, kind }]);
+  setMessages((m) => [...m, { id, text, kind, href }]);
   setTimeout(() => dismiss(id), 7000);
 }
 
 export const toast = {
   info:    (text: string) => push(text, "info"),
   success: (text: string) => push(text, "success"),
-  error:   (text: string) => push(text, "error"),
+  // href: the text becomes an in-app link (the router intercepts plain <a> clicks).
+  error:   (text: string, href?: string) => push(text, "error", href),
 };
 
 const STYLE: Record<Kind, string> = {
@@ -56,7 +57,9 @@ export const ToastHost: Component = () => (
           <Show when={PREFIX[m.kind]}>
             <span class="shrink-0 font-semibold leading-5">{PREFIX[m.kind]}</span>
           </Show>
-          <span class="leading-5 break-words min-w-0 flex-1">{m.text}</span>
+          <Show when={m.href} fallback={<span class="leading-5 break-words min-w-0 flex-1">{m.text}</span>}>
+            <a href={m.href} class="leading-5 break-words min-w-0 flex-1 hover:underline" onClick={() => dismiss(m.id)}>{m.text}</a>
+          </Show>
           <Show when={m.sticky}>
             <button type="button" class="shrink-0 leading-5 text-zinc-500 hover:text-zinc-300" title="关闭" aria-label="关闭" onClick={() => dismiss(m.id)}>✕</button>
           </Show>

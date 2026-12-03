@@ -8,6 +8,7 @@ vi.mock("@solidjs/router", () => ({
 }));
 vi.mock("./Sidebar", () => ({ Sidebar: () => null }));
 vi.mock("./TaskQueueWidget", () => ({ TaskQueueWidget: () => null }));
+vi.mock("../../stores/alerts", () => ({ watchAlerts: () => () => {}, unread: () => 0, markAlertsRead: () => {} }));
 vi.mock("../../stores/tabs", () => ({
   tabs: () => [], openOrActivate: vi.fn(), leftNeighbor: vi.fn(),
   removeTab: vi.fn(), labelFor: () => "总览", markSeen: () => true,
