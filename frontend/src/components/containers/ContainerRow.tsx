@@ -12,9 +12,10 @@ import { createDownloadTask } from "../../api/download";
 import { get } from "../../api/client";
 import { updateCheckFor, isUpgradable } from "../../stores/updateCheck";
 import { UpdateBadge } from "./UpdateBadge";
+import { ContainerStatus } from "./ContainerStatus";
 import { AutoUpdateBadge } from "../shared/AutoUpdate";
 import { toUpgradeTarget, type UpgradeTarget } from "./UpgradeContainerModal";
-import { containerName, findContainer, STATE_DOT, fmtContainerStatus, fmtRelTime, midPath } from "./containerActions";
+import { containerName, findContainer, STATE_DOT, fmtRelTime, midPath } from "./containerActions";
 import type { ContainerSummary } from "../../types";
 import { JsonView } from "../shared/JsonView";
 import { ContainerInfo, ImageLink } from "../shared/Inspect";
@@ -161,7 +162,7 @@ export const ContainerRow: Component<{
           <AutoUpdateBadge kind="container" target={name()} />
         </div>
         <div class="mt-0.5 text-[11px] text-zinc-400">
-          {fmtContainerStatus(c().State, c().Status)}
+          <ContainerStatus state={c().State} status={c().Status} />
           {" · 创建 "}{fmtRelTime(c().Created)}
         </div>
         <Show when={hasRole("operator")}>

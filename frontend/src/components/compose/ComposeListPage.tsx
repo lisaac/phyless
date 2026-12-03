@@ -10,7 +10,8 @@ import { queued, isPending } from "../../stores/taskQueue";
 import { inspectToRunCmd } from "../../api/inspect";
 import { toast } from "../shared/Toast";
 import { hasRole } from "../../stores/auth";
-import { createContainerActions, fmtContainerStatus, fmtRelTime } from "../containers/containerActions";
+import { ContainerStatus } from "../containers/ContainerStatus";
+import { createContainerActions, fmtRelTime } from "../containers/containerActions";
 import { ContainerRow } from "../containers/ContainerRow";
 import { ViewCmdModal } from "../containers/ViewCmdModal";
 import { ConsoleModal } from "../containers/ConsoleModal";
@@ -294,7 +295,7 @@ export const ComposeListPage: Component = () => {
                             <span class="text-xs sm:hidden">{statusText()}</span>
                           </div>
                           <Show when={rep()}>
-                            {(r) => <div class="mt-0.5 text-[11px] text-zinc-400 sm:hidden">{fmtContainerStatus(r().State, r().Status)}{" · 创建 "}{fmtRelTime(r().Created)}</div>}
+                            {(r) => <div class="mt-0.5 text-[11px] text-zinc-400 sm:hidden"><ContainerStatus state={r().State} status={r().Status} />{" · 创建 "}{fmtRelTime(r().Created)}</div>}
                           </Show>
                           <div class="mt-1 hidden flex-wrap items-center gap-0.5 sm:flex">{actionButtons()}</div>
                         </div>
@@ -303,7 +304,7 @@ export const ComposeListPage: Component = () => {
                     <div class="hidden w-32 shrink-0 px-3 py-2 text-xs sm:block">
                       <div>{statusText()}</div>
                       <Show when={rep()}>
-                        {(r) => <div class="mt-0.5 truncate text-[11px] text-zinc-400">{fmtContainerStatus(r().State, r().Status)}</div>}
+                        {(r) => <div class="mt-0.5 truncate text-[11px] text-zinc-400"><ContainerStatus state={r().State} status={r().Status} /></div>}
                       </Show>
                     </div>
                     <div class="w-full min-w-0 border-t border-zinc-800/60 px-10 py-2 text-left sm:flex-1 sm:border-t-0 sm:px-3">

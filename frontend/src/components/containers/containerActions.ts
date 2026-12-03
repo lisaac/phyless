@@ -94,27 +94,42 @@ function fmtDockerDur(s: string): string {
   return m[1] + (units[m[2].toLowerCase()] ?? m[2]);
 }
 
-// "Up 2 hours" / "Exited (0) 3 hours ago" → "运行 2h" / "停止 3h 前"
+// "Up 2 hours" / "Exited (0) 3 hours ago" → "运行 2h" / "停止 3h 前". Health
+// and exit code live in Status too; containerHealth/containerExitCode read them.
 export function fmtContainerStatus(state: string, status: string): string {
-  if (state === "running") {
-    const dur = status.replace(/^Up\s+/i, "").replace(/\s*\(Paused\)\s*$/i, "");
-    return `运行 ${fmtDockerDur(dur)}`;
-  }
-  if (state === "paused") {
-    const dur = status.replace(/^Up\s+/i, "").replace(/\s*\(Paused\)\s*$/i, "");
-    return `暂停 ${fmtDockerDur(dur)}`;
+  if (state === "running" || state === "paused") {
+    const dur = status.replace(/^Up\s+/i, "").replace(/\s*\([^)]*\)/g, "");
+    return `${state === "running" ? "运行" : "暂停"} ${fmtDockerDur(dur)}`;
   }
   if (state === "exited") {
-    const m = status.match(/Exited\s+\(\d+\)\s+(.+?)\s+ago/i);
+    const m = status.match(/Exited\s+\(-?\d+\)\s+(.+?)\s+ago/i);
     return m ? `停止 ${fmtDockerDur(m[1])} 前` : "已停止";
   }
   if (state === "restarting") {
-    const m = status.match(/Restarting\s+\(\d+\)\s+(.+?)\s+ago/i);
+    const m = status.match(/Restarting\s+\(-?\d+\)\s+(.+?)\s+ago/i);
     return m ? `重启 ${fmtDockerDur(m[1])} 前` : "重启中";
   }
   if (state === "created") return "已创建";
   if (state === "dead") return "已终止";
   return state;
+}
+
+export type ContainerHealth = "healthy" | "unhealthy" | "starting" | "";
+
+// Docker and Podman both append "(healthy)" / "(unhealthy)" /
+// "(health: starting)" to a running container's list Status.
+export function containerHealth(status: string): ContainerHealth {
+  const m = status.match(/\((healthy|unhealthy|health: starting)\)/i);
+  if (!m) return "";
+  const h = m[1].toLowerCase();
+  return h === "health: starting" ? "starting" : (h as ContainerHealth);
+}
+
+// Last exit code of an exited/restarting container, null when Status has none.
+export function containerExitCode(state: string, status: string): number | null {
+  if (state !== "exited" && state !== "restarting") return null;
+  const m = status.match(/^(?:Exited|Restarting)\s+\((-?\d+)\)/i);
+  return m ? Number(m[1]) : null;
 }
 
 // containerRunCommand builds a best-effort docker run string from a summary.

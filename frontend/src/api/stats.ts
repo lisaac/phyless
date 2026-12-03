@@ -1,18 +1,25 @@
 // Shared Docker stats-stream parsing — one JSON line per `/ws/containers/{id}/stats`
-// message. Used by both the per-container stats tab and the overview dashboard.
+// message, used by the per-container stats tab.
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function cpuPercent(s: any): number {
+  if (!s.cpu_stats?.cpu_usage) return 0;
   const cpuDelta = s.cpu_stats.cpu_usage.total_usage - (s.precpu_stats?.cpu_usage?.total_usage ?? 0);
   const sysDelta = s.cpu_stats.system_cpu_usage - (s.precpu_stats?.system_cpu_usage ?? 0);
-  const cpus = s.cpu_stats.online_cpus ?? 1;
+  const cpus = s.cpu_stats.online_cpus || s.cpu_stats.cpu_usage.percpu_usage?.length || 1;
   if (sysDelta <= 0 || cpuDelta <= 0) return 0;
   return (cpuDelta / sysDelta) * cpus * 100;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function memUsageMB(s: any): number {
-  return (s.memory_stats?.usage ?? 0) / 1024 / 1024;
+  // Same as `docker stats`: exclude reclaimable page cache (cgroup v1
+  // total_inactive_file, v2 inactive_file). Podman already excludes it and
+  // sends no stats map.
+  const usage = Number(s.memory_stats?.usage ?? 0);
+  const st = s.memory_stats?.stats ?? {};
+  const cache = Number(st.total_inactive_file ?? st.inactive_file ?? 0);
+  return (cache > 0 && cache < usage ? usage - cache : usage) / 1024 / 1024;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

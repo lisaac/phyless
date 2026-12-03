@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { containerRunCommand, findContainer, fmtRelTime } from "./containerActions";
+import { containerExitCode, containerHealth, containerRunCommand, findContainer, fmtContainerStatus, fmtRelTime } from "./containerActions";
 import type { ContainerSummary } from "../../types";
 
 const base: ContainerSummary = {
@@ -54,5 +54,22 @@ describe("fmtRelTime reactivity", () => {
       dispose();
     });
     vi.useRealTimers();
+  });
+});
+
+describe("container status parsing", () => {
+  it("reads health and keeps it out of the duration", () => {
+    expect(containerHealth("Up 3 hours (unhealthy)")).toBe("unhealthy");
+    expect(containerHealth("Up 2 minutes (health: starting)")).toBe("starting");
+    expect(containerHealth("Up 1 day (healthy)")).toBe("healthy");
+    expect(containerHealth("Up 1 day")).toBe("");
+    expect(fmtContainerStatus("running", "Up 3 hours (unhealthy)")).toBe("运行 3h");
+    expect(fmtContainerStatus("paused", "Up 3 hours (healthy) (Paused)")).toBe("暂停 3h");
+  });
+  it("reads the exit code of exited and restarting containers only", () => {
+    expect(containerExitCode("exited", "Exited (137) 3 hours ago")).toBe(137);
+    expect(containerExitCode("exited", "Exited (0) 3 hours ago")).toBe(0);
+    expect(containerExitCode("restarting", "Restarting (1) 5 seconds ago")).toBe(1);
+    expect(containerExitCode("running", "Up 3 hours")).toBeNull();
   });
 });
