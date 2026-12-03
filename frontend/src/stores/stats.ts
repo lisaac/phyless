@@ -3,7 +3,7 @@ import { createStore, reconcile } from "solid-js/store";
 import { connectWS } from "../api/ws";
 import { fmtBytes } from "../api/download";
 import { dockerServerEpoch } from "./dockerServer";
-import { autoRefresh } from "./refresh";
+import { autoRefresh, refreshSeconds } from "./refresh";
 import { settled } from "./resource";
 import { systemInfo } from "./systemInfo";
 
@@ -106,7 +106,8 @@ const wanted = () => users > 0 && !document.hidden && autoRefresh();
 
 function open() {
   if (ws || !wanted()) return;
-  const socket = connectWS("/ws/stats", {
+  // The server pushes at this tab's auto-refresh interval (clamped 1s–5min).
+  const socket = connectWS(`/ws/stats?interval=${refreshSeconds()}`, {
     onMessage: (ev) => {
       attempts = 0;
       onFrame(typeof ev.data === "string" ? ev.data : new TextDecoder().decode(ev.data as ArrayBuffer));
@@ -155,7 +156,11 @@ export function useContainerStats() {
   return release;
 }
 
-createRoot(() => createEffect(on(autoRefresh, () => (wanted() ? open() : close()), { defer: true })));
+createRoot(() => {
+  createEffect(on(autoRefresh, () => (wanted() ? open() : close()), { defer: true }));
+  // A new interval needs a new socket; the history replay keeps the charts.
+  createEffect(on(refreshSeconds, () => { if (ws) { close(); open(); } }, { defer: true }));
+});
 
 // The store outlives the route subtree, so a server switch must clear it here;
 // a still-open socket reconnects to receive the new server's history.

@@ -17,7 +17,10 @@ import (
 )
 
 const (
-	interval    = 5 * time.Second
+	interval    = 5 * time.Second // default when a subscriber asks for none
+	MinInterval = time.Second     // subscriber requests are clamped to [MinInterval, MaxInterval]
+	MaxInterval = 5 * time.Minute
+	minTimeout  = 5 * time.Second  // per-request floor: daemons ignoring one-shot take ~1-2s
 	grace       = 30 * time.Second // keep sampling after the last subscriber leaves
 	historySize = 60
 	concurrency = 8
@@ -31,14 +34,17 @@ type Source interface {
 }
 
 // Hub lives as long as ctx (one Docker runtime state). It runs no goroutine
-// while nobody is subscribed.
+// while nobody is subscribed. It samples at the shortest interval any
+// subscriber asked for; each subscriber receives ticks at its own interval.
 type Hub struct {
-	ctx             context.Context
-	src             Source
-	interval, grace time.Duration
+	ctx                         context.Context
+	src                         Source
+	interval, grace, minTimeout time.Duration
 
 	mu        sync.Mutex
-	subs      map[chan []byte]struct{}
+	subs      map[chan []byte]*subscriber
+	every     time.Duration // current sampling interval; kept through the grace period
+	wake      chan struct{} // subscribers changed: re-plan the next round
 	running   bool
 	lastLeave time.Time
 	hist      [historySize][]byte // ring of encoded tick frames; frames are never mutated
@@ -46,18 +52,64 @@ type Hub struct {
 	histLen   int
 }
 
-func NewHub(ctx context.Context, src Source) *Hub { return newHub(ctx, src, interval, grace) }
-
-func newHub(ctx context.Context, src Source, interval, grace time.Duration) *Hub {
-	return &Hub{ctx: ctx, src: src, interval: interval, grace: grace, subs: map[chan []byte]struct{}{}}
+type subscriber struct {
+	every time.Duration
+	last  time.Time // when it was last sent a tick
 }
 
-// Subscribe returns a latest-wins channel of tick frames, the history frame to
-// send first, and the unsubscribe func (call exactly once).
-func (h *Hub) Subscribe() (<-chan []byte, []byte, func()) {
+func NewHub(ctx context.Context, src Source) *Hub {
+	h := newHub(ctx, src, interval, grace)
+	h.minTimeout = minTimeout
+	return h
+}
+
+func newHub(ctx context.Context, src Source, interval, grace time.Duration) *Hub {
+	return &Hub{ctx: ctx, src: src, interval: interval, grace: grace, subs: map[chan []byte]*subscriber{}, wake: make(chan struct{}, 1)}
+}
+
+// ClampInterval bounds a requested interval; 0 means the default.
+func ClampInterval(d time.Duration) time.Duration {
+	if d == 0 {
+		return interval
+	}
+	return min(max(d, MinInterval), MaxInterval)
+}
+
+func (h *Hub) signal() {
+	select {
+	case h.wake <- struct{}{}:
+	default:
+	}
+}
+
+// fastest is the sampling interval the current subscribers need; with none
+// (grace period) the last one is kept. Caller holds mu.
+func (h *Hub) fastest() time.Duration {
+	if len(h.subs) == 0 && h.every > 0 {
+		return h.every
+	}
+	var d time.Duration
+	for _, s := range h.subs {
+		if d == 0 || s.every < d {
+			d = s.every
+		}
+	}
+	if d == 0 {
+		d = h.interval
+	}
+	return d
+}
+
+// Subscribe returns a latest-wins channel of tick frames sent every `every`
+// (≤0: the hub default), the history frame to send first, and the
+// unsubscribe func (call exactly once).
+func (h *Hub) Subscribe(every time.Duration) (<-chan []byte, []byte, func()) {
+	if every <= 0 {
+		every = h.interval
+	}
 	ch := make(chan []byte, 1)
 	h.mu.Lock()
-	h.subs[ch] = struct{}{}
+	h.subs[ch] = &subscriber{every: every}
 	ticks := make([][]byte, 0, h.histLen)
 	for i := range h.histLen {
 		ticks = append(ticks, h.hist[(h.histNext-h.histLen+i+historySize)%historySize])
@@ -70,8 +122,9 @@ func (h *Hub) Subscribe() (<-chan []byte, []byte, func()) {
 	}
 	h.mu.Unlock()
 
+	h.signal() // a faster subscriber takes effect now, not after the current wait
 	b := []byte(`{"type":"hist","interval":`)
-	b = strconv.AppendInt(b, h.interval.Milliseconds(), 10)
+	b = strconv.AppendInt(b, every.Milliseconds(), 10)
 	b = append(b, `,"ticks":[`...)
 	for i, t := range ticks {
 		if i > 0 {
@@ -88,34 +141,50 @@ func (h *Hub) Subscribe() (<-chan []byte, []byte, func()) {
 			h.lastLeave = time.Now()
 		}
 		h.mu.Unlock()
+		h.signal()
 	}
 }
 
 func (h *Hub) loop() {
-	ticker := time.NewTicker(h.interval) // drops ticks while a slow round runs
-	defer ticker.Stop()
+	timer := time.NewTimer(0)
+	defer timer.Stop()
 	prev := map[string]sample{} // owned by this goroutine; freed when it exits
+	var lastStart time.Time
 	for {
-		h.round(prev)
 		select {
 		case <-h.ctx.Done():
 			return
-		case <-ticker.C:
+		case <-timer.C:
+		case <-h.wake:
 		}
 		h.mu.Lock()
-		// ponytail: grace is checked per tick, so it really ends 0..interval later.
-		if len(h.subs) == 0 && time.Since(h.lastLeave) >= h.grace {
-			h.running = false
+		idle := len(h.subs) == 0
+		if idle && time.Since(h.lastLeave) >= h.grace {
+			h.running, h.every = false, 0
 			h.hist, h.histNext, h.histLen = [historySize][]byte{}, 0, 0
 			h.mu.Unlock()
 			return
 		}
+		h.every = h.fastest()
+		every, graceLeft := h.every, h.grace-time.Since(h.lastLeave)
 		h.mu.Unlock()
+
+		if wait := time.Until(lastStart.Add(every)); wait > 0 {
+			if idle {
+				wait = min(wait, graceLeft)
+			}
+			timer.Reset(wait)
+			continue
+		}
+		lastStart = time.Now()
+		h.round(prev, every)
+		timer.Reset(0) // re-plan: subscribers may have changed during the round
 	}
 }
 
-func (h *Hub) round(prev map[string]sample) {
-	listCtx, cancel := context.WithTimeout(h.ctx, h.interval)
+func (h *Hub) round(prev map[string]sample, every time.Duration) {
+	timeout := max(every, h.minTimeout)
+	listCtx, cancel := context.WithTimeout(h.ctx, timeout)
 	list, err := h.src.ListRunningContainers(listCtx)
 	cancel()
 	if h.ctx.Err() != nil {
@@ -139,7 +208,7 @@ func (h *Hub) round(prev map[string]sample) {
 		wg.Add(1)
 		go func() {
 			defer func() { <-sem; wg.Done() }()
-			results[i].raw, results[i].ok = h.fetch(c.ID)
+			results[i].raw, results[i].ok = h.fetch(c.ID, timeout)
 			results[i].wall = time.Now()
 		}()
 	}
@@ -171,8 +240,8 @@ func (h *Hub) round(prev map[string]sample) {
 	h.publish(encodeTick(time.Now(), rows, false))
 }
 
-func (h *Hub) fetch(id string) (rawStats, bool) {
-	ctx, cancel := context.WithTimeout(h.ctx, h.interval)
+func (h *Hub) fetch(id string, timeout time.Duration) (rawStats, bool) {
+	ctx, cancel := context.WithTimeout(h.ctx, timeout)
 	defer cancel()
 	var raw rawStats
 	rc, err := h.src.StatsOnce(ctx, id)
@@ -189,7 +258,14 @@ func (h *Hub) publish(frame []byte) {
 	h.hist[h.histNext] = frame
 	h.histNext = (h.histNext + 1) % historySize
 	h.histLen = min(h.histLen+1, historySize)
-	for ch := range h.subs {
+	now := time.Now()
+	for ch, sub := range h.subs {
+		// Slower subscribers skip rounds; 10% slack absorbs round jitter.
+		// ponytail: a 5s subscriber on a 3s hub gets every other tick (6s).
+		if !sub.last.IsZero() && now.Sub(sub.last) < sub.every-sub.every/10 {
+			continue
+		}
+		sub.last = now
 		select { // latest wins: replace a frame the client has not taken yet
 		case <-ch:
 		default:

@@ -22,7 +22,7 @@ const setHidden = (h: boolean) => { hidden = h; document.dispatchEvent(new Event
 
 const { stats, useContainerStats, hostNow, hostRings, ringLen, ringHead, sumUsage } = await import("./stats");
 const { setDockerServerEpoch } = await import("./dockerServer");
-const { setAutoRefresh } = await import("./refresh");
+const { setAutoRefresh, setRefreshSeconds } = await import("./refresh");
 
 const tick = (rows: [string, number, number][]) =>
   ({ type: "tick", t: 0, rows: rows.map(([id, cpu, mem]) => [id, cpu, mem, 0, 1, 2, 0, 0, 1]) });
@@ -93,6 +93,17 @@ describe("stats store", () => {
     expect(stats.a.cpu).toBe(10);
     setAutoRefresh(true);
     expect(live()).toHaveLength(1);
+  });
+
+  it("asks for the auto-refresh interval and reconnects when it changes", () => {
+    setRefreshSeconds(5);
+    acquire();
+    expect(FakeWS.all[0].url).toContain("/ws/stats?interval=5");
+    setRefreshSeconds(30);
+    expect(FakeWS.all[0].closed).toBe(true);
+    expect(live()).toHaveLength(1);
+    expect(live()[0].url).toContain("interval=30");
+    setRefreshSeconds(5);
   });
 
   it("closes while hidden and reopens when visible", () => {

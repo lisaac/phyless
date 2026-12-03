@@ -94,7 +94,7 @@ func TestGoroutinesReturnToBaseline(t *testing.T) {
 	defer cancel()
 	h := newHub(ctx, src, 10*time.Millisecond, 30*time.Millisecond)
 
-	ch, _, unsub := h.Subscribe()
+	ch, _, unsub := h.Subscribe(0)
 	recv(t, ch)
 	recv(t, ch)
 	unsub()
@@ -107,7 +107,7 @@ func TestGoroutinesReturnToBaseline(t *testing.T) {
 
 	// Restart, then runtime cancel mid-round (slow stats) with a subscriber still attached.
 	src.delay = time.Hour
-	_, _, unsub = h.Subscribe()
+	_, _, unsub = h.Subscribe(0)
 	defer unsub()
 	waitFor(t, "stats in flight", func() bool { return src.inStats.Load() > 0 })
 	cancel()
@@ -120,7 +120,7 @@ func TestGoroutinesReturnToBaseline(t *testing.T) {
 func TestErrorTickAndProtocol(t *testing.T) {
 	src := &fakeSource{listErr: errors.New("dial unix /var/run/secret.sock: refused")}
 	h := newHub(t.Context(), src, 10*time.Millisecond, time.Millisecond)
-	ch, hist, unsub := h.Subscribe()
+	ch, hist, unsub := h.Subscribe(0)
 	defer unsub()
 	if string(hist) != `{"type":"hist","interval":10,"ticks":[]}` {
 		t.Fatalf("empty hist = %s", hist)
@@ -139,7 +139,7 @@ func TestErrorTickAndProtocol(t *testing.T) {
 	}
 
 	recv(t, ch)
-	_, hist2, unsub2 := h.Subscribe()
+	_, hist2, unsub2 := h.Subscribe(0)
 	defer unsub2()
 	var hf struct {
 		Type     string
@@ -224,9 +224,9 @@ func TestPrevDroppedForGoneContainers(t *testing.T) {
 	src := &fakeSource{ids: []string{"a", "b"}}
 	h := newHub(t.Context(), src, time.Hour, time.Hour)
 	prev := map[string]sample{}
-	h.round(prev)
+	h.round(prev, time.Hour)
 	src.ids = []string{"b"}
-	h.round(prev)
+	h.round(prev, time.Hour)
 	if _, ok := prev["a"]; ok || len(prev) != 1 {
 		t.Fatalf("prev = %v", prev)
 	}
@@ -234,9 +234,9 @@ func TestPrevDroppedForGoneContainers(t *testing.T) {
 
 func TestSlowSubscriberDoesNotBlockOthers(t *testing.T) {
 	h := newHub(t.Context(), &fakeSource{ids: []string{"a"}}, 5*time.Millisecond, time.Hour)
-	_, _, unsubSlow := h.Subscribe() // never reads
+	_, _, unsubSlow := h.Subscribe(0) // never reads
 	defer unsubSlow()
-	ch, _, unsub := h.Subscribe()
+	ch, _, unsub := h.Subscribe(0)
 	defer unsub()
 	for range 10 {
 		recv(t, ch)
@@ -249,7 +249,7 @@ func TestConcurrentSubscribe(t *testing.T) {
 	for range 20 {
 		wg.Go(func() {
 			for range 50 {
-				ch, _, unsub := h.Subscribe()
+				ch, _, unsub := h.Subscribe(0)
 				select {
 				case <-ch:
 				case <-time.After(time.Millisecond):
@@ -264,12 +264,58 @@ func TestConcurrentSubscribe(t *testing.T) {
 func TestRoundsDoNotOverlap(t *testing.T) {
 	src := &fakeSource{ids: []string{"a", "b", "c"}, delay: 30 * time.Millisecond}
 	h := newHub(t.Context(), src, 10*time.Millisecond, time.Hour) // per-request timeout 10ms < delay
-	ch, _, unsub := h.Subscribe()
+	ch, _, unsub := h.Subscribe(0)
 	defer unsub()
 	for range 4 {
 		recv(t, ch)
 	}
 	if src.overlap.Load() {
 		t.Fatal("a round started while the previous one was still fetching")
+	}
+}
+
+func TestSamplesAtFastestSubscriberAndPacesEachOne(t *testing.T) {
+	src := &fakeSource{ids: []string{"a"}}
+	h := newHub(t.Context(), src, time.Hour, time.Hour)
+	slow, _, unsubSlow := h.Subscribe(time.Hour)
+	defer unsubSlow()
+	<-slow // first round
+	time.Sleep(50 * time.Millisecond)
+	if n := src.lists.Load(); n != 1 {
+		t.Fatalf("hourly subscriber alone sampled %d rounds", n)
+	}
+
+	// A faster subscriber re-plans the wait immediately and sets the hub rate,
+	// while the hourly one is not sent the extra ticks.
+	fast, _, unsubFast := h.Subscribe(10 * time.Millisecond)
+	for range 3 {
+		select {
+		case <-fast:
+		case <-time.After(5 * time.Second):
+			t.Fatal("fast subscriber starved")
+		}
+	}
+	select {
+	case <-slow:
+		t.Fatal("hourly subscriber got a tick before its interval")
+	default:
+	}
+
+	unsubFast()
+	time.Sleep(30 * time.Millisecond) // let an in-flight round finish
+	n := src.lists.Load()
+	time.Sleep(60 * time.Millisecond)
+	if src.lists.Load() != n {
+		t.Fatal("hub kept the fast rate after the fast subscriber left")
+	}
+}
+
+func TestClampInterval(t *testing.T) {
+	for in, want := range map[time.Duration]time.Duration{
+		0: interval, time.Millisecond: MinInterval, 10 * time.Second: 10 * time.Second, time.Hour: MaxInterval,
+	} {
+		if got := ClampInterval(in); got != want {
+			t.Errorf("ClampInterval(%v) = %v, want %v", in, got, want)
+		}
 	}
 }

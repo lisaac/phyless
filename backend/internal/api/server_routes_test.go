@@ -294,6 +294,12 @@ func TestStatsWebSocketRequiresViewer(t *testing.T) {
 		t.Fatalf("anonymous /ws/stats status = %d, want 401", anon.Code)
 	}
 
+	bad := httptest.NewRecorder()
+	handler.ServeHTTP(bad, httptest.NewRequest(http.MethodGet, "/ws/stats?interval=abc&token="+url.QueryEscape(tokens[models.RoleViewer]), nil))
+	if bad.Code != http.StatusBadRequest {
+		t.Fatalf("bad interval status = %d, want 400", bad.Code)
+	}
+
 	dialer := websocket.Dialer{EnableCompression: true}
 	conn, resp, err := dialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/ws/stats?token="+url.QueryEscape(tokens[models.RoleViewer]), nil)
 	if err != nil {
