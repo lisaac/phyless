@@ -53,13 +53,14 @@ describe("ContainerRow usage", () => {
     </>);
     const name = screen.getByText("web");
     send(12, 340e6);
-    expect(screen.getByText("12%")).toBeTruthy();
-    expect(screen.getByText("340.0 MB")).toBeTruthy();
-    expect(screen.getByText("12% · 340.0 MB · ↓ 2 KB/s ↑ 512 B/s")).toBeTruthy(); // phone line
-    expect(screen.getByText("↓ 2 KB/s")).toBeTruthy(); // network column
-    expect(screen.getByText("↑ 512 B/s")).toBeTruthy();
+    // One line on every width: level glyph + value, then short traffic.
+    const line = screen.getByTitle(/CPU 12%/);
+    // Gauges on the same scale as the numbers: 12% of a core → 1/8, 340 MB of 1 GB → 3/8.
+    expect([...line.querySelectorAll<HTMLElement>("[aria-hidden] > span")].map((g) => g.style.height)).toEqual(["12.5%", "37.5%"]);
+    expect(line.textContent).toBe("12% 340M↓2.0K ↑512B");
+    expect(line.title).toBe("CPU 12%\n内存 340.0 MB / 1.0 GB\n网络 ↓ 2 KB/s ↑ 512 B/s");
     send(5.5, 341e6);
-    expect(screen.getByText("5.5%")).toBeTruthy();
+    expect(screen.getByTitle(/CPU 5.5%/)).toBeTruthy();
     expect(screen.getByText("web")).toBe(name);
     // A stopped container shows dashes, never a (stale) sample.
     expect(screen.queryByText("1 B")).toBeNull();

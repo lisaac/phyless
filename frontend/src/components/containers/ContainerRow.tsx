@@ -20,9 +20,11 @@ import type { ContainerSummary } from "../../types";
 import { JsonView } from "../shared/JsonView";
 import { ContainerInfo, ImageLink } from "../shared/Inspect";
 import { SortHead, More, by, type SortState } from "../shared/ListView";
-import { stats, useContainerStats, fmtCpu, fmtRate, fmtUsage, cpuFrac, memFrac } from "../../stores/stats";
-import { fmtBytes } from "../../api/download";
-import { Meter } from "./Sparkline";
+import { stats, useContainerStats } from "../../stores/stats";
+import { UsageLine } from "./UsageLine";
+
+// ponytail: one in-row navigation link look (name / ID / network) — dashed underline turns indigo on hover.
+const NAV_LINK = "border-b border-dashed border-zinc-600 transition-colors hover:border-indigo-400 hover:text-indigo-400";
 
 // One容器 row, laid out with flex/div "cells" (not a real <table>) so it can
 // be dropped anywhere — including inside ComposeListPage's expanded project
@@ -148,7 +150,7 @@ export const ContainerRow: Component<{
         <div class="flex items-center gap-1.5">
           <span class={`h-2 w-2 shrink-0 ${STATE_DOT[c().State] ?? "bg-zinc-600"}`} />
           <a
-            class="max-w-[9rem] truncate border-b border-dashed border-zinc-600 font-medium text-zinc-200 transition-colors hover:border-indigo-400 hover:text-indigo-400"
+            class={`max-w-[9rem] truncate font-medium text-zinc-200 ${NAV_LINK}`}
             href={`/containers/${c().Id}`}
             title={`容器：${name() || "(unnamed)"}\n容器 ID：${c().Id}`}
             onClick={goto(`/containers/${c().Id}`)}
@@ -158,7 +160,7 @@ export const ContainerRow: Component<{
         </div>
         <div class="flex max-w-[12rem] items-center gap-2 text-[11px]">
           <a
-            class="font-mono text-zinc-500 transition-colors hover:text-indigo-400 hover:underline"
+            class={`font-mono text-zinc-500 ${NAV_LINK}`}
             href={`/containers/${c().Id}`}
             title={`容器 ID：${c().Id}`}
             onClick={goto(`/containers/${c().Id}`)}
@@ -178,7 +180,7 @@ export const ContainerRow: Component<{
           <ContainerStatus state={c().State} status={c().Status} />
           {" · 创建 "}{fmtRelTime(c().Created)}
         </div>
-        <Show when={usage()}>{(u) => <div class="text-[11px] text-zinc-400 sm:hidden">{fmtUsage(u())}</div>}</Show>
+        <Show when={usage()}>{(u) => <UsageLine u={u()} />}</Show>
         <Show when={hasRole("operator")}>
           <div class="mt-1 flex items-center gap-0.5">
             <Show when={!running() && !paused()}>
@@ -218,16 +220,6 @@ export const ContainerRow: Component<{
         </Show>
       </div>
 
-      {/* One 资源 column, CPU over memory, so 挂载 keeps its width (below sm: the compact line above) */}
-      <div class="hidden w-24 shrink-0 px-3 py-2 text-xs sm:block">
-        <Show when={usage()} fallback={<span class="text-zinc-500">—</span>}>
-          {(u) => <>
-            <div class="font-mono text-zinc-300">{fmtCpu(u().cpu)}</div><Meter frac={cpuFrac(u())} />
-            <div class="mt-1 font-mono text-zinc-300">{fmtBytes(u().mem)}</div><Meter frac={memFrac(u())} class="bg-emerald-500" />
-          </>}
-        </Show>
-      </div>
-
       {/* Network + Ports */}
       <div class="w-full border-t border-zinc-800/60 px-3 py-2 text-left sm:w-36 sm:shrink-0 sm:border-t-0 sm:text-center">
         <Show when={networkRows().length > 0}>
@@ -238,7 +230,7 @@ export const ContainerRow: Component<{
                   when={network.target}
                   fallback={
                     <a
-                      class="block truncate text-zinc-500 transition-colors hover:text-indigo-400 hover:underline"
+                      class={`inline-block max-w-full truncate align-top text-zinc-400 ${NAV_LINK}`}
                       href={`/networks?q=${encodeURIComponent(network.name)}`}
                       title={`在网络列表中查看 ${network.name}`}
                       onClick={goto(`/networks?q=${encodeURIComponent(network.name)}`)}
@@ -249,7 +241,7 @@ export const ContainerRow: Component<{
                 >
                   {(target) => (
                     <a
-                      class="block break-all text-zinc-400 hover:text-indigo-400 hover:underline transition-colors"
+                      class={`inline-block max-w-full truncate align-top text-zinc-400 ${NAV_LINK}`}
                       href={`/containers/${encodeURIComponent(target())}`}
                       title={`查看共享网络容器 ${netName() || target()}`}
                       onClick={goto(`/containers/${encodeURIComponent(target())}`)}
@@ -284,15 +276,6 @@ export const ContainerRow: Component<{
         </Show>
         <Show when={networkRows().length === 0 && pubPorts().length === 0}>
           <span class="text-xs text-zinc-500">—</span>
-        </Show>
-        {/* Live traffic (phones get it in the compact line under the name) */}
-        <Show when={usage()}>
-          {(u) => (
-            <div class="mt-0.5 hidden flex-wrap justify-center gap-x-1.5 font-mono text-[11px] text-zinc-400 sm:flex" title="网络接收 / 发送速率">
-              <span class="whitespace-nowrap">↓ {fmtRate(u().rx)}</span>
-              <span class="whitespace-nowrap">↑ {fmtRate(u().tx)}</span>
-            </div>
-          )}
         </Show>
       </div>
 
@@ -401,9 +384,11 @@ export const containerSorts = {
 
 export const ContainerRowHeader: Component<{ view: { sort: () => SortState | null; toggleSort: (k: string) => void } }> = (p) => (
   <div class="hidden border-b border-zinc-800 text-xs text-zinc-500 sm:flex">
-    <SortHead view={p.view} k="name" class="w-52 shrink-0 px-3 py-2">容器</SortHead>
-    <div class="flex w-24 shrink-0 gap-1 px-3 py-2">
-      <SortHead view={p.view} k="cpu" class="">CPU</SortHead>/<SortHead view={p.view} k="mem" class="">内存</SortHead>
+    {/* CPU / 内存 sort the usage line under each name (no column of their own). */}
+    <div class="flex w-52 shrink-0 items-center gap-2 px-3 py-2">
+      <SortHead view={p.view} k="name" class="mr-auto">容器</SortHead>
+      <SortHead view={p.view} k="cpu" class="">CPU</SortHead>
+      <SortHead view={p.view} k="mem" class="">内存</SortHead>
     </div>
     <SortHead view={p.view} k="network" class="w-36 shrink-0 px-3 py-2 text-center">网络 / 端口</SortHead>
     <SortHead view={p.view} k="mounts" class="min-w-0 flex-1 px-3 py-2">挂载</SortHead>

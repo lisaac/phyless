@@ -131,3 +131,12 @@ describe("stats store", () => {
     expect(live()).toHaveLength(1);
   });
 });
+
+describe("compact usage formatting", () => {
+  it("keeps values short and rounds levels to eighths", async () => {
+    const { fmtShort, levelStep, levelBg } = await import("./stats");
+    expect([0.59, 0.6, 0.85].map(levelBg)).toEqual(["bg-emerald-500", "bg-amber-500", "bg-red-500"]);
+    expect([512, 96_000, 2_300_000, 18_400_000_000].map(fmtShort)).toEqual(["512B", "96K", "2.3M", "18G"]);
+    expect([0, 0.1, 0.5, 0.99, 1, 3].map(levelStep)).toEqual([0.125, 0.125, 0.5, 1, 1, 1]);
+  });
+});

@@ -25,8 +25,8 @@ import { confirmAction } from "../shared/ConfirmModal";
 import type { ComposeProject, ContainerSummary } from "../../types";
 import { JsonView } from "../shared/JsonView";
 import { AutoUpdateBadge } from "../shared/AutoUpdate";
-import { fmtCpu, fmtNet, sumUsage, useContainerStats } from "../../stores/stats";
-import { fmtBytes } from "../../api/download";
+import { sumUsage, useContainerStats } from "../../stores/stats";
+import { UsageLine } from "../containers/UsageLine";
 
 // Files-tab links for the Compose 文件 column; only files under base_dir are reachable there.
 const fileLinkCls = "text-zinc-400 transition-colors hover:text-indigo-400 hover:underline";
@@ -200,15 +200,7 @@ export const ComposeListPage: Component = () => {
               const rep = () => representative(cs());
               const usage = () => sumUsage(cs().filter((c) => c.State === "running").map((c) => c.Id));
               const usageLine = (cls: string) => (
-                <Show when={usage()}>
-                  {(u) => (
-                    // Spans wrap as units, so a narrow column never clips the traffic.
-                    <div class={`flex flex-wrap gap-x-1.5 font-mono text-[11px] text-zinc-400 ${cls}`} title="运行中容器的 CPU / 内存 / 网络速率合计">
-                      <span class="whitespace-nowrap">{fmtCpu(u().cpu)} · {fmtBytes(u().mem)}</span>
-                      <span class="whitespace-nowrap">{fmtNet(u())}</span>
-                    </div>
-                  )}
-                </Show>
+                <Show when={usage()}>{(u) => <UsageLine u={u()} label="运行中容器合计" class={cls} />}</Show>
               );
               const state = () => composeProjectState(p);
               const available = () => composeActionAvailability(p);

@@ -174,10 +174,6 @@ createRoot(() => createEffect(on(dockerServerEpoch, () => {
 // ── Formatting ────────────────────────────────────────────────────────────
 export const fmtCpu = (v: number) => `${v.toFixed(v < 10 ? 1 : 0)}%`;
 export const fmtRate = (bytesPerSec: number) => `${fmtBytes(Math.round(bytesPerSec))}/s`;
-/** "↓ 12 KB/s ↑ 3 KB/s": network receive / transmit rates. */
-export const fmtNet = (s: { rx: number; tx: number }) => `↓ ${fmtRate(s.rx)} ↑ ${fmtRate(s.tx)}`;
-export const fmtUsage = (s: { cpu: number; mem: number; rx: number; tx: number }) =>
-  `${fmtCpu(s.cpu)} · ${fmtBytes(s.mem)} · ${fmtNet(s)}`;
 /** Σcpu/Σmem/Σrx/Σtx of the given containers that have a sample, or undefined if none. */
 export function sumUsage(ids: readonly string[]) {
   let cpu = 0, mem = 0, rx = 0, tx = 0, n = 0;
@@ -188,5 +184,14 @@ export function sumUsage(ids: readonly string[]) {
   return n ? { cpu, mem, rx, tx } : undefined;
 }
 /** Bar fractions: CPU of all host cores; memory of the limit, else host memory. */
-export const cpuFrac = (s: { cpu: number }) => s.cpu / (100 * (settled(systemInfo()[0])?.n_cpu || 1));
+/** Compact size for dense rows: at most ~5 chars ("512B", "96K", "2.3M", "18G"). */
+export const fmtShort = (n: number) => {
+  const r = Math.round(n);
+  for (const [div, u] of [[1e9, "G"], [1e6, "M"], [1e3, "K"]] as const) if (r >= div) return `${(r / div).toFixed(r < div * 10 ? 1 : 0)}${u}`;
+  return `${r}B`;
+};
+/** A 0..1 level rounded up to eighths, at least 1/8 so an idle gauge never vanishes. */
+export const levelStep = (frac: number) => Math.min(8, Math.max(1, Math.ceil(frac * 8))) / 8;
+/** Load colour for a 0..1 level: green, amber from 60%, red from 85%. */
+export const levelBg = (f: number) => (f >= 0.85 ? "bg-red-500" : f >= 0.6 ? "bg-amber-500" : "bg-emerald-500");
 export const memFrac = (s: { mem: number; limit?: number }) => s.mem / (s.limit || settled(systemInfo()[0])?.mem_total || Infinity);
