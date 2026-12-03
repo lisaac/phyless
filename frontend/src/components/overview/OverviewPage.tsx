@@ -11,6 +11,7 @@ import { Meter, Sparkline } from "../containers/Sparkline";
 import { containerExitCode, containerHealth, containerName, STATE_DOT } from "../containers/containerActions";
 import { ComposeIcon } from "../compose/composeShared";
 import { Tabs } from "../shared/Tabs";
+import { DiskTile } from "./DiskTile";
 import type { ContainerSummary } from "../../types";
 
 // Canvas strokes: 500-level tints read on both the dark and the light theme.
@@ -18,10 +19,9 @@ const BLUE = "#3b82f6", GREEN = "#10b981", VIOLET = "#8b5cf6", AMBER = "#f59e0b"
 
 const Tile: Component<{ label: string; value: JSX.Element; frac?: number; children: JSX.Element }> = (p) => (
   <div class="border border-zinc-800 bg-zinc-900 p-3">
-    <div class="flex items-baseline justify-between gap-2">
-      <span class="shrink-0 text-xs text-zinc-500">{p.label}</span>
-      <span class="truncate font-mono text-sm text-zinc-100">{p.value}</span>
-    </div>
+    <div class="text-xs text-zinc-500">{p.label}</div>
+    {/* Parts are separate spans so a narrow tile wraps them instead of clipping. */}
+    <div class="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 font-mono text-sm text-zinc-100">{p.value}</div>
     <Show when={p.frac !== undefined}><Meter frac={p.frac!} /></Show>
     <div class="relative mt-2 h-10">{p.children}</div>
   </div>
@@ -134,21 +134,21 @@ export const OverviewPage: Component = () => {
       </div>
 
       <div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-4">
+        <div class="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
           <Tile
             label="CPU 合计"
-            value={<>{now() ? fmtCpu(now()!.cpu) : "—"}<span class="text-zinc-500"> / {(info()?.n_cpu || 1) * 100}%</span></>}
+            value={<><span>{now() ? fmtCpu(now()!.cpu) : "—"}</span><span class="text-xs text-zinc-500">/ {(info()?.n_cpu || 1) * 100}%</span></>}
             frac={(now()?.cpu ?? 0) / ((info()?.n_cpu || 1) * 100)}
           >{spark(hostRings.cpu, BLUE)}</Tile>
           <Tile
             label="内存 合计"
-            value={<>{now() ? fmtBytes(now()!.mem) : "—"}<Show when={info()?.mem_total}><span class="text-zinc-500"> / {fmtBytes(info()!.mem_total)}</span></Show></>}
+            value={<><span>{now() ? fmtBytes(now()!.mem) : "—"}</span><Show when={info()?.mem_total}><span class="text-xs text-zinc-500">/ {fmtBytes(info()!.mem_total)}</span></Show></>}
             frac={info()?.mem_total ? (now()?.mem ?? 0) / info()!.mem_total : 0}
           >{spark(hostRings.mem, GREEN)}</Tile>
-          <Tile label="网络 ↓↑" value={now() ? `↓ ${fmtBytes(now()!.rx)}/s ↑ ${fmtBytes(now()!.tx)}/s` : "—"}>
+          <Tile label="网络 ↓↑" value={now() ? <><span class="whitespace-nowrap">↓ {fmtBytes(now()!.rx)}/s</span><span class="whitespace-nowrap">↑ {fmtBytes(now()!.tx)}/s</span></> : "—"}>
             {spark(hostRings.rx, VIOLET)}{spark(hostRings.tx, AMBER)}
           </Tile>
-          {/* DiskTile slot */}
+          <DiskTile />
         </div>
         <Show when={statsError()}><p class="mt-1 text-xs text-amber-400" role="status">资源统计不可用：{statsError()}</p></Show>
       </div>

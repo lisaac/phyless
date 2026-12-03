@@ -22,7 +22,7 @@ export const DiskTile: Component = () => {
   const sum = (d: DiskUsage, k: "size" | "reclaimable") => rows(d).reduce((n, r) => n + r.c[k], 0);
 
   return (
-    <div class="rounded-lg border border-zinc-800 bg-zinc-900 p-4">
+    <div class="border border-zinc-800 bg-zinc-900 p-3">
       <div class="flex items-start justify-between gap-2">
         <div class="text-xs text-zinc-500">磁盘</div>
         <div class="flex gap-2 text-xs">
@@ -39,11 +39,11 @@ export const DiskTile: Component = () => {
           <>
             <div class="mt-1 text-2xl font-semibold text-zinc-100">{fmtBytes(sum(d(), "size"))}</div>
             <div class="text-[11px] text-zinc-500">可回收 {fmtBytes(sum(d(), "reclaimable"))}</div>
-            <dl class="mt-2 grid grid-cols-2 gap-x-3 text-[11px]">
+            <dl class="mt-2 text-[11px]">
               <For each={rows(d())}>{(r) => (
                 <div class="flex justify-between gap-1" title={`${r.c.count} 个，${r.c.active} 个使用中，可回收 ${fmtBytes(r.c.reclaimable)}`}>
-                  <dt class="text-zinc-500">{r.label}</dt>
-                  <dd class="text-zinc-300">{fmtBytes(r.c.size)}</dd>
+                  <dt class="whitespace-nowrap text-zinc-500">{r.label}</dt>
+                  <dd class="whitespace-nowrap text-zinc-300">{fmtBytes(r.c.size)}</dd>
                 </div>
               )}</For>
             </dl>

@@ -6,6 +6,8 @@ import { setDockerServerEpoch } from "../../stores/dockerServer";
 const apiMock = vi.hoisted(() => ({ get: vi.fn(), setToken: vi.fn() }));
 
 vi.mock("@solidjs/router", () => ({ useNavigate: () => vi.fn() }));
+// DiskTile fetches /api/system/df itself and is covered by its own tests.
+vi.mock("./DiskTile", () => ({ DiskTile: () => null }));
 vi.mock("../../api/client", () => ({
   get: apiMock.get,
   getToken: () => null,
@@ -77,7 +79,8 @@ describe("OverviewPage", () => {
     expect(await screen.findByText("200%")).toBeTruthy();
     expect(screen.getByText("/ 800%")).toBeTruthy();
     expect(screen.getByText("3.0 GB")).toBeTruthy();
-    expect(screen.getByText("↓ 1 KB/s ↑ 2 KB/s")).toBeTruthy();
+    expect(screen.getByText("↓ 1 KB/s")).toBeTruthy();
+    expect(screen.getByText("↑ 2 KB/s")).toBeTruthy();
 
     const problems = within(screen.getByText("异常 2").closest("section")!);
     expect(problems.getByText("db").closest("a")!.getAttribute("href")).toBe("/containers/id-db");

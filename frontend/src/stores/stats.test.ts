@@ -20,7 +20,7 @@ let hidden = false;
 Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
 const setHidden = (h: boolean) => { hidden = h; document.dispatchEvent(new Event("visibilitychange")); };
 
-const { stats, useContainerStats, hostNow, historyOf, ringLen, ringHead, sumUsage } = await import("./stats");
+const { stats, useContainerStats, hostNow, hostRings, ringLen, ringHead, sumUsage } = await import("./stats");
 const { setDockerServerEpoch } = await import("./dockerServer");
 
 const tick = (rows: [string, number, number][]) =>
@@ -30,10 +30,12 @@ let releases: (() => void)[] = [];
 const acquire = () => { const r = useContainerStats(); releases.push(r); return r; };
 
 beforeEach(() => { FakeWS.all = []; hidden = false; });
-afterEach(() => { releases.forEach((r) => r()); releases = []; vi.useRealTimers(); });
+// Release with fake timers so the close grace runs out before the next test.
+afterEach(() => { vi.useFakeTimers(); releases.forEach((r) => r()); releases = []; vi.runAllTimers(); vi.useRealTimers(); });
 
 describe("stats store", () => {
-  it("opens one socket per tab and closes it at refcount 0", () => {
+  it("opens one socket per tab and closes it after a grace at refcount 0", () => {
+    vi.useFakeTimers();
     const dispose = createRoot((d) => { useContainerStats(); return d; });
     acquire();
     expect(live()).toHaveLength(1);
@@ -41,6 +43,13 @@ describe("stats store", () => {
     dispose();
     expect(live()).toHaveLength(1);
     releases.pop()!();
+    expect(live()).toHaveLength(1); // a page switch within the grace reuses it
+    vi.advanceTimersByTime(5_000);
+    acquire();
+    vi.advanceTimersByTime(20_000);
+    expect(FakeWS.all).toHaveLength(1);
+    releases.pop()!();
+    vi.advanceTimersByTime(10_000);
     expect(live()).toHaveLength(0);
   });
 
@@ -50,9 +59,8 @@ describe("stats store", () => {
     ws.send({ type: "hist", interval: 5000, ticks: [tick([["a", 10, 100]]), tick([["a", 20, 200], ["b", 5, 50]])] });
     expect(ringLen()).toBe(2);
     expect(hostNow()).toMatchObject({ cpu: 25, mem: 250, rx: 2, tx: 4 });
-    const h = historyOf("a")!;
     const head = ringHead();
-    expect([h.cpu[(head + 58) % 60], h.cpu[(head + 59) % 60]]).toEqual([10, 20]);
+    expect([hostRings.cpu[(head + 58) % 60], hostRings.cpu[(head + 59) % 60]]).toEqual([10, 25]);
 
     const a = stats.a;
     ws.send(tick([["a", 30, 300]]));
@@ -62,7 +70,6 @@ describe("stats store", () => {
     expect(sumUsage(["a", "b", "zzz"])).toEqual({ cpu: 35, mem: 350 });
     ws.send(tick([["a", 30, 300]]));
     expect(stats.b).toBeUndefined();
-    expect(historyOf("b")).toBeUndefined();
     expect(hostNow()!.cpu).toBe(30);
   });
 

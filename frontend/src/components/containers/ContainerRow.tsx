@@ -27,7 +27,7 @@ import { Meter } from "./Sparkline";
 // One容器 row, laid out with flex/div "cells" (not a real <table>) so it can
 // be dropped anywhere — including inside ComposeListPage's expanded project
 // section, which is itself a <div>, not a <table> that could host a <tr>.
-// Column widths (w-52 / w-20 / w-24 / w-36 / flex-1 / w-48) are fixed, so
+// Column widths (w-52 / w-24 / w-36 / flex-1 / w-48) are fixed, so
 // every call site lines up the same "columns".
 export const ContainerRow: Component<{
   c: ContainerSummary;
@@ -211,15 +211,13 @@ export const ContainerRow: Component<{
         </Show>
       </div>
 
-      {/* CPU / memory columns (below sm: the compact line above) */}
-      <div class="hidden w-20 shrink-0 px-3 py-2 text-xs sm:block">
-        <Show when={usage()} fallback={<span class="text-zinc-500">—</span>}>
-          {(u) => <><div class="font-mono text-zinc-300">{fmtCpu(u().cpu)}</div><Meter frac={cpuFrac(u())} /></>}
-        </Show>
-      </div>
+      {/* One 资源 column, CPU over memory, so 挂载 keeps its width (below sm: the compact line above) */}
       <div class="hidden w-24 shrink-0 px-3 py-2 text-xs sm:block">
         <Show when={usage()} fallback={<span class="text-zinc-500">—</span>}>
-          {(u) => <><div class="font-mono text-zinc-300">{fmtBytes(u().mem)}</div><Meter frac={memFrac(u())} class="bg-emerald-500" /></>}
+          {(u) => <>
+            <div class="font-mono text-zinc-300">{fmtCpu(u().cpu)}</div><Meter frac={cpuFrac(u())} />
+            <div class="mt-1 font-mono text-zinc-300">{fmtBytes(u().mem)}</div><Meter frac={memFrac(u())} class="bg-emerald-500" />
+          </>}
         </Show>
       </div>
 
@@ -379,8 +377,9 @@ export const containerSorts = {
 export const ContainerRowHeader: Component<{ view: { sort: () => SortState | null; toggleSort: (k: string) => void } }> = (p) => (
   <div class="hidden border-b border-zinc-800 text-xs text-zinc-500 sm:flex">
     <SortHead view={p.view} k="name" class="w-52 shrink-0 px-3 py-2">容器</SortHead>
-    <SortHead view={p.view} k="cpu" class="w-20 shrink-0 px-3 py-2">CPU</SortHead>
-    <SortHead view={p.view} k="mem" class="w-24 shrink-0 px-3 py-2">内存</SortHead>
+    <div class="flex w-24 shrink-0 gap-1 px-3 py-2">
+      <SortHead view={p.view} k="cpu" class="">CPU</SortHead>/<SortHead view={p.view} k="mem" class="">内存</SortHead>
+    </div>
     <SortHead view={p.view} k="network" class="w-36 shrink-0 px-3 py-2 text-center">网络 / 端口</SortHead>
     <SortHead view={p.view} k="mounts" class="min-w-0 flex-1 px-3 py-2">挂载</SortHead>
     <SortHead view={p.view} k="command" class="w-48 shrink-0 px-3 py-2">命令</SortHead>

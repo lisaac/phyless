@@ -23,10 +23,11 @@ const ring = () => new Float32Array(RING);
 const [stats, setStats] = createStore<Record<string, Sample>>({});
 export { stats };
 
-// Rings are mutated in place; `statsVersion` bumps once per tick for canvases.
-// All rings share one write head, so `ringHead()` (next write = oldest) and
-// `ringLen()` describe every ring.
-const history = new Map<string, { cpu: Float32Array; mem: Float32Array; miss: number }>();
+// Host-total rings are mutated in place; `statsVersion` bumps once per tick
+// for canvases. They share one write head: `ringHead()` (next write = oldest)
+// and `ringLen()` describe all of them. Per container only a miss count is
+// kept (ponytail: no per-container rings until something draws them).
+const misses = new Map<string, number>();
 export const hostRings = { cpu: ring(), mem: ring(), rx: ring(), tx: ring() };
 let head = 0;
 let len = 0;
@@ -35,7 +36,6 @@ const [statsError, setStatsError] = createSignal("");
 export { statsVersion, statsError };
 export const ringHead = () => (statsVersion(), head);
 export const ringLen = () => (statsVersion(), len);
-export const historyOf = (id: string) => history.get(id);
 /** Latest host totals: Σ over the sampled containers. */
 export const hostNow = () => {
   statsVersion();
@@ -49,7 +49,7 @@ function reset(samples = true) {
     setStatsError("");
     setVersion((v) => v + 1);
   });
-  history.clear();
+  misses.clear();
   for (const r of Object.values(hostRings)) r.fill(0);
   head = len = 0;
 }
@@ -59,17 +59,14 @@ function applyTick(t: Tick) {
   const seen = new Set<string>();
   for (const [id, c, m, limit, r, x, blkR, blkW, pids] of t.rows) {
     seen.add(id);
-    let h = history.get(id);
-    if (!h) history.set(id, (h = { cpu: ring(), mem: ring(), miss: 0 }));
-    h.cpu[head] = c; h.mem[head] = m; h.miss = 0;
+    misses.set(id, 0);
     cpu += c; mem += m; rx += r; tx += x;
     setStats(id, { cpu: c, mem: m, limit, rx: r, tx: x, blkR, blkW, pids });
   }
-  for (const [id, h] of history) {
+  for (const [id, n] of misses) {
     if (seen.has(id)) continue;
-    h.cpu[head] = h.mem[head] = 0;
     // Absent for two ticks in a row: stopped or removed.
-    if (++h.miss >= 2) { history.delete(id); setStats(id, undefined!); }
+    if (n + 1 >= 2) { misses.delete(id); setStats(id, undefined!); } else misses.set(id, n + 1);
   }
   hostRings.cpu[head] = cpu; hostRings.mem[head] = mem; hostRings.rx[head] = rx; hostRings.tx[head] = tx;
   head = (head + 1) % RING;
@@ -86,7 +83,7 @@ function onFrame(text: string) {
       // still present keep their objects, so rows don't re-render.
       reset(false);
       for (const t of msg.ticks ?? []) applyTick(t);
-      for (const id of Object.keys(stats)) if (!history.has(id)) setStats(id, undefined!);
+      for (const id of Object.keys(stats)) if (!misses.has(id)) setStats(id, undefined!);
     } else if (msg.type === "tick") applyTick(msg as Tick);
     else return;
     setVersion((v) => v + 1);
@@ -98,6 +95,10 @@ let users = 0;
 let ws: WebSocket | undefined;
 let retry: ReturnType<typeof setTimeout> | undefined;
 let attempts = 0;
+let idle: ReturnType<typeof setTimeout> | undefined;
+// Page switches (总览 → 容器 → Compose) briefly drop the refcount to 0; keep
+// the socket that long instead of reconnecting and re-downloading history.
+const CLOSE_GRACE_MS = 10_000;
 const wanted = () => users > 0 && !document.hidden;
 
 function open() {
@@ -119,6 +120,8 @@ function open() {
 }
 
 function close() {
+  clearTimeout(idle);
+  idle = undefined;
   clearTimeout(retry);
   retry = undefined;
   const socket = ws;
@@ -131,14 +134,19 @@ const onVisibility = () => (document.hidden ? close() : open());
 /** Keep the shared stats socket open while the calling component is mounted. */
 export function useContainerStats() {
   if (users++ === 0) {
+    clearTimeout(idle);
+    idle = undefined;
     document.addEventListener("visibilitychange", onVisibility);
     attempts = 0;
     open();
   }
+  let released = false;
   const release = () => {
+    if (released) return;
+    released = true;
     if (--users > 0) return;
     document.removeEventListener("visibilitychange", onVisibility);
-    close();
+    idle = setTimeout(close, CLOSE_GRACE_MS);
   };
   if (getOwner()) onCleanup(release);
   return release;
