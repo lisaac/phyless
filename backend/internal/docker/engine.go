@@ -48,7 +48,6 @@ type (
 	ImageSummary        = image.Summary
 	ImageInspect        = image.InspectResponse
 	ImageHistoryItem    = image.HistoryResponseItem
-	ImagePruneReport    = image.PruneReport
 	NetworkSummary      = network.Summary
 	NetworkInspect      = network.Inspect
 	NetworkIPAM         = network.IPAM
@@ -298,12 +297,6 @@ func (c *Client) ImportImage(ctx context.Context, tar io.Reader, ref string) (io
 // Caller closes.
 func (c *Client) ImportImageURL(ctx context.Context, url, ref string) (io.ReadCloser, error) {
 	return c.ImageImport(ctx, client.ImageImportSource{SourceName: url}, ref, client.ImageImportOptions{})
-}
-
-// PruneUnusedImages removes every image no container uses (dangling or not).
-func (c *Client) PruneUnusedImages(ctx context.Context) (ImagePruneReport, error) {
-	res, err := c.ImagePrune(ctx, client.ImagePruneOptions{Filters: make(client.Filters).Add("dangling", "false")})
-	return res.Report, err
 }
 
 // PullImage streams `docker pull` progress JSON (request-scoped proxy aware,

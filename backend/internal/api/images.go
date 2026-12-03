@@ -347,12 +347,13 @@ func (s *Server) handleImagePrune(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	dockercontainer.EmitStream(w, "开始清理未使用镜像")
 	flushImageProgress(w)
-	report, err := s.docker.PruneUnusedImages(r.Context())
+	report, err := s.docker.PruneImages(r.Context(), true)
+	s.df.invalidate()
 	if err != nil {
 		dockercontainer.EmitError(w, err)
 		flushImageProgress(w)
 		return
 	}
-	dockercontainer.EmitStream(w, "已清理 %d 个未使用镜像", len(report.ImagesDeleted))
+	dockercontainer.EmitStream(w, "已清理 %d 个未使用镜像", report.Deleted)
 	flushImageProgress(w)
 }

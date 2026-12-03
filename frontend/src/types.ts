@@ -1,5 +1,25 @@
 export type Role = "admin" | "operator" | "viewer";
 
+// GET /api/system/df — bytes; build_cache null when the engine has none (Podman).
+export interface DiskUsageCategory { count: number; active: number; size: number; reclaimable: number; }
+export interface DiskUsage {
+  images: DiskUsageCategory;
+  containers: DiskUsageCategory;
+  volumes: DiskUsageCategory;
+  build_cache: DiskUsageCategory | null;
+}
+
+// POST /api/system/prune
+export interface PruneRequest {
+  containers: boolean;
+  images: "none" | "dangling" | "unused";
+  volumes: "none" | "anonymous" | "all";
+  networks: boolean;
+  build_cache: boolean;
+}
+export type PruneCategory = "containers" | "networks" | "volumes" | "images" | "build_cache";
+export type PruneReport = Partial<Record<PruneCategory, { deleted: number; reclaimed: number; error?: string }>>;
+
 export const ROLE_LEVEL: Record<Role, number> = { admin: 3, operator: 2, viewer: 1 };
 
 export interface User {

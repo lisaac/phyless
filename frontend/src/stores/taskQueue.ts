@@ -53,6 +53,7 @@ export interface Task extends TaskSpec {
   uploadPct: number | null;
   containerId?: string;
   error: string;
+  result?: unknown; // a 2xx JSON response body, for the caller (not persisted)
 }
 
 export const SETTLED_EVENT = "phyless:task-settled";
@@ -140,7 +141,7 @@ export function showTaskPanel(): void {
 function persist() {
   try {
     const stored = tasks.list.slice(-MAX_STORED).map((t) => ({
-      ...unwrap(t), file: undefined, body: undefined, secret: undefined, meta: t.meta && JSON.parse(safeJSON(t.meta)), layers: [], notes: t.notes.slice(-MAX_STORED_NOTES),
+      ...unwrap(t), file: undefined, body: undefined, secret: undefined, result: undefined, meta: t.meta && JSON.parse(safeJSON(t.meta)), layers: [], notes: t.notes.slice(-MAX_STORED_NOTES),
     }));
     localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
   } catch { /* quota / private mode — the in-memory queue still works */ }
@@ -556,7 +557,7 @@ function start(id: string) {
     }
     if (isJSON()) {
       let failure = "";
-      try { const j = JSON.parse(req.responseText || "{}"); failure = j && typeof j === "object" ? eventError(j) : ""; } catch { /* non-JSON body on a 2xx — treat as success */ }
+      try { const j = JSON.parse(req.responseText || "{}"); failure = j && typeof j === "object" ? eventError(j) : ""; upd(id, { result: j }); } catch { /* non-JSON body on a 2xx — treat as success */ }
       settle(id, failure ? "error" : "done", failure);
       return;
     }

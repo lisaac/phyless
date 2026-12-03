@@ -48,6 +48,8 @@ type Server struct {
 	selfMu    sync.Mutex
 	selfKnown bool
 	selfCID   string
+
+	df dfCache // `system df` result, cached per runtime
 }
 
 // selfID returns phyless's own container ID on this daemon, "" when it runs
@@ -319,6 +321,7 @@ func (s *Server) mountViewerResourceRoutes(r chi.Router) {
 	r.Get("/api/templates", s.handleListTemplates)
 	r.Get("/api/system/info", s.handleSystemInfo)
 	r.Get("/api/system/summary", s.handleSystemSummary)
+	r.Get("/api/system/df", s.handleSystemDF)
 	r.Get("/api/system/helper", s.handleHelperResult)
 	r.Get("/api/system/self", s.handleSelf)
 }
@@ -422,6 +425,7 @@ func (s *Server) mountDockerRoutes(r chi.Router) {
 	r.Post("/api/images/load", s.handleImageLoad)
 	r.Post("/api/images/import", s.handleImageImport)
 	r.Post("/api/images/prune", s.handleImagePrune)
+	r.Post("/api/system/prune", s.handleSystemPrune)
 
 	// Networks
 	r.Post("/api/networks", s.handleCreateNetwork)
