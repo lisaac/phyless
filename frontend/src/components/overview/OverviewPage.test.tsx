@@ -97,6 +97,23 @@ describe("OverviewPage", () => {
     expect([...top.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["web↓ 1 KB/s↑ 2 KB/s", "db↓ 0 B/s↑ 0 B/s"]);
   });
 
+  it("ignores a problem until its state changes", async () => {
+    localStorage.clear();
+    render(() => <OverviewPage />);
+    const section = (await screen.findByText("异常 2")).closest("section")!;
+    fireEvent.click(within(section.querySelector("a[href='/containers/id-bad']")!.parentElement!).getByRole("button", { name: /忽略/ }));
+    expect(screen.getByText("异常 1")).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem("phyless_ignored_problems")!)).toEqual({ "id-bad": "exited:137:" });
+    cleanup();
+
+    // Same container, new exit code: shown again.
+    containers[3] = ctr("id-bad", "crashed", "exited", "Exited (1) 1 minute ago");
+    render(() => <OverviewPage />);
+    expect(await screen.findByText("异常 2")).toBeTruthy();
+    containers[3] = ctr("id-bad", "crashed", "exited", "Exited (137) 1 hour ago");
+    localStorage.clear();
+  });
+
   it("names Podman and explains its rootless differences", async () => {
     info = { ...info, server_version: "5.0.0", engine: { kind: "podman", version: "6.2.1", rootless: true } };
     render(() => <OverviewPage />);

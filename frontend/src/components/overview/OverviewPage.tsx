@@ -1,31 +1,38 @@
-import { Component, For, JSX, Show, createMemo, createSignal, onMount, onCleanup } from "solid-js";
+import { Component, For, Show, createEffect, createMemo, createSignal, onMount, onCleanup } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import { fmtBytes } from "../../api/download";
 import { createPollingResource, createResourceStore, settled } from "../../stores/resource";
 import { REFRESH_EVENT } from "../../stores/refresh";
 import { engineName, refreshSystemInfo, systemInfo } from "../../stores/systemInfo";
-import { stats, hostNow, hostRings, ringHead, ringLen, statsError, useContainerStats, fmtCpu, fmtRate } from "../../stores/stats";
+import { stats, hostNow, levelBg, hostRings, ringHead, ringLen, statsError, useContainerStats, fmtCpu, fmtRate } from "../../stores/stats";
 import { ContainerIcon } from "../containers/ContainerIcon";
 import { ContainerStatus } from "../containers/ContainerStatus";
 import { Meter, Sparkline } from "../containers/Sparkline";
-import { containerExitCode, containerHealth, containerName, STATE_DOT } from "../containers/containerActions";
+import { containerExitCode, containerHealth, containerName, createContainerActions, STATE_DOT } from "../containers/containerActions";
+import { hasRole } from "../../stores/auth";
+import { IBtn } from "../shared/ActionButton";
+import { confirmAction } from "../shared/ConfirmModal";
 import { ComposeIcon } from "../compose/composeShared";
 import { Tabs } from "../shared/Tabs";
 import { DiskTile } from "./DiskTile";
+import { Tile } from "./Tile";
 import type { ContainerSummary } from "../../types";
 
 // Canvas strokes: 500-level tints read on both the dark and the light theme.
 const BLUE = "#3b82f6", GREEN = "#10b981", VIOLET = "#8b5cf6", AMBER = "#f59e0b";
 
-const Tile: Component<{ label: string; value: JSX.Element; frac?: number; children: JSX.Element }> = (p) => (
-  <div class="border border-zinc-800 bg-zinc-900 p-3">
-    <div class="text-xs text-zinc-500">{p.label}</div>
-    {/* Parts are separate spans so a narrow tile wraps them instead of clipping. */}
-    <div class="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 font-mono text-sm text-zinc-100">{p.value}</div>
-    <Show when={p.frac !== undefined}><Meter frac={p.frac!} /></Show>
-    <div class="relative mt-2 h-10">{p.children}</div>
-  </div>
-);
+// 异常 the user chose to ignore: id → the problem's signature. A changed
+// signature shows it again; seeing the container healthy here forgets it.
+// ponytail: the same crash repeating while 总览 is closed stays hidden — the
+// alert toasts (stores/alerts.ts) still report it.
+const IGNORE_KEY = "phyless_ignored_problems";
+const problemSig = (c: ContainerSummary) => `${c.State}:${containerExitCode(c.State, c.Status) ?? ""}:${containerHealth(c.Status)}`;
+const isProblem = (c: ContainerSummary) =>
+  c.State === "dead" || c.State === "restarting" || containerHealth(c.Status) === "unhealthy" || !!containerExitCode(c.State, c.Status);
+const loadIgnored = (): Record<string, string> => {
+  try { return JSON.parse(localStorage.getItem(IGNORE_KEY) ?? "{}") ?? {}; } catch { return {}; }
+};
+
 const SPARK = "absolute inset-0 h-full w-full";
 
 export const OverviewPage: Component = () => {
@@ -51,8 +58,26 @@ export const OverviewPage: Component = () => {
     window.removeEventListener(REFRESH_EVENT, refreshSystemInfo);
   });
 
-  const problems = () => containers.items().filter((c) =>
-    c.State === "dead" || c.State === "restarting" || containerHealth(c.Status) === "unhealthy" || !!containerExitCode(c.State, c.Status));
+  const { isP, act } = createContainerActions();
+  const [ignored, setIgnoredSignal] = createSignal(loadIgnored());
+  const setIgnored = (m: Record<string, string>) => { setIgnoredSignal(m); localStorage.setItem(IGNORE_KEY, JSON.stringify(m)); };
+  const problems = () => containers.items().filter((c) => isProblem(c) && ignored()[c.Id] !== problemSig(c));
+  createEffect(() => {
+    const m = ignored();
+    const stale = containers.items().filter((c) => c.Id in m && (!isProblem(c) || m[c.Id] !== problemSig(c)));
+    if (stale.length) setIgnored(Object.fromEntries(Object.entries(m).filter(([id]) => !stale.some((c) => c.Id === id))));
+  });
+  const ignore = (list: ContainerSummary[]) => setIgnored({ ...ignored(), ...Object.fromEntries(list.map((c) => [c.Id, problemSig(c)])) });
+  const stopped = () => problems().filter((c) => c.State === "exited" || c.State === "dead");
+  const label = (c: ContainerSummary) => containerName(c) || c.Id.slice(0, 12);
+  const removeStopped = async () => {
+    const list = stopped();
+    if (!list.length || !await confirmAction(`删除 ${list.length} 个已退出的容器：${list.map(label).join("、")}？`, { title: "删除容器", confirmText: "删除", danger: true })) return;
+    for (const c of list) void act(c.Id, "delete", containerName(c));
+  };
+  const removeOne = async (c: ContainerSummary) => {
+    if (await confirmAction(`删除容器 ${label(c)}？`, { title: "删除容器", confirmText: "删除", danger: true })) void act(c.Id, "delete", containerName(c));
+  };
   const names = createMemo(() => new Map(containers.items().map((c) => [c.Id, containerName(c)])));
   const [topBy, setTopBy] = createSignal<"cpu" | "mem" | "net">("cpu");
   const top = createMemo(() => {
@@ -114,6 +139,8 @@ export const OverviewPage: Component = () => {
 
   const info = () => settled(dockerInfo);
   const now = () => hostNow();
+  const cpuLoad = () => (now()?.cpu ?? 0) / ((info()?.n_cpu || 1) * 100);
+  const memLoad = () => (info()?.mem_total ? (now()?.mem ?? 0) / info()!.mem_total : 0);
   const h2 = "text-sm font-semibold text-zinc-200";
 
   return (
@@ -138,16 +165,16 @@ export const OverviewPage: Component = () => {
       <div>
         <div class="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
           <Tile
-            label="CPU 合计"
+            label="CPU"
             value={<><span>{now() ? fmtCpu(now()!.cpu) : "—"}</span><span class="text-xs text-zinc-500">/ {(info()?.n_cpu || 1) * 100}%</span></>}
-            frac={(now()?.cpu ?? 0) / ((info()?.n_cpu || 1) * 100)}
+            bar={<Meter frac={cpuLoad()} class={levelBg(cpuLoad())} />}
           >{spark(hostRings.cpu, BLUE)}</Tile>
           <Tile
-            label="内存 合计"
+            label="内存"
             value={<><span>{now() ? fmtBytes(now()!.mem) : "—"}</span><Show when={info()?.mem_total}><span class="text-xs text-zinc-500">/ {fmtBytes(info()!.mem_total)}</span></Show></>}
-            frac={info()?.mem_total ? (now()?.mem ?? 0) / info()!.mem_total : 0}
+            bar={<Meter frac={memLoad()} class={levelBg(memLoad())} />}
           >{spark(hostRings.mem, GREEN)}</Tile>
-          <Tile label="网络 ↓↑" value={now() ? <><span class="whitespace-nowrap">↓ {fmtRate(now()!.rx)}</span><span class="whitespace-nowrap">↑ {fmtRate(now()!.tx)}</span></> : "—"}>
+          <Tile label="网络" value={now() ? <><span class="whitespace-nowrap">↓ {fmtRate(now()!.rx)}</span><span class="whitespace-nowrap">↑ {fmtRate(now()!.tx)}</span></> : "—"}>
             {spark(hostRings.rx, VIOLET)}{spark(hostRings.tx, AMBER)}
           </Tile>
           <DiskTile />
@@ -157,15 +184,41 @@ export const OverviewPage: Component = () => {
 
       <Show when={problems().length}>
         <section class="border border-red-900/50 bg-red-950/20">
-          <h2 class="px-4 pt-3 text-sm font-semibold text-red-400">异常 {problems().length}</h2>
+          <div class="flex items-center gap-3 px-4 pt-3 text-xs">
+            <h2 class="mr-auto text-sm font-semibold text-red-400">异常 {problems().length}</h2>
+            <Show when={hasRole("operator") && stopped().length}>
+              <button type="button" class="text-zinc-500 hover:text-red-400" onClick={() => void removeStopped()}>删除已退出的 ({stopped().length})</button>
+            </Show>
+            <button type="button" class="text-zinc-500 hover:text-zinc-200" onClick={() => ignore(problems())}>全部忽略</button>
+          </div>
           <div class="py-1">
             <For each={problems()}>
               {(c) => (
-                <a href={`/containers/${c.Id}`} onClick={go(`/containers/${c.Id}`)} class="flex min-w-0 items-center gap-2 px-4 py-1.5 text-sm hover:bg-zinc-800">
-                  <span class={`h-2 w-2 shrink-0 ${STATE_DOT[c.State] ?? "bg-zinc-600"}`} />
-                  <span class="truncate text-zinc-200">{containerName(c) || c.Id.slice(0, 12)}</span>
-                  <span class="truncate text-xs text-zinc-400"><ContainerStatus state={c.State} status={c.Status} /></span>
-                </a>
+                <div class="flex min-w-0 items-center gap-2 px-4 py-1 text-sm hover:bg-zinc-800">
+                  <a href={`/containers/${c.Id}`} onClick={go(`/containers/${c.Id}`)} class="flex min-w-0 flex-1 items-center gap-2">
+                    <span class={`h-2 w-2 shrink-0 ${STATE_DOT[c.State] ?? "bg-zinc-600"}`} />
+                    <span class="truncate text-zinc-200">{label(c)}</span>
+                    <span class="truncate text-xs text-zinc-400"><ContainerStatus state={c.State} status={c.Status} /></span>
+                  </a>
+                  <div class="flex shrink-0 items-center gap-0.5">
+                    <Show when={hasRole("operator")}>
+                      <Show when={c.State === "exited"}>
+                        <IBtn title="启动" loading={isP(c.Id, "start")} onClick={() => void act(c.Id, "start", containerName(c))}>▶</IBtn>
+                      </Show>
+                      <Show when={c.State === "restarting"}>
+                        <IBtn title="停止" loading={isP(c.Id, "stop")} onClick={() => void act(c.Id, "stop", containerName(c))}>■</IBtn>
+                      </Show>
+                      <Show when={c.State === "running"}>
+                        <IBtn title="重启" loading={isP(c.Id, "restart")} onClick={() => void act(c.Id, "restart", containerName(c))}>↺</IBtn>
+                      </Show>
+                      <Show when={c.State === "exited" || c.State === "dead"}>
+                        <IBtn title="删除容器" danger loading={isP(c.Id, "delete")} onClick={() => void removeOne(c)}>⊖</IBtn>
+                      </Show>
+                    </Show>
+                    <IBtn title="查看日志" onClick={() => navigate(`/containers/${c.Id}?tab=logs`, { replace: true })}>≡</IBtn>
+                    <IBtn title="忽略（状态变化后会重新显示）" onClick={() => ignore([c])}>✕</IBtn>
+                  </div>
+                </div>
               )}
             </For>
           </div>

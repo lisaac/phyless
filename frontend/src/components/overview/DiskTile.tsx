@@ -5,6 +5,7 @@ import { hasRole } from "../../stores/auth";
 import { settled } from "../../stores/resource";
 import type { DiskUsage } from "../../types";
 import { CleanupModal } from "./CleanupModal";
+import { SplitBar, Tile } from "./Tile";
 
 // `docker system df` is slow on big hosts: loaded once on mount (the server
 // caches it for a minute), 刷新 bypasses that cache. Not polled.
@@ -14,43 +15,46 @@ export const DiskTile: Component = () => {
   const [cleaning, setCleaning] = createSignal(false);
 
   const rows = (d: DiskUsage) => [
-    { label: "镜像", c: d.images },
-    { label: "容器", c: d.containers },
-    { label: "存储卷", c: d.volumes },
-    ...(d.build_cache ? [{ label: "构建缓存", c: d.build_cache }] : []),
+    { label: "镜像", c: d.images, color: "bg-sky-500" },
+    { label: "容器", c: d.containers, color: "bg-emerald-500" },
+    { label: "存储卷", c: d.volumes, color: "bg-violet-500" },
+    ...(d.build_cache ? [{ label: "构建缓存", short: "缓存", c: d.build_cache, color: "bg-amber-500" }] : []),
   ];
   const sum = (d: DiskUsage, k: "size" | "reclaimable") => rows(d).reduce((n, r) => n + r.c[k], 0);
+  const tip = (r: ReturnType<typeof rows>[number]) => `${r.label} ${fmtBytes(r.c.size)}：${r.c.count} 个，${r.c.active} 个使用中，可回收 ${fmtBytes(r.c.reclaimable)}`;
 
   return (
-    <div class="border border-zinc-800 bg-zinc-900 p-3">
-      <div class="flex items-start justify-between gap-2">
-        <div class="text-xs text-zinc-500">磁盘</div>
-        <div class="flex gap-2 text-xs">
+    <Tile
+      label="磁盘"
+      actions={
+        <div class="flex gap-2">
           <button type="button" class="text-zinc-500 hover:text-zinc-200 disabled:opacity-40" disabled={df.loading} onClick={() => void refetch(true)}>刷新</button>
           <Show when={hasRole("operator")}>
             <button type="button" class="text-zinc-500 hover:text-zinc-200" onClick={() => setCleaning(true)}>清理</button>
           </Show>
         </div>
-      </div>
-      <Show when={settled(df)} fallback={
-        <div class="mt-1 text-sm text-zinc-500">{df.error ? <span class="text-red-400">无法获取磁盘占用</span> : "加载中…"}</div>
-      }>
+      }
+      value={
+        <Show when={settled(df)} fallback={<span class="text-sm text-zinc-500">{df.error ? <span class="text-red-400">无法获取磁盘占用</span> : "加载中…"}</span>}>
+          {(d) => <><span>{fmtBytes(sum(d(), "size"))}</span><span class="text-xs text-zinc-500">可回收 {fmtBytes(sum(d(), "reclaimable"))}</span></>}
+        </Show>
+      }
+      bar={<Show when={settled(df)}>{(d) => <SplitBar parts={rows(d()).map((r) => ({ frac: r.c.size / (sum(d(), "size") || 1), class: r.color, title: tip(r) }))} />}</Show>}
+    >
+      <Show when={settled(df)}>
         {(d) => (
-          <>
-            <div class="mt-1 text-2xl font-semibold text-zinc-100">{fmtBytes(sum(d(), "size"))}</div>
-            <div class="text-[11px] text-zinc-500">可回收 {fmtBytes(sum(d(), "reclaimable"))}</div>
-            <dl class="mt-2 text-[11px]">
-              <For each={rows(d())}>{(r) => (
-                <div class="flex justify-between gap-1" title={`${r.c.count} 个，${r.c.active} 个使用中，可回收 ${fmtBytes(r.c.reclaimable)}`}>
-                  <dt class="whitespace-nowrap text-zinc-500">{r.label}</dt>
-                  <dd class="whitespace-nowrap text-zinc-300">{fmtBytes(r.c.size)}</dd>
-                </div>
-              )}</For>
-            </dl>
-          </>
+          <dl class="grid grid-cols-2 gap-x-2 text-[11px] leading-5">
+            <For each={rows(d())}>{(r) => (
+              <div class="flex min-w-0 items-center gap-1" title={tip(r)}>
+                <span class={`h-1.5 w-1.5 shrink-0 ${r.color}`} />
+                <dt class="hidden truncate text-zinc-500 lg:block">{"short" in r ? r.short : r.label}</dt>
+                <dd class="ml-auto whitespace-nowrap font-mono text-zinc-300">{fmtBytes(r.c.size)}</dd>
+              </div>
+            )}</For>
+          </dl>
         )}
       </Show>
       <CleanupModal open={cleaning()} onClose={() => setCleaning(false)} df={settled(df)} onDone={() => void refetch(true)} />
-    </div>
+    </Tile>
   );
 };
