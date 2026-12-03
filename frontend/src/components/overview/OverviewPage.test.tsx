@@ -93,6 +93,8 @@ describe("OverviewPage", () => {
     expect([...top.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["web150%", "db50%"]);
     fireEvent.click(screen.getByRole("button", { name: "内存" }));
     expect([...top.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["web2.0 GB", "db1.0 GB"]);
+    fireEvent.click(screen.getByRole("button", { name: "网络" }));
+    expect([...top.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["web↓ 1 KB/s↑ 2 KB/s", "db↓ 0 B/s↑ 0 B/s"]);
   });
 
   it("names Podman and explains its rootless differences", async () => {

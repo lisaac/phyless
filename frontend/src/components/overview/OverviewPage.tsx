@@ -4,7 +4,7 @@ import { fmtBytes } from "../../api/download";
 import { createPollingResource, createResourceStore, settled } from "../../stores/resource";
 import { REFRESH_EVENT } from "../../stores/refresh";
 import { engineName, refreshSystemInfo, systemInfo } from "../../stores/systemInfo";
-import { stats, hostNow, hostRings, ringHead, ringLen, statsError, useContainerStats, fmtCpu } from "../../stores/stats";
+import { stats, hostNow, hostRings, ringHead, ringLen, statsError, useContainerStats, fmtCpu, fmtRate } from "../../stores/stats";
 import { ContainerIcon } from "../containers/ContainerIcon";
 import { ContainerStatus } from "../containers/ContainerStatus";
 import { Meter, Sparkline } from "../containers/Sparkline";
@@ -54,12 +54,14 @@ export const OverviewPage: Component = () => {
   const problems = () => containers.items().filter((c) =>
     c.State === "dead" || c.State === "restarting" || containerHealth(c.Status) === "unhealthy" || !!containerExitCode(c.State, c.Status));
   const names = createMemo(() => new Map(containers.items().map((c) => [c.Id, containerName(c)])));
-  const [topBy, setTopBy] = createSignal<"cpu" | "mem">("cpu");
+  const [topBy, setTopBy] = createSignal<"cpu" | "mem" | "net">("cpu");
   const top = createMemo(() => {
     const k = topBy();
-    return Object.keys(stats).map((id) => ({ id, v: stats[id][k] })).sort((a, b) => b.v - a.v).slice(0, 5);
+    return Object.keys(stats)
+      .map((id) => { const s = stats[id]; return { id, s, v: k === "net" ? s.rx + s.tx : s[k] }; })
+      .sort((a, b) => b.v - a.v).slice(0, 5);
   });
-  const fmtTop = (v: number) => (topBy() === "cpu" ? fmtCpu(v) : fmtBytes(v));
+  const TOP_BAR = { cpu: "bg-sky-500", mem: "bg-emerald-500", net: "bg-violet-500" };
   const spark = (data: Float32Array, color: string) =>
     <Sparkline data={data} head={ringHead()} len={ringLen()} color={color} class={SPARK} />;
 
@@ -145,7 +147,7 @@ export const OverviewPage: Component = () => {
             value={<><span>{now() ? fmtBytes(now()!.mem) : "—"}</span><Show when={info()?.mem_total}><span class="text-xs text-zinc-500">/ {fmtBytes(info()!.mem_total)}</span></Show></>}
             frac={info()?.mem_total ? (now()?.mem ?? 0) / info()!.mem_total : 0}
           >{spark(hostRings.mem, GREEN)}</Tile>
-          <Tile label="网络 ↓↑" value={now() ? <><span class="whitespace-nowrap">↓ {fmtBytes(now()!.rx)}/s</span><span class="whitespace-nowrap">↑ {fmtBytes(now()!.tx)}/s</span></> : "—"}>
+          <Tile label="网络 ↓↑" value={now() ? <><span class="whitespace-nowrap">↓ {fmtRate(now()!.rx)}</span><span class="whitespace-nowrap">↑ {fmtRate(now()!.tx)}</span></> : "—"}>
             {spark(hostRings.rx, VIOLET)}{spark(hostRings.tx, AMBER)}
           </Tile>
           <DiskTile />
@@ -173,7 +175,7 @@ export const OverviewPage: Component = () => {
       <section class="border border-zinc-800 bg-zinc-900">
         <div class="flex items-end justify-between gap-2 pl-4">
           <h2 class={`${h2} py-2`}>Top 5 容器</h2>
-          <Tabs tabs={[{ key: "cpu", label: "CPU" }, { key: "mem", label: "内存" }]} active={topBy()} onChange={setTopBy} />
+          <Tabs tabs={[{ key: "cpu", label: "CPU" }, { key: "mem", label: "内存" }, { key: "net", label: "网络" }]} active={topBy()} onChange={setTopBy} />
         </div>
         <Show when={top().length} fallback={<p class="px-4 py-3 text-xs text-zinc-500">暂无运行中容器的资源数据</p>}>
           <div class="py-1">
@@ -181,8 +183,16 @@ export const OverviewPage: Component = () => {
               {(t) => (
                 <a href={`/containers/${t.id}`} onClick={go(`/containers/${t.id}`)} class="flex items-center gap-3 px-4 py-1.5 text-sm hover:bg-zinc-800">
                   <span class="w-32 shrink-0 truncate text-zinc-200 sm:w-48">{names().get(t.id) || t.id.slice(0, 12)}</span>
-                  <div class="min-w-0 flex-1"><Meter frac={t.v / (top()[0].v || 1)} class={topBy() === "cpu" ? "bg-sky-500" : "bg-emerald-500"} /></div>
-                  <span class="w-20 shrink-0 text-right font-mono text-xs text-zinc-300">{fmtTop(t.v)}</span>
+                  <div class="min-w-0 flex-1"><Meter frac={t.v / (top()[0].v || 1)} class={TOP_BAR[topBy()]} /></div>
+                  <Show when={topBy() === "net"} fallback={
+                    <span class="w-20 shrink-0 text-right font-mono text-xs text-zinc-300">{topBy() === "cpu" ? fmtCpu(t.v) : fmtBytes(t.v)}</span>
+                  }>
+                    {/* Two short lines fit a phone row; one "↓ … ↑ …" line would not. */}
+                    <span class="w-24 shrink-0 text-right font-mono text-[11px] leading-4 text-zinc-300">
+                      <span class="block whitespace-nowrap">↓ {fmtRate(t.s.rx)}</span>
+                      <span class="block whitespace-nowrap">↑ {fmtRate(t.s.tx)}</span>
+                    </span>
+                  </Show>
                 </a>
               )}
             </For>

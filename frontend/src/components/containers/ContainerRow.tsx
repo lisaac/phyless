@@ -20,7 +20,7 @@ import type { ContainerSummary } from "../../types";
 import { JsonView } from "../shared/JsonView";
 import { ContainerInfo, ImageLink } from "../shared/Inspect";
 import { SortHead, More, by, type SortState } from "../shared/ListView";
-import { stats, useContainerStats, fmtCpu, fmtUsage, cpuFrac, memFrac } from "../../stores/stats";
+import { stats, useContainerStats, fmtCpu, fmtRate, fmtUsage, cpuFrac, memFrac } from "../../stores/stats";
 import { fmtBytes } from "../../api/download";
 import { Meter } from "./Sparkline";
 
@@ -284,6 +284,15 @@ export const ContainerRow: Component<{
         </Show>
         <Show when={networkRows().length === 0 && pubPorts().length === 0}>
           <span class="text-xs text-zinc-500">—</span>
+        </Show>
+        {/* Live traffic (phones get it in the compact line under the name) */}
+        <Show when={usage()}>
+          {(u) => (
+            <div class="mt-0.5 hidden flex-wrap justify-center gap-x-1.5 font-mono text-[11px] text-zinc-400 sm:flex" title="网络接收 / 发送速率">
+              <span class="whitespace-nowrap">↓ {fmtRate(u().rx)}</span>
+              <span class="whitespace-nowrap">↑ {fmtRate(u().tx)}</span>
+            </div>
+          )}
         </Show>
       </div>
 

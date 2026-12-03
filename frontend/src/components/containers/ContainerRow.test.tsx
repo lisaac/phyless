@@ -44,9 +44,9 @@ describe("ContainerRow volume links", () => {
 });
 
 describe("ContainerRow usage", () => {
-  it("shows live CPU/memory for running containers without re-rendering the row", () => {
+  it("shows live CPU/memory/traffic for running containers without re-rendering the row", () => {
     const send = (cpu: number, mem: number) => FakeWS.last!.onmessage!({ data: JSON.stringify(
-      { type: "tick", t: 0, rows: [["abc", cpu, mem, 1e9, 0, 0, 0, 0, 1], ["off", 1, 1, 0, 0, 0, 0, 0, 1]] }) });
+      { type: "tick", t: 0, rows: [["abc", cpu, mem, 1e9, 2048, 512, 0, 0, 1], ["off", 1, 1, 0, 0, 0, 0, 0, 1]] }) });
     render(() => <>
       <ContainerRow all={[]} c={container([])} isP={() => false} act={() => {}} onViewCmd={() => {}} />
       <ContainerRow all={[]} c={{ ...container([], "exited"), Id: "off", Names: ["/off"] }} isP={() => false} act={() => {}} onViewCmd={() => {}} />
@@ -55,7 +55,9 @@ describe("ContainerRow usage", () => {
     send(12, 340e6);
     expect(screen.getByText("12%")).toBeTruthy();
     expect(screen.getByText("340.0 MB")).toBeTruthy();
-    expect(screen.getByText("12% · 340.0 MB")).toBeTruthy();
+    expect(screen.getByText("12% · 340.0 MB · ↓ 2 KB/s ↑ 512 B/s")).toBeTruthy(); // phone line
+    expect(screen.getByText("↓ 2 KB/s")).toBeTruthy(); // network column
+    expect(screen.getByText("↑ 512 B/s")).toBeTruthy();
     send(5.5, 341e6);
     expect(screen.getByText("5.5%")).toBeTruthy();
     expect(screen.getByText("web")).toBe(name);

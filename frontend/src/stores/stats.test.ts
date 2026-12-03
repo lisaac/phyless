@@ -68,7 +68,7 @@ describe("stats store", () => {
     expect(stats.a).toBe(a);
     expect(stats.a.cpu).toBe(30);
     expect(stats.b).toBeDefined(); // absent once: kept
-    expect(sumUsage(["a", "b", "zzz"])).toEqual({ cpu: 35, mem: 350 });
+    expect(sumUsage(["a", "b", "zzz"])).toEqual({ cpu: 35, mem: 350, rx: 2, tx: 4 });
     ws.send(tick([["a", 30, 300]]));
     expect(stats.b).toBeUndefined();
     expect(hostNow()!.cpu).toBe(30);

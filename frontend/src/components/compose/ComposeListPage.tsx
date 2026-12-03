@@ -25,7 +25,8 @@ import { confirmAction } from "../shared/ConfirmModal";
 import type { ComposeProject, ContainerSummary } from "../../types";
 import { JsonView } from "../shared/JsonView";
 import { AutoUpdateBadge } from "../shared/AutoUpdate";
-import { fmtUsage, sumUsage, useContainerStats } from "../../stores/stats";
+import { fmtCpu, fmtNet, sumUsage, useContainerStats } from "../../stores/stats";
+import { fmtBytes } from "../../api/download";
 
 // Files-tab links for the Compose 文件 column; only files under base_dir are reachable there.
 const fileLinkCls = "text-zinc-400 transition-colors hover:text-indigo-400 hover:underline";
@@ -198,7 +199,17 @@ export const ComposeListPage: Component = () => {
               const hasContainers = () => cs().length > 0;
               const rep = () => representative(cs());
               const usage = () => sumUsage(cs().filter((c) => c.State === "running").map((c) => c.Id));
-              const usageLine = (cls: string) => <Show when={usage()}>{(u) => <div class={`font-mono text-[11px] text-zinc-400 ${cls}`} title="运行中容器的 CPU / 内存合计">{fmtUsage(u())}</div>}</Show>;
+              const usageLine = (cls: string) => (
+                <Show when={usage()}>
+                  {(u) => (
+                    // Spans wrap as units, so a narrow column never clips the traffic.
+                    <div class={`flex flex-wrap gap-x-1.5 font-mono text-[11px] text-zinc-400 ${cls}`} title="运行中容器的 CPU / 内存 / 网络速率合计">
+                      <span class="whitespace-nowrap">{fmtCpu(u().cpu)} · {fmtBytes(u().mem)}</span>
+                      <span class="whitespace-nowrap">{fmtNet(u())}</span>
+                    </div>
+                  )}
+                </Show>
+              );
               const state = () => composeProjectState(p);
               const available = () => composeActionAvailability(p);
               // 全部运行中 → 绿色, 部分运行中 → 蓝色, 未运行/退出 → 默认（无强调色）
@@ -311,7 +322,7 @@ export const ComposeListPage: Component = () => {
                       <Show when={rep()}>
                         {(r) => <div class="mt-0.5 truncate text-[11px] text-zinc-400"><ContainerStatus state={r().State} status={r().Status} /></div>}
                       </Show>
-                      {usageLine("mt-0.5 truncate")}
+                      {usageLine("mt-0.5")}
                     </div>
                     <div class="w-full min-w-0 border-t border-zinc-800/60 px-10 py-2 text-left sm:flex-1 sm:border-t-0 sm:px-3">
                       <More each={p.compose_file.split(",").filter(Boolean)} max={2} class="flex flex-col">

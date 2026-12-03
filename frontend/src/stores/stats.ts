@@ -173,15 +173,19 @@ createRoot(() => createEffect(on(dockerServerEpoch, () => {
 
 // ── Formatting ────────────────────────────────────────────────────────────
 export const fmtCpu = (v: number) => `${v.toFixed(v < 10 ? 1 : 0)}%`;
-export const fmtUsage = (s: { cpu: number; mem: number }) => `${fmtCpu(s.cpu)} · ${fmtBytes(s.mem)}`;
-/** Σcpu/Σmem of the given containers that have a sample, or undefined if none. */
+export const fmtRate = (bytesPerSec: number) => `${fmtBytes(Math.round(bytesPerSec))}/s`;
+/** "↓ 12 KB/s ↑ 3 KB/s": network receive / transmit rates. */
+export const fmtNet = (s: { rx: number; tx: number }) => `↓ ${fmtRate(s.rx)} ↑ ${fmtRate(s.tx)}`;
+export const fmtUsage = (s: { cpu: number; mem: number; rx: number; tx: number }) =>
+  `${fmtCpu(s.cpu)} · ${fmtBytes(s.mem)} · ${fmtNet(s)}`;
+/** Σcpu/Σmem/Σrx/Σtx of the given containers that have a sample, or undefined if none. */
 export function sumUsage(ids: readonly string[]) {
-  let cpu = 0, mem = 0, n = 0;
+  let cpu = 0, mem = 0, rx = 0, tx = 0, n = 0;
   for (const id of ids) {
     const s = stats[id];
-    if (s) { cpu += s.cpu; mem += s.mem; n++; }
+    if (s) { cpu += s.cpu; mem += s.mem; rx += s.rx; tx += s.tx; n++; }
   }
-  return n ? { cpu, mem } : undefined;
+  return n ? { cpu, mem, rx, tx } : undefined;
 }
 /** Bar fractions: CPU of all host cores; memory of the limit, else host memory. */
 export const cpuFrac = (s: { cpu: number }) => s.cpu / (100 * (settled(systemInfo()[0])?.n_cpu || 1));
