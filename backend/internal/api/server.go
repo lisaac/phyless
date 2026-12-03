@@ -23,6 +23,7 @@ import (
 	dockercompose "phyless/backend/internal/docker/compose"
 	"phyless/backend/internal/docker/fsbrowse"
 	"phyless/backend/internal/models"
+	"phyless/backend/internal/stats"
 	"phyless/backend/internal/store"
 	"phyless/backend/internal/ws"
 	"phyless/backend/web"
@@ -36,6 +37,7 @@ type Server struct {
 	docker         *docker.Client
 	composeRuntime *dockercompose.Runtime
 	fs             *fsbrowse.FS
+	statsHub       *stats.Hub
 	buildCache     *buildCapabilityCache
 	reloadDocker   func() error
 	serverID       string // active Docker server; auto-update policies are per server
@@ -167,6 +169,7 @@ func (s *Server) routes() http.Handler {
 	r.Get("/ws/containers/{id}/logs", wsAuthWithUser(jwtSecret, models.RoleViewer, s.lookupUser, ws.Logs(dc)))
 	r.Get("/ws/containers/{id}/terminal", wsAuthWithUser(jwtSecret, models.RoleOperator, s.lookupUser, ws.Terminal(dc)))
 	r.Get("/ws/containers/{id}/stats", wsAuthWithUser(jwtSecret, models.RoleViewer, s.lookupUser, ws.Stats(dc)))
+	r.Get("/ws/stats", wsAuthWithUser(jwtSecret, models.RoleViewer, s.lookupUser, ws.StatsHub(s.statsHub)))
 	r.Get("/ws/events", wsAuthWithUser(jwtSecret, models.RoleViewer, s.lookupUser, ws.Events(dc)))
 	r.Get("/ws/compose/logs", wsAuthWithUser(jwtSecret, models.RoleViewer, s.lookupUser, s.handleComposeLogsWS))
 	r.Get("/ws/images/load", wsAuthWithUser(jwtSecret, models.RoleOperator, s.lookupUser, ws.ImageLoad(dc)))

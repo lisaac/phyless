@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gorilla/websocket"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/image"
 	dockersystem "github.com/moby/moby/api/types/system"
@@ -22,6 +23,7 @@ import (
 	"phyless/backend/internal/docker"
 	"phyless/backend/internal/docker/fsbrowse"
 	"phyless/backend/internal/models"
+	"phyless/backend/internal/stats"
 	"phyless/backend/internal/store"
 )
 
@@ -120,6 +122,7 @@ func routeTestServer(t *testing.T) (*Server, http.Handler, string, map[models.Ro
 		jwtSecret: []byte(secret),
 		docker:    &docker.Client{APIClient: dockerClient},
 		fs:        fsbrowse.New(dockerClient),
+		statsHub:  stats.NewHub(t.Context(), &docker.Client{APIClient: dockerClient}),
 		audit:     audit.New(filepath.Join(t.TempDir(), "audit.log")),
 	}
 	tokens := make(map[models.Role]string, len(users))
@@ -277,5 +280,35 @@ func TestStoreLookupFailureIsServiceUnavailableForHeaderAndQueryAuth(t *testing.
 	handler.ServeHTTP(queryResponse, queryRequest)
 	if queryResponse.Code != http.StatusServiceUnavailable {
 		t.Fatalf("query auth status = %d, want 503", queryResponse.Code)
+	}
+}
+
+func TestStatsWebSocketRequiresViewer(t *testing.T) {
+	_, handler, _, tokens := routeTestServer(t)
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	anon := httptest.NewRecorder()
+	handler.ServeHTTP(anon, httptest.NewRequest(http.MethodGet, "/ws/stats", nil))
+	if anon.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous /ws/stats status = %d, want 401", anon.Code)
+	}
+
+	dialer := websocket.Dialer{EnableCompression: true}
+	conn, resp, err := dialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/ws/stats?token="+url.QueryEscape(tokens[models.RoleViewer]), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(resp.Header.Get("Sec-WebSocket-Extensions"), "permessage-deflate") {
+		t.Fatal("history frame compression not negotiated")
+	}
+	defer conn.Close()
+	_, hist, err := conn.ReadMessage()
+	if err != nil || !strings.HasPrefix(string(hist), `{"type":"hist","interval":5000,"ticks":[`) {
+		t.Fatalf("hist = %s, %v", hist, err)
+	}
+	_, tick, err := conn.ReadMessage()
+	if err != nil || !strings.HasPrefix(string(tick), `{"type":"tick","t":`) || !strings.HasSuffix(string(tick), `"rows":[]}`) {
+		t.Fatalf("tick = %s, %v", tick, err)
 	}
 }

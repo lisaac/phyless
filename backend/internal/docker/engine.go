@@ -200,6 +200,13 @@ func (c *Client) StatsStream(ctx context.Context, id string) (io.ReadCloser, err
 	return res.Body, err
 }
 
+// StatsOnce returns one stats object without the daemon's 1s pre-sample
+// (one-shot=true; older daemons ignore it and take ~1-2s). Caller closes.
+func (c *Client) StatsOnce(ctx context.Context, id string) (io.ReadCloser, error) {
+	res, err := c.ContainerStats(ctx, id, client.ContainerStatsOptions{})
+	return res.Body, err
+}
+
 // ExecTTY starts cmd in a TTY exec session attached to stdin/stdout. resize
 // sets the terminal size. Caller closes the response.
 func (c *Client) ExecTTY(ctx context.Context, id string, cmd []string, user string) (resp HijackedResponse, resize func(rows, cols uint) error, err error) {

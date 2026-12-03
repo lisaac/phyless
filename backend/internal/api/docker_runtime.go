@@ -12,6 +12,7 @@ import (
 	dockercompose "phyless/backend/internal/docker/compose"
 	"phyless/backend/internal/docker/fsbrowse"
 	"phyless/backend/internal/models"
+	"phyless/backend/internal/stats"
 	"phyless/backend/internal/store"
 )
 
@@ -97,6 +98,7 @@ func (r *dockerRuntime) newState(server models.DockerServer) (*dockerRuntimeStat
 		docker:         client,
 		composeRuntime: composeRuntime,
 		fs:             fs,
+		statsHub:       stats.NewHub(ctx, client),
 		buildCache:     newBuildCapabilityCache(),
 		reloadDocker:   r.reload,
 		serverID:       server.ID,
