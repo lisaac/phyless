@@ -56,6 +56,9 @@ function reset(samples = true) {
 }
 
 function applyTick(t: Tick) {
+  // A failed round carries no rows: keep the last samples and host rings
+  // instead of plotting a drop to zero and expiring every container.
+  if (t.error) { setStatsError(t.error); return; }
   let cpu = 0, mem = 0, rx = 0, tx = 0;
   const seen = new Set<string>();
   for (const [id, c, m, limit, r, x, blkR, blkW, pids] of t.rows) {
@@ -72,7 +75,7 @@ function applyTick(t: Tick) {
   hostRings.cpu[head] = cpu; hostRings.mem[head] = mem; hostRings.rx[head] = rx; hostRings.tx[head] = tx;
   head = (head + 1) % RING;
   len = Math.min(len + 1, RING);
-  setStatsError(t.error ?? "");
+  setStatsError("");
 }
 
 function onFrame(text: string) {
@@ -183,7 +186,6 @@ export function sumUsage(ids: readonly string[]) {
   }
   return n ? { cpu, mem, rx, tx } : undefined;
 }
-/** Bar fractions: CPU of all host cores; memory of the limit, else host memory. */
 /** Compact size for dense rows: at most ~5 chars ("512B", "96K", "2.3M", "18G"). */
 export const fmtShort = (n: number) => {
   const r = Math.round(n);
@@ -194,4 +196,5 @@ export const fmtShort = (n: number) => {
 export const levelStep = (frac: number) => Math.min(8, Math.max(1, Math.ceil(frac * 8))) / 8;
 /** Load colour for a 0..1 level: green, amber from 60%, red from 85%. */
 export const levelBg = (f: number) => (f >= 0.85 ? "bg-red-500" : f >= 0.6 ? "bg-amber-500" : "bg-emerald-500");
+/** Memory bar fraction: of the limit, else host memory. */
 export const memFrac = (s: { mem: number; limit?: number }) => s.mem / (s.limit || settled(systemInfo()[0])?.mem_total || Infinity);

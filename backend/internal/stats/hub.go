@@ -21,6 +21,7 @@ const (
 	MinInterval = time.Second     // subscriber requests are clamped to [MinInterval, MaxInterval]
 	MaxInterval = 5 * time.Minute
 	minTimeout  = 5 * time.Second  // per-request floor: daemons ignoring one-shot take ~1-2s
+	maxTimeout  = 30 * time.Second // per-request ceiling: a slow interval must not let one hung container stall the round
 	grace       = 30 * time.Second // keep sampling after the last subscriber leaves
 	historySize = 60
 	concurrency = 8
@@ -183,7 +184,7 @@ func (h *Hub) loop() {
 }
 
 func (h *Hub) round(prev map[string]sample, every time.Duration) {
-	timeout := max(every, h.minTimeout)
+	timeout := min(max(every, h.minTimeout), maxTimeout)
 	listCtx, cancel := context.WithTimeout(h.ctx, timeout)
 	list, err := h.src.ListRunningContainers(listCtx)
 	cancel()

@@ -54,6 +54,16 @@ describe("stats store", () => {
     expect(live()).toHaveLength(0);
   });
 
+  it("keeps samples and host rings through failed rounds", () => {
+    acquire();
+    const ws = FakeWS.all[0];
+    ws.send({ type: "hist", interval: 5000, ticks: [tick([["a", 10, 100]])] });
+    for (let i = 0; i < 3; i++) ws.send({ type: "tick", t: 0, rows: [], error: "stats unavailable" });
+    expect(stats.a?.cpu).toBe(10);
+    expect(ringLen()).toBe(1);
+    expect(hostNow()?.cpu).toBe(10);
+  });
+
   it("backfills from hist, then updates samples in place and evicts absent containers", () => {
     acquire();
     const ws = FakeWS.all[0];
