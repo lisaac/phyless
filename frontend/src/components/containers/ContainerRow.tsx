@@ -20,12 +20,15 @@ import type { ContainerSummary } from "../../types";
 import { JsonView } from "../shared/JsonView";
 import { ContainerInfo, ImageLink } from "../shared/Inspect";
 import { SortHead, More, by, type SortState } from "../shared/ListView";
+import { stats, useContainerStats, fmtCpu, fmtUsage, cpuFrac, memFrac } from "../../stores/stats";
+import { fmtBytes } from "../../api/download";
+import { Meter } from "./Sparkline";
 
 // One容器 row, laid out with flex/div "cells" (not a real <table>) so it can
 // be dropped anywhere — including inside ComposeListPage's expanded project
 // section, which is itself a <div>, not a <table> that could host a <tr>.
-// Column widths (w-52 / w-36 / flex-1 / w-48) mirror the table this
-// replaced, so both call sites still line up the same four "columns".
+// Column widths (w-52 / w-20 / w-24 / w-36 / flex-1 / w-48) are fixed, so
+// every call site lines up the same "columns".
 export const ContainerRow: Component<{
   c: ContainerSummary;
   /** Every container, to name a `container:<id>` network target without an inspect. */
@@ -50,6 +53,9 @@ export const ContainerRow: Component<{
   const paused = () => c().State === "paused";
   const browsable = () => c().State !== "removing";
   const update = () => updateCheckFor(c().Id, c().ImageID);
+  useContainerStats();
+  // Per-id store fields: a tick re-renders only the usage cells, not the row.
+  const usage = () => (c().State === "running" ? stats[c().Id] : undefined);
 
   const rowBg = () => {
     const s = c().State;
@@ -165,6 +171,7 @@ export const ContainerRow: Component<{
           <ContainerStatus state={c().State} status={c().Status} />
           {" · 创建 "}{fmtRelTime(c().Created)}
         </div>
+        <Show when={usage()}>{(u) => <div class="text-[11px] text-zinc-400 sm:hidden">{fmtUsage(u())}</div>}</Show>
         <Show when={hasRole("operator")}>
           <div class="mt-1 flex items-center gap-0.5">
             <Show when={!running() && !paused()}>
@@ -201,6 +208,18 @@ export const ContainerRow: Component<{
           <div class="mt-1 flex gap-0.5">
             {viewBtns()}
           </div>
+        </Show>
+      </div>
+
+      {/* CPU / memory columns (below sm: the compact line above) */}
+      <div class="hidden w-20 shrink-0 px-3 py-2 text-xs sm:block">
+        <Show when={usage()} fallback={<span class="text-zinc-500">—</span>}>
+          {(u) => <><div class="font-mono text-zinc-300">{fmtCpu(u().cpu)}</div><Meter frac={cpuFrac(u())} /></>}
+        </Show>
+      </div>
+      <div class="hidden w-24 shrink-0 px-3 py-2 text-xs sm:block">
+        <Show when={usage()} fallback={<span class="text-zinc-500">—</span>}>
+          {(u) => <><div class="font-mono text-zinc-300">{fmtBytes(u().mem)}</div><Meter frac={memFrac(u())} class="bg-emerald-500" /></>}
         </Show>
       </div>
 
@@ -352,11 +371,16 @@ export const containerSorts = {
   network: by<ContainerSummary>((c) => Object.keys((c as NetC).NetworkSettings?.Networks ?? {})[0] ?? (c as NetC).HostConfig?.NetworkMode),
   mounts: by<ContainerSummary>((c) => c.Mounts[0]?.Source || c.Mounts[0]?.Name),
   command: by<ContainerSummary>((c) => c.Command),
+  // Not running sorts below idle; reading the store re-sorts on each tick.
+  cpu: by<ContainerSummary>((c) => (c.State === "running" ? stats[c.Id]?.cpu : undefined) ?? -1),
+  mem: by<ContainerSummary>((c) => (c.State === "running" ? stats[c.Id]?.mem : undefined) ?? -1),
 };
 
 export const ContainerRowHeader: Component<{ view: { sort: () => SortState | null; toggleSort: (k: string) => void } }> = (p) => (
   <div class="hidden border-b border-zinc-800 text-xs text-zinc-500 sm:flex">
     <SortHead view={p.view} k="name" class="w-52 shrink-0 px-3 py-2">容器</SortHead>
+    <SortHead view={p.view} k="cpu" class="w-20 shrink-0 px-3 py-2">CPU</SortHead>
+    <SortHead view={p.view} k="mem" class="w-24 shrink-0 px-3 py-2">内存</SortHead>
     <SortHead view={p.view} k="network" class="w-36 shrink-0 px-3 py-2 text-center">网络 / 端口</SortHead>
     <SortHead view={p.view} k="mounts" class="min-w-0 flex-1 px-3 py-2">挂载</SortHead>
     <SortHead view={p.view} k="command" class="w-48 shrink-0 px-3 py-2">命令</SortHead>

@@ -4,13 +4,7 @@ import { get } from "../../api/client";
 import { cpuPercent, memUsageMB, memLimitMB, networkBytes, networkRates, type NetworkSample } from "../../api/stats";
 import { Sparkline } from "./Sparkline";
 import { settled } from "../../stores/resource";
-
-function fmtBytes(b: number): string {
-  if (b < 1024) return `${b}B`;
-  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)}K`;
-  if (b < 1024 * 1024 * 1024) return `${(b / 1024 / 1024).toFixed(1)}M`;
-  return `${(b / 1024 / 1024 / 1024).toFixed(2)}G`;
-}
+import { fmtBytes } from "../../api/download";
 
 export const ContainerStats: Component<{ id: string }> = (props) => {
   const [cpu, setCpu] = createSignal<number[]>([]);

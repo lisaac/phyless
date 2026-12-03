@@ -1,0 +1,170 @@
+import { batch, createRoot, createSignal, getOwner, on, onCleanup, createEffect } from "solid-js";
+import { createStore, reconcile } from "solid-js/store";
+import { connectWS } from "../api/ws";
+import { fmtBytes } from "../api/download";
+import { dockerServerEpoch } from "./dockerServer";
+import { settled } from "./resource";
+import { systemInfo } from "./systemInfo";
+
+// Live usage of every running container from one /ws/stats socket shared by
+// the whole tab: opened while a consumer (useContainerStats) is mounted and
+// the tab is visible, closed otherwise. The server sends its history first
+// (`hist`), then a `tick` every few seconds.
+
+export interface Sample { cpu: number; mem: number; limit: number; rx: number; tx: number; blkR: number; blkW: number; pids: number }
+type Row = [id: string, cpu: number, mem: number, limit: number, rx: number, tx: number, blkR: number, blkW: number, pids: number];
+interface Tick { type: "tick"; t: number; rows: Row[]; error?: string }
+
+export const RING = 60;
+const ring = () => new Float32Array(RING);
+
+// Latest sample per container Id. setStore merges into the existing object,
+// so a row keeps its identity and only the changed fields notify readers.
+const [stats, setStats] = createStore<Record<string, Sample>>({});
+export { stats };
+
+// Rings are mutated in place; `statsVersion` bumps once per tick for canvases.
+// All rings share one write head, so `ringHead()` (next write = oldest) and
+// `ringLen()` describe every ring.
+const history = new Map<string, { cpu: Float32Array; mem: Float32Array; miss: number }>();
+export const hostRings = { cpu: ring(), mem: ring(), rx: ring(), tx: ring() };
+let head = 0;
+let len = 0;
+const [statsVersion, setVersion] = createSignal(0);
+const [statsError, setStatsError] = createSignal("");
+export { statsVersion, statsError };
+export const ringHead = () => (statsVersion(), head);
+export const ringLen = () => (statsVersion(), len);
+export const historyOf = (id: string) => history.get(id);
+/** Latest host totals: Σ over the sampled containers. */
+export const hostNow = () => {
+  statsVersion();
+  const i = (head + RING - 1) % RING;
+  return len ? { cpu: hostRings.cpu[i], mem: hostRings.mem[i], rx: hostRings.rx[i], tx: hostRings.tx[i] } : undefined;
+};
+
+function reset(samples = true) {
+  batch(() => {
+    if (samples) setStats(reconcile({}));
+    setStatsError("");
+    setVersion((v) => v + 1);
+  });
+  history.clear();
+  for (const r of Object.values(hostRings)) r.fill(0);
+  head = len = 0;
+}
+
+function applyTick(t: Tick) {
+  let cpu = 0, mem = 0, rx = 0, tx = 0;
+  const seen = new Set<string>();
+  for (const [id, c, m, limit, r, x, blkR, blkW, pids] of t.rows) {
+    seen.add(id);
+    let h = history.get(id);
+    if (!h) history.set(id, (h = { cpu: ring(), mem: ring(), miss: 0 }));
+    h.cpu[head] = c; h.mem[head] = m; h.miss = 0;
+    cpu += c; mem += m; rx += r; tx += x;
+    setStats(id, { cpu: c, mem: m, limit, rx: r, tx: x, blkR, blkW, pids });
+  }
+  for (const [id, h] of history) {
+    if (seen.has(id)) continue;
+    h.cpu[head] = h.mem[head] = 0;
+    // Absent for two ticks in a row: stopped or removed.
+    if (++h.miss >= 2) { history.delete(id); setStats(id, undefined!); }
+  }
+  hostRings.cpu[head] = cpu; hostRings.mem[head] = mem; hostRings.rx[head] = rx; hostRings.tx[head] = tx;
+  head = (head + 1) % RING;
+  len = Math.min(len + 1, RING);
+  setStatsError(t.error ?? "");
+}
+
+function onFrame(text: string) {
+  let msg: { type: string; ticks?: Tick[] };
+  try { msg = JSON.parse(text); } catch { return; }
+  batch(() => {
+    if (msg.type === "hist") {
+      // A (re)connect replays the server's history from scratch; samples
+      // still present keep their objects, so rows don't re-render.
+      reset(false);
+      for (const t of msg.ticks ?? []) applyTick(t);
+      for (const id of Object.keys(stats)) if (!history.has(id)) setStats(id, undefined!);
+    } else if (msg.type === "tick") applyTick(msg as Tick);
+    else return;
+    setVersion((v) => v + 1);
+  });
+}
+
+// ── Socket lifecycle ──────────────────────────────────────────────────────
+let users = 0;
+let ws: WebSocket | undefined;
+let retry: ReturnType<typeof setTimeout> | undefined;
+let attempts = 0;
+const wanted = () => users > 0 && !document.hidden;
+
+function open() {
+  if (ws || !wanted()) return;
+  const socket = connectWS("/ws/stats", {
+    onMessage: (ev) => {
+      attempts = 0;
+      onFrame(typeof ev.data === "string" ? ev.data : new TextDecoder().decode(ev.data as ArrayBuffer));
+    },
+    onClose: () => {
+      if (ws !== socket) return; // closed on purpose
+      ws = undefined;
+      if (!wanted()) return;
+      // ponytail: plain exponential backoff capped at 30s, no jitter — one socket per tab.
+      retry = setTimeout(() => { retry = undefined; open(); }, Math.min(30_000, 1000 * 2 ** attempts++));
+    },
+  });
+  ws = socket;
+}
+
+function close() {
+  clearTimeout(retry);
+  retry = undefined;
+  const socket = ws;
+  ws = undefined;
+  socket?.close();
+}
+
+const onVisibility = () => (document.hidden ? close() : open());
+
+/** Keep the shared stats socket open while the calling component is mounted. */
+export function useContainerStats() {
+  if (users++ === 0) {
+    document.addEventListener("visibilitychange", onVisibility);
+    attempts = 0;
+    open();
+  }
+  const release = () => {
+    if (--users > 0) return;
+    document.removeEventListener("visibilitychange", onVisibility);
+    close();
+  };
+  if (getOwner()) onCleanup(release);
+  return release;
+}
+
+// The store outlives the route subtree, so a server switch must clear it here;
+// a still-open socket reconnects to receive the new server's history.
+createRoot(() => createEffect(on(dockerServerEpoch, () => {
+  const live = !!ws;
+  close();
+  reset();
+  if (live) open();
+}, { defer: true })));
+
+// ── Formatting ────────────────────────────────────────────────────────────
+export const fmtCpu = (v: number) => `${v.toFixed(v < 10 ? 1 : 0)}%`;
+export const fmtUsage = (s: { cpu: number; mem: number }) => `${fmtCpu(s.cpu)} · ${fmtBytes(s.mem)}`;
+/** Σcpu/Σmem of the given containers that have a sample, or undefined if none. */
+export function sumUsage(ids: readonly string[]) {
+  let cpu = 0, mem = 0, n = 0;
+  for (const id of ids) {
+    const s = stats[id];
+    if (s) { cpu += s.cpu; mem += s.mem; n++; }
+  }
+  return n ? { cpu, mem } : undefined;
+}
+/** Bar fractions: CPU of all host cores; memory of the limit, else host memory. */
+export const cpuFrac = (s: { cpu: number }) => s.cpu / (100 * (settled(systemInfo()[0])?.n_cpu || 1));
+export const memFrac = (s: { mem: number; limit?: number }) => s.mem / (s.limit || settled(systemInfo()[0])?.mem_total || Infinity);

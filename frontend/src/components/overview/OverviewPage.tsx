@@ -1,37 +1,75 @@
-import { Component, For, Show, onMount, onCleanup } from "solid-js";
+import { Component, For, JSX, Show, createMemo, createSignal, onMount, onCleanup } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import { fmtBytes } from "../../api/download";
-import { createPollingResource, settled } from "../../stores/resource";
+import { createPollingResource, createResourceStore, settled } from "../../stores/resource";
 import { REFRESH_EVENT } from "../../stores/refresh";
 import { engineName, refreshSystemInfo, systemInfo } from "../../stores/systemInfo";
+import { stats, hostNow, hostRings, ringHead, ringLen, statsError, useContainerStats, fmtCpu } from "../../stores/stats";
 import { ContainerIcon } from "../containers/ContainerIcon";
+import { ContainerStatus } from "../containers/ContainerStatus";
+import { Meter, Sparkline } from "../containers/Sparkline";
+import { containerExitCode, containerHealth, containerName, STATE_DOT } from "../containers/containerActions";
 import { ComposeIcon } from "../compose/composeShared";
+import { Tabs } from "../shared/Tabs";
+import type { ContainerSummary } from "../../types";
+
+// Canvas strokes: 500-level tints read on both the dark and the light theme.
+const BLUE = "#3b82f6", GREEN = "#10b981", VIOLET = "#8b5cf6", AMBER = "#f59e0b";
+
+const Tile: Component<{ label: string; value: JSX.Element; frac?: number; children: JSX.Element }> = (p) => (
+  <div class="border border-zinc-800 bg-zinc-900 p-3">
+    <div class="flex items-baseline justify-between gap-2">
+      <span class="shrink-0 text-xs text-zinc-500">{p.label}</span>
+      <span class="truncate font-mono text-sm text-zinc-100">{p.value}</span>
+    </div>
+    <Show when={p.frac !== undefined}><Meter frac={p.frac!} /></Show>
+    <div class="relative mt-2 h-10">{p.children}</div>
+  </div>
+);
+const SPARK = "absolute inset-0 h-full w-full";
 
 export const OverviewPage: Component = () => {
   const navigate = useNavigate();
+  const go = (to: string) => (e: MouseEvent) => { e.preventDefault(); navigate(to, { replace: true }); };
   const summary = createPollingResource("/api/system/summary", {
     containers: 0, running: 0, images: 0, compose: 0, volumes: 0, networks: 0,
   });
+  const containers = createResourceStore<ContainerSummary>("/api/containers");
   const [dockerInfo] = systemInfo();
+  useContainerStats();
 
   onMount(() => {
     // Shared with the sidebar: reload on each visit unless a load is running.
     refreshSystemInfo();
     summary.startPolling();
+    containers.startPolling();
     window.addEventListener(REFRESH_EVENT, refreshSystemInfo);
   });
   onCleanup(() => {
     summary.stopPolling();
+    containers.stopPolling();
     window.removeEventListener(REFRESH_EVENT, refreshSystemInfo);
   });
 
+  const problems = () => containers.items().filter((c) =>
+    c.State === "dead" || c.State === "restarting" || containerHealth(c.Status) === "unhealthy" || !!containerExitCode(c.State, c.Status));
+  const names = createMemo(() => new Map(containers.items().map((c) => [c.Id, containerName(c)])));
+  const [topBy, setTopBy] = createSignal<"cpu" | "mem">("cpu");
+  const top = createMemo(() => {
+    const k = topBy();
+    return Object.keys(stats).map((id) => ({ id, v: stats[id][k] })).sort((a, b) => b.v - a.v).slice(0, 5);
+  });
+  const fmtTop = (v: number) => (topBy() === "cpu" ? fmtCpu(v) : fmtBytes(v));
+  const spark = (data: Float32Array, color: string) =>
+    <Sparkline data={data} head={ringHead()} len={ringLen()} color={color} class={SPARK} />;
+
 
   const cards = () => [
-    { label: "容器", value: `${summary.items().running} / ${summary.items().containers}`, sub: "运行中 / 总数", to: "/containers", icon: <ContainerIcon size={20} class="shrink-0" /> },
-    { label: "镜像", value: `${summary.items().images}`, sub: "总数", to: "/images", icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-5 w-5"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8" cy="9" r="1.5" /><path d="m4 18 5-5 4 4 3-3 4 4" /></svg> },
-    { label: "Compose", value: `${summary.items().compose}`, sub: "项目", to: "/compose", icon: <ComposeIcon size={20} class="shrink-0" /> },
-    { label: "存储卷", value: `${summary.items().volumes}`, sub: "总数", to: "/volumes", icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-5 w-5"><ellipse cx="12" cy="5" rx="7" ry="3" /><path d="M5 5v9c0 1.7 3.1 3 7 3s7-1.3 7-3V5" /><path d="M5 10c0 1.7 3.1 3 7 3s7-1.3 7-3" /></svg> },
-    { label: "网络", value: `${summary.items().networks}`, sub: "总数", to: "/networks", icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-5 w-5"><circle cx="5" cy="12" r="2" /><circle cx="19" cy="6" r="2" /><circle cx="19" cy="18" r="2" /><path d="m7 11 10-4M7 13l10 4" /></svg> },
+    { label: "容器", value: `${summary.items().running} / ${summary.items().containers}`, sub: "运行中 / 总数", to: "/containers", icon: <ContainerIcon size={16} class="shrink-0" /> },
+    { label: "镜像", value: `${summary.items().images}`, sub: "总数", to: "/images", icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8" cy="9" r="1.5" /><path d="m4 18 5-5 4 4 3-3 4 4" /></svg> },
+    { label: "Compose", value: `${summary.items().compose}`, sub: "项目", to: "/compose", icon: <ComposeIcon size={16} class="shrink-0" /> },
+    { label: "存储卷", value: `${summary.items().volumes}`, sub: "总数", to: "/volumes", icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4"><ellipse cx="12" cy="5" rx="7" ry="3" /><path d="M5 5v9c0 1.7 3.1 3 7 3s7-1.3 7-3V5" /><path d="M5 10c0 1.7 3.1 3 7 3s7-1.3 7-3" /></svg> },
+    { label: "网络", value: `${summary.items().networks}`, sub: "总数", to: "/networks", icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4"><circle cx="5" cy="12" r="2" /><circle cx="19" cy="6" r="2" /><circle cx="19" cy="18" r="2" /><path d="m7 11 10-4M7 13l10 4" /></svg> },
   ];
   // Behaviour that differs from Docker and surprises users; see docs/podman.md §4.
   const podmanNotes = () => {
@@ -72,35 +110,95 @@ export const OverviewPage: Component = () => {
     ];
   };
 
+  const info = () => settled(dockerInfo);
+  const now = () => hostNow();
+  const h2 = "text-sm font-semibold text-zinc-200";
+
   return (
-    <div>
-      <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+    <div class="space-y-4">
+      <div class="grid grid-cols-3 gap-2 sm:grid-cols-5">
         <For each={cards()}>
           {(c) => (
-            <div
-              class="cursor-pointer rounded-lg border border-zinc-800 bg-zinc-900 p-4 transition-colors hover:border-zinc-700"
-              onClick={() => navigate(c.to, { replace: true })}
+            <a
+              href={c.to}
+              title={`${c.label}：${c.sub}`}
+              class="flex min-w-0 items-center gap-2 border border-zinc-800 bg-zinc-900 px-3 py-2 transition-colors hover:border-zinc-700"
+              onClick={go(c.to)}
             >
-              <div class="flex items-start justify-between">
-                <div class="text-xs text-zinc-500">{c.label}</div>
-                <span aria-hidden="true" class="text-zinc-500">{c.icon}</span>
-              </div>
-              <div class="mt-1 text-2xl font-semibold text-zinc-100">{c.value}</div>
-              <div class="text-[11px] text-zinc-500">{c.sub}</div>
-            </div>
+              <span aria-hidden="true" class="hidden text-zinc-500 sm:inline">{c.icon}</span>
+              <span class="truncate text-xs text-zinc-500">{c.label}</span>
+              <span class="ml-auto whitespace-nowrap font-semibold text-zinc-100">{c.value}</span>
+            </a>
           )}
         </For>
       </div>
 
-      <Show when={settled(dockerInfo)} fallback={<Show when={dockerInfo.error}><p class="mt-6 text-sm text-red-400" role="status">无法加载系统信息</p></Show>}>
-        <section class="mt-6 border border-zinc-800 bg-zinc-900">
-          <h2 class="border-b border-zinc-800 px-4 py-3 text-sm font-semibold text-zinc-200">{engineName()} 信息</h2>
-          <Show when={podmanNotes().length}>
-            <ul class="m-3 list-disc border border-amber-800/60 bg-amber-950/30 py-2 pl-7 pr-3 text-xs text-amber-300">
-              <For each={podmanNotes()}>{(note) => <li>{note}</li>}</For>
-            </ul>
-          </Show>
-          <dl class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
+      <div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-4">
+          <Tile
+            label="CPU 合计"
+            value={<>{now() ? fmtCpu(now()!.cpu) : "—"}<span class="text-zinc-500"> / {(info()?.n_cpu || 1) * 100}%</span></>}
+            frac={(now()?.cpu ?? 0) / ((info()?.n_cpu || 1) * 100)}
+          >{spark(hostRings.cpu, BLUE)}</Tile>
+          <Tile
+            label="内存 合计"
+            value={<>{now() ? fmtBytes(now()!.mem) : "—"}<Show when={info()?.mem_total}><span class="text-zinc-500"> / {fmtBytes(info()!.mem_total)}</span></Show></>}
+            frac={info()?.mem_total ? (now()?.mem ?? 0) / info()!.mem_total : 0}
+          >{spark(hostRings.mem, GREEN)}</Tile>
+          <Tile label="网络 ↓↑" value={now() ? `↓ ${fmtBytes(now()!.rx)}/s ↑ ${fmtBytes(now()!.tx)}/s` : "—"}>
+            {spark(hostRings.rx, VIOLET)}{spark(hostRings.tx, AMBER)}
+          </Tile>
+          {/* DiskTile slot */}
+        </div>
+        <Show when={statsError()}><p class="mt-1 text-xs text-amber-400" role="status">资源统计不可用：{statsError()}</p></Show>
+      </div>
+
+      <Show when={problems().length}>
+        <section class="border border-red-900/50 bg-red-950/20">
+          <h2 class="px-4 pt-3 text-sm font-semibold text-red-400">异常 {problems().length}</h2>
+          <div class="py-1">
+            <For each={problems()}>
+              {(c) => (
+                <a href={`/containers/${c.Id}`} onClick={go(`/containers/${c.Id}`)} class="flex min-w-0 items-center gap-2 px-4 py-1.5 text-sm hover:bg-zinc-800">
+                  <span class={`h-2 w-2 shrink-0 ${STATE_DOT[c.State] ?? "bg-zinc-600"}`} />
+                  <span class="truncate text-zinc-200">{containerName(c) || c.Id.slice(0, 12)}</span>
+                  <span class="truncate text-xs text-zinc-400"><ContainerStatus state={c.State} status={c.Status} /></span>
+                </a>
+              )}
+            </For>
+          </div>
+        </section>
+      </Show>
+
+      <section class="border border-zinc-800 bg-zinc-900">
+        <div class="flex items-end justify-between gap-2 pl-4">
+          <h2 class={`${h2} py-2`}>Top 5 容器</h2>
+          <Tabs tabs={[{ key: "cpu", label: "CPU" }, { key: "mem", label: "内存" }]} active={topBy()} onChange={setTopBy} />
+        </div>
+        <Show when={top().length} fallback={<p class="px-4 py-3 text-xs text-zinc-500">暂无运行中容器的资源数据</p>}>
+          <div class="py-1">
+            <For each={top()}>
+              {(t) => (
+                <a href={`/containers/${t.id}`} onClick={go(`/containers/${t.id}`)} class="flex items-center gap-3 px-4 py-1.5 text-sm hover:bg-zinc-800">
+                  <span class="w-32 shrink-0 truncate text-zinc-200 sm:w-48">{names().get(t.id) || t.id.slice(0, 12)}</span>
+                  <div class="min-w-0 flex-1"><Meter frac={t.v / (top()[0].v || 1)} class={topBy() === "cpu" ? "bg-sky-500" : "bg-emerald-500"} /></div>
+                  <span class="w-20 shrink-0 text-right font-mono text-xs text-zinc-300">{fmtTop(t.v)}</span>
+                </a>
+              )}
+            </For>
+          </div>
+        </Show>
+      </section>
+
+      <Show when={info()} fallback={<Show when={dockerInfo.error}><p class="text-sm text-red-400" role="status">无法加载系统信息</p></Show>}>
+        <Show when={podmanNotes().length}>
+          <ul class="list-disc border border-amber-800/60 bg-amber-950/30 py-2 pl-7 pr-3 text-xs text-amber-300">
+            <For each={podmanNotes()}>{(note) => <li>{note}</li>}</For>
+          </ul>
+        </Show>
+        <details class="border border-zinc-800 bg-zinc-900">
+          <summary class={`cursor-pointer select-none px-4 py-3 ${h2}`}>{engineName()} 信息</summary>
+          <dl class="grid grid-cols-1 border-t border-zinc-800 sm:grid-cols-2 xl:grid-cols-4">
             <For each={infoRows()}>
               {(item) => (
                 <div class="border-b border-zinc-800 px-4 py-3">
@@ -110,7 +208,7 @@ export const OverviewPage: Component = () => {
               )}
             </For>
           </dl>
-        </section>
+        </details>
       </Show>
     </div>
   );

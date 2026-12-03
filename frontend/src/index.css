@@ -229,7 +229,8 @@ html:not(.dark) [class~="bg-zinc-800/80"],
 html:not(.dark) [class~="bg-zinc-800/70"],
 html:not(.dark) [class~="bg-zinc-800/60"]  { background-color: #fff; }
 html:not(.dark) [class~="bg-zinc-900/95"]  { background-color: rgba(255,255,255,.95); }
-html:not(.dark) [class~="bg-zinc-500/25"]  { background-color: #e2e8f0; }
+html:not(.dark) [class~="bg-zinc-500/25"],
+html:not(.dark) [class~="bg-zinc-500/20"]  { background-color: #e2e8f0; }
 html:not(.dark) [class~="border-b-zinc-800/70"] { border-bottom-color: #e2e8f0; }
 html:not(.dark) .hover\:bg-zinc-800\/50:hover { background-color: #f1f5f9; }
 

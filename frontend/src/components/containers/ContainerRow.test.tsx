@@ -10,6 +10,10 @@ vi.mock("../../api/client", () => ({ get, request: (_m: string, u: string) => ge
 
 afterEach(() => { cleanup(); get.mockClear(); });
 
+// Rows share the stats socket (stores/stats.ts).
+class FakeWS { static last?: FakeWS; onmessage?: (ev: { data: string }) => void; constructor() { FakeWS.last = this; } close() {} }
+vi.stubGlobal("WebSocket", FakeWS);
+
 const container = (Mounts: ContainerSummary["Mounts"], State = "running"): ContainerSummary => ({
   Id: "abc", Names: ["/web"], Image: "nginx", State, Status: "Up 1 minute",
   Created: 1, Ports: [], Mounts, Command: "nginx",
@@ -36,5 +40,26 @@ describe("ContainerRow volume links", () => {
     />);
     fireEvent.click(screen.getByTitle("从根目录浏览文件"));
     await waitFor(() => expect(get).toHaveBeenCalledWith("/api/containers/abc/files?path=%2F"));
+  });
+});
+
+describe("ContainerRow usage", () => {
+  it("shows live CPU/memory for running containers without re-rendering the row", () => {
+    const send = (cpu: number, mem: number) => FakeWS.last!.onmessage!({ data: JSON.stringify(
+      { type: "tick", t: 0, rows: [["abc", cpu, mem, 1e9, 0, 0, 0, 0, 1], ["off", 1, 1, 0, 0, 0, 0, 0, 1]] }) });
+    render(() => <>
+      <ContainerRow all={[]} c={container([])} isP={() => false} act={() => {}} onViewCmd={() => {}} />
+      <ContainerRow all={[]} c={{ ...container([], "exited"), Id: "off", Names: ["/off"] }} isP={() => false} act={() => {}} onViewCmd={() => {}} />
+    </>);
+    const name = screen.getByText("web");
+    send(12, 340e6);
+    expect(screen.getByText("12%")).toBeTruthy();
+    expect(screen.getByText("340.0 MB")).toBeTruthy();
+    expect(screen.getByText("12% · 340.0 MB")).toBeTruthy();
+    send(5.5, 341e6);
+    expect(screen.getByText("5.5%")).toBeTruthy();
+    expect(screen.getByText("web")).toBe(name);
+    // A stopped container shows dashes, never a (stale) sample.
+    expect(screen.queryByText("1 B")).toBeNull();
   });
 });
