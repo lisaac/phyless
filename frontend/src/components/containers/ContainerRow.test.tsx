@@ -3,12 +3,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-li
 import { ContainerRow } from "./ContainerRow";
 import type { ContainerSummary } from "../../types";
 
-const { get } = vi.hoisted(() => ({ get: vi.fn().mockResolvedValue([]) }));
-vi.mock("@solidjs/router", () => ({ useNavigate: () => vi.fn() }));
+const { get, navigate } = vi.hoisted(() => ({ get: vi.fn().mockResolvedValue([]), navigate: vi.fn() }));
+vi.mock("@solidjs/router", () => ({ useNavigate: () => navigate }));
 vi.mock("../../stores/auth", () => ({ hasRole: () => true }));
 vi.mock("../../api/client", () => ({ get, request: (_m: string, u: string) => get(u), getToken: () => "token" }));
 
-afterEach(() => { cleanup(); get.mockClear(); });
+afterEach(() => { cleanup(); get.mockClear(); navigate.mockClear(); });
 
 // Rows share the stats socket (stores/stats.ts).
 class FakeWS { static last?: FakeWS; onmessage?: (ev: { data: string }) => void; constructor() { FakeWS.last = this; } close() {} }
@@ -61,5 +61,22 @@ describe("ContainerRow usage", () => {
     expect(screen.getByText("web")).toBe(name);
     // A stopped container shows dashes, never a (stale) sample.
     expect(screen.queryByText("1 B")).toBeNull();
+  });
+});
+
+describe("ContainerRow links", () => {
+  it("opens the container from its ID and the network list from a network name", () => {
+    const c = { ...container([]), NetworkSettings: { Networks: { "my net": { IPAddress: "172.18.0.2" } } } } as ContainerSummary;
+    render(() => <ContainerRow all={[]} c={c} isP={() => false} act={() => {}} onViewCmd={() => {}} />);
+
+    const id = screen.getByText("abc");
+    expect(id.closest("a")!.getAttribute("href")).toBe("/containers/abc");
+    fireEvent.click(id);
+    expect(navigate).toHaveBeenLastCalledWith("/containers/abc", { replace: true });
+
+    const net = screen.getByText("my net");
+    expect(net.getAttribute("href")).toBe("/networks?q=my%20net");
+    fireEvent.click(net);
+    expect(navigate).toHaveBeenLastCalledWith("/networks?q=my%20net", { replace: true });
   });
 });

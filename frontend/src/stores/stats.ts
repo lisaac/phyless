@@ -3,6 +3,7 @@ import { createStore, reconcile } from "solid-js/store";
 import { connectWS } from "../api/ws";
 import { fmtBytes } from "../api/download";
 import { dockerServerEpoch } from "./dockerServer";
+import { autoRefresh } from "./refresh";
 import { settled } from "./resource";
 import { systemInfo } from "./systemInfo";
 
@@ -99,7 +100,9 @@ let idle: ReturnType<typeof setTimeout> | undefined;
 // Page switches (总览 → 容器 → Compose) briefly drop the refcount to 0; keep
 // the socket that long instead of reconnecting and re-downloading history.
 const CLOSE_GRACE_MS = 10_000;
-const wanted = () => users > 0 && !document.hidden;
+// Auto-refresh off freezes the page like every other list: the last sample
+// stays on screen, and reconnecting replays the server's history.
+const wanted = () => users > 0 && !document.hidden && autoRefresh();
 
 function open() {
   if (ws || !wanted()) return;
@@ -151,6 +154,8 @@ export function useContainerStats() {
   if (getOwner()) onCleanup(release);
   return release;
 }
+
+createRoot(() => createEffect(on(autoRefresh, () => (wanted() ? open() : close()), { defer: true })));
 
 // The store outlives the route subtree, so a server switch must clear it here;
 // a still-open socket reconnects to receive the new server's history.

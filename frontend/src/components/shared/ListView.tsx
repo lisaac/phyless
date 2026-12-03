@@ -2,6 +2,7 @@ import {
   createEffect, createMemo, createSignal, on, onCleanup, For, Show,
   type Accessor, type Component, type JSX,
 } from "solid-js";
+import { useSearchParams } from "@solidjs/router";
 import { createTabState } from "../../stores/tabs";
 import { ToggleTag } from "./ActionButton";
 
@@ -33,6 +34,20 @@ export function createListView<T>(
   const [filter, setFilter] = createTabState<string[]>("listFilter", []);
   const [sort, setSort] = createTabState<SortState | null>("listSort", null);
   const [limit, setLimit] = createSignal(page);
+
+  // Deep link `?q=` (e.g. a network name in the container list) seeds the
+  // search once, then leaves the URL so tab restore can't override a later edit.
+  let params: ReturnType<typeof useSearchParams> | undefined;
+  try { params = useSearchParams(); } catch { /* outside a Route (tests, popups) */ }
+  if (params) {
+    const [search, setSearch] = params;
+    createEffect(() => {
+      const q = search.q;
+      if (typeof q !== "string") return;
+      setQuery(q);
+      setSearch({ q: undefined }, { replace: true });
+    });
+  }
 
   // Dynamic filters (e.g. one per compose project) come as an accessor.
   const given = opts?.filters ?? [];

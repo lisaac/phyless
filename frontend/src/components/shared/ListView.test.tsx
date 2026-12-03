@@ -1,18 +1,30 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRoot } from "solid-js";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { createListView, by, More } from "./ListView";
 
+// Only the deep-link test sets search params; elsewhere the view has none.
+const router = vi.hoisted(() => ({ search: {} as Record<string, string | undefined>, setSearch: vi.fn() }));
+vi.mock("@solidjs/router", () => ({ useSearchParams: () => [router.search, router.setSearch] }));
+
 const items = Array.from({ length: 500 }, (_, i) => ({ name: `item-${i}` }));
 
 let dispose: (() => void) | undefined;
-afterEach(() => dispose?.());
+afterEach(() => { dispose?.(); router.search = {}; router.setSearch.mockClear(); });
 
 // createRoot's body runs inside one update cycle, so effects (the limit reset)
 // only flush after it returns — build the view here, assert outside.
 const view = () => createRoot((d) => { dispose = d; return createListView(() => items, (i) => i.name); });
 
 describe("createListView", () => {
+  it("seeds the search from ?q= once and drops it from the URL", () => {
+    router.search = { q: "item-42" };
+    const v = view();
+    expect(v.query()).toBe("item-42");
+    expect(v.filtered().map((i) => i.name)).toContain("item-42");
+    expect(router.setSearch).toHaveBeenCalledWith({ q: undefined }, { replace: true });
+  });
+
   it("filters case-insensitively on the trimmed query", () => {
     const v = view();
     expect(v.filtered()).toBe(items); // empty query: same array, no copy

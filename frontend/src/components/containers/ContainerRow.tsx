@@ -157,7 +157,14 @@ export const ContainerRow: Component<{
           </a>
         </div>
         <div class="flex max-w-[12rem] items-center gap-2 text-[11px]">
-          <span class="select-all font-mono text-zinc-500" title={c().Id} onClick={(e) => e.stopPropagation()}>{c().Id.slice(0, 12)}</span>
+          <a
+            class="font-mono text-zinc-500 transition-colors hover:text-indigo-400 hover:underline"
+            href={`/containers/${c().Id}`}
+            title={`容器 ID：${c().Id}`}
+            onClick={goto(`/containers/${c().Id}`)}
+          >
+            {c().Id.slice(0, 12)}
+          </a>
           <Show when={!p.noCompose}>
             <ComposeLink labels={c().Labels} />
           </Show>
@@ -229,7 +236,16 @@ export const ContainerRow: Component<{
               <div class="min-w-0 text-xs leading-4" title={`${network.name}${network.ips.length ? `: ${network.ips.join(", ")}` : ""}`}>
                 <Show
                   when={network.target}
-                  fallback={<div class="truncate text-zinc-500">{network.name}</div>}
+                  fallback={
+                    <a
+                      class="block truncate text-zinc-500 transition-colors hover:text-indigo-400 hover:underline"
+                      href={`/networks?q=${encodeURIComponent(network.name)}`}
+                      title={`在网络列表中查看 ${network.name}`}
+                      onClick={goto(`/networks?q=${encodeURIComponent(network.name)}`)}
+                    >
+                      {network.name}
+                    </a>
+                  }
                 >
                   {(target) => (
                     <a
