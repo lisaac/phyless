@@ -13,6 +13,12 @@ const Level: Component<{ frac: number }> = (p) => (
 );
 const Arrow: Component<{ ch: string }> = (p) => <span aria-hidden="true" class="mr-0.5">{p.ch}</span>;
 
+/** One 18px line box for the meta lines under a list row's name (ID, image,
+ *  status, usage); the action-button row takes the same slot via ACTION_LINE. */
+export const META_LINE = "text-[11px] leading-[18px]";
+/** 24px buttons in an 18px slot (-3px top/bottom): icons keep the meta lines' rhythm, hit targets stay 24px. */
+export const ACTION_LINE = "-my-[3px] flex items-center gap-0.5";
+
 /** Live usage as one short line — "▅ 118% ▃ 384M ↓ 19M ↑ 2.3M" — shared by the
  *  container row and the compose list, so neither needs a resource column.
  *  The gauges are levels on the same scale as the number beside them: CPU
@@ -31,7 +37,7 @@ export const UsageLine: Component<{
     `网络 ↓ ${fmtRate(p.u.rx)} ↑ ${fmtRate(p.u.tx)}`,
   ].filter(Boolean).join("\n");
   return (
-    <div class={`flex flex-wrap gap-x-1.5 font-mono text-[11px] leading-4 text-zinc-400 ${p.class ?? ""}`} title={title()}>
+    <div class={`flex flex-wrap gap-x-1.5 font-mono text-[11px] text-zinc-400 ${p.class ?? ""}`} title={title()}>
       <span class="whitespace-nowrap">
         <Level frac={p.u.cpu / 100} />{fmtCpu(p.u.cpu)}
         {" "}

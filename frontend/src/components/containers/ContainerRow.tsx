@@ -21,10 +21,11 @@ import { JsonView } from "../shared/JsonView";
 import { ContainerInfo, ImageLink } from "../shared/Inspect";
 import { SortHead, More, by, type SortState } from "../shared/ListView";
 import { stats, useContainerStats } from "../../stores/stats";
-import { UsageLine } from "./UsageLine";
+import { ACTION_LINE, META_LINE as META, UsageLine } from "./UsageLine";
 
 // ponytail: one in-row navigation link look (name / ID / network) — dashed underline turns indigo on hover.
-const NAV_LINK = "border-b border-dashed border-zinc-600 transition-colors hover:border-indigo-400 hover:text-indigo-400";
+// A text-decoration, not a border, so the link never makes its line taller than its neighbours.
+const NAV_LINK = "underline decoration-zinc-600 decoration-dashed underline-offset-[3px] transition-colors hover:decoration-indigo-400 hover:text-indigo-400";
 
 // One容器 row, laid out with flex/div "cells" (not a real <table>) so it can
 // be dropped anywhere — including inside ComposeListPage's expanded project
@@ -158,7 +159,7 @@ export const ContainerRow: Component<{
             {name() || <span class="text-zinc-400">(unnamed)</span>}
           </a>
         </div>
-        <div class="flex max-w-[12rem] items-center gap-2 text-[11px]">
+        <div class={`flex h-[18px] max-w-[12rem] items-center gap-2 ${META}`}>
           <a
             class={`font-mono text-zinc-500 ${NAV_LINK}`}
             href={`/containers/${c().Id}`}
@@ -171,18 +172,18 @@ export const ContainerRow: Component<{
             <ComposeLink labels={c().Labels} />
           </Show>
         </div>
-        <div class="flex max-w-[12rem] items-center gap-1">
+        <div class={`flex h-[18px] max-w-[12rem] items-center gap-1 ${META}`}>
           <ImageLink class="text-[11px] text-zinc-400" id={c().ImageID} label={displayImage(c().Image, c().Labels)} />
           <UpdateBadge check={update()} />
           <AutoUpdateBadge kind="container" target={name()} />
         </div>
-        <div class="mt-0.5 text-[11px] text-zinc-400">
+        <div class={`text-zinc-400 ${META}`}>
           <ContainerStatus state={c().State} status={c().Status} />
           {" · 创建 "}{fmtRelTime(c().Created)}
         </div>
-        <Show when={usage()}>{(u) => <UsageLine u={u()} />}</Show>
+        <Show when={usage()}>{(u) => <UsageLine u={u()} class={META} />}</Show>
         <Show when={hasRole("operator")}>
-          <div class="mt-1 flex items-center gap-0.5">
+          <div class={ACTION_LINE}>
             <Show when={!running() && !paused()}>
               <IBtn title="启动" loading={p.isP(c().Id, "start")} onClick={() => void p.act(c().Id, "start", name())}>▶</IBtn>
             </Show>
@@ -214,7 +215,7 @@ export const ContainerRow: Component<{
           </div>
         </Show>
         <Show when={!hasRole("operator")}>
-          <div class="mt-1 flex gap-0.5">
+          <div class={ACTION_LINE}>
             {viewBtns()}
           </div>
         </Show>

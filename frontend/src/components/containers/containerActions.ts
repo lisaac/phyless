@@ -88,6 +88,7 @@ export const STATE_DOT: Record<string, string> = {
 function fmtDockerDur(s: string): string {
   if (/less than a second/i.test(s)) return "<1s";
   if (/about a minute/i.test(s)) return "~1m";
+  if (/about an hour/i.test(s)) return "~1h";
   const m = s.match(/(\d+)\s+(second|minute|hour|day|week|month|year)s?/i);
   if (!m) return s.trim();
   const units: Record<string, string> = { second: "s", minute: "m", hour: "h", day: "d", week: "w", month: "mo", year: "y" };

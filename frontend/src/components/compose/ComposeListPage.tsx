@@ -26,7 +26,7 @@ import type { ComposeProject, ContainerSummary } from "../../types";
 import { JsonView } from "../shared/JsonView";
 import { AutoUpdateBadge } from "../shared/AutoUpdate";
 import { sumUsage, useContainerStats } from "../../stores/stats";
-import { UsageLine } from "../containers/UsageLine";
+import { ACTION_LINE, META_LINE, UsageLine } from "../containers/UsageLine";
 
 // Files-tab links for the Compose 文件 column; only files under base_dir are reachable there.
 const fileLinkCls = "text-zinc-400 transition-colors hover:text-indigo-400 hover:underline";
@@ -285,7 +285,7 @@ export const ComposeListPage: Component = () => {
                           <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <a
                               href={`/compose/${p.id}`}
-                              class="break-all border-b border-dashed border-indigo-400/60 font-medium text-indigo-400 transition-colors hover:border-indigo-300 hover:text-indigo-300"
+                              class="break-all font-medium text-indigo-400 underline decoration-indigo-400/60 decoration-dashed underline-offset-[3px] transition-colors hover:text-indigo-300 hover:decoration-indigo-300"
                               onClick={(e) => { e.stopPropagation(); e.preventDefault(); navigate(`/compose/${p.id}`, { replace: true }); }}
                             >{p.name}</a>
                             <AutoUpdateBadge kind="compose" target={p.id} title={p.name} />
@@ -302,18 +302,15 @@ export const ComposeListPage: Component = () => {
                             <span class="text-xs sm:hidden">{statusText()}</span>
                           </div>
                           <Show when={rep()}>
-                            {(r) => <div class="mt-0.5 text-[11px] text-zinc-400 sm:hidden"><ContainerStatus state={r().State} status={r().Status} />{" · 创建 "}{fmtRelTime(r().Created)}</div>}
+                            {(r) => <div class={`text-zinc-400 ${META_LINE}`}><ContainerStatus state={r().State} status={r().Status} />{" · 创建 "}{fmtRelTime(r().Created)}</div>}
                           </Show>
-                          {usageLine("sm:hidden")}
-                          <div class="mt-1 hidden flex-wrap items-center gap-0.5 sm:flex">{actionButtons()}</div>
+                          {usageLine(`sm:hidden ${META_LINE}`)}
+                          <div class={`hidden flex-wrap sm:flex ${ACTION_LINE}`}>{actionButtons()}</div>
                         </div>
                       </div>
                     </div>
                     <div class="hidden w-32 shrink-0 px-3 py-2 text-xs sm:block">
                       <div>{statusText()}</div>
-                      <Show when={rep()}>
-                        {(r) => <div class="mt-0.5 truncate text-[11px] text-zinc-400"><ContainerStatus state={r().State} status={r().Status} /></div>}
-                      </Show>
                       {usageLine("mt-0.5")}
                     </div>
                     <div class="w-full min-w-0 border-t border-zinc-800/60 px-10 py-2 text-left sm:flex-1 sm:border-t-0 sm:px-3">

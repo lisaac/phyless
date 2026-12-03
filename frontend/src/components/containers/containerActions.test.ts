@@ -73,3 +73,11 @@ describe("container status parsing", () => {
     expect(containerExitCode("running", "Up 3 hours")).toBeNull();
   });
 });
+
+describe("fmtContainerStatus 'About …' durations", () => {
+  it("compacts Docker's About a minute / About an hour", () => {
+    expect(fmtContainerStatus("running", "Up About an hour")).toBe("运行 ~1h");
+    expect(fmtContainerStatus("running", "Up About a minute (healthy)")).toBe("运行 ~1m");
+    expect(fmtContainerStatus("exited", "Exited (0) About an hour ago")).toBe("停止 ~1h 前");
+  });
+});
