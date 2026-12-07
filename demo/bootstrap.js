@@ -139,6 +139,99 @@
       }),
     ];
   };
+  // ── Runtime resources ────────────────────────────────────────────────────
+  // Per-container load profile: cpu % (of one core), memory bytes, limit
+  // (0 = none: docker reports host memory), net/block rates in B/s, pids.
+  // Jellyfin transcodes (high CPU, memory near its limit → amber/red gauges);
+  // the rest idle around their baseline so the bars span every colour.
+  const GiB = 1073741824, MiB = 1048576, HOST_MEM = 17179869184;
+  const profiles = {
+    a1b2c3d4e5f6: { cpu: 2.4, mem: 86 * MiB, limit: 512 * MiB, rx: 18000, tx: 42000, blk: 4000, pids: 14 },
+    b2c3d4e5f6a1: { cpu: 6.5, mem: 48 * MiB, limit: 0, rx: 920000, tx: 2600000, blk: 0, pids: 11 },
+    c3d4e5f6a1b2: { cpu: 11, mem: 310 * MiB, limit: 512 * MiB, rx: 64000, tx: 21000, blk: 52000, pids: 23 },
+    e5f6a1b2c3d4: { cpu: 185, mem: 3.4 * GiB, limit: 4 * GiB, rx: 380000, tx: 9800000, blk: 26000000, pids: 87 },
+    f0a1b2c3d4e5: { cpu: 3.8, mem: 420 * MiB, limit: 0, rx: 12000, tx: 8000, blk: 90000, pids: 31 },
+    f1a1b2c3d4e5: { cpu: 3.1, mem: 395 * MiB, limit: 0, rx: 11000, tx: 7000, blk: 70000, pids: 29 },
+    f2a1b2c3d4e5: { cpu: 1.2, mem: 210 * MiB, limit: 0, rx: 30000, tx: 26000, blk: 8000, pids: 19 },
+    f3a1b2c3d4e5: { cpu: 0.6, mem: 180 * MiB, limit: 256 * MiB, rx: 4000, tx: 2000, blk: 1000, pids: 17 },
+    f4a1b2c3d4e5: { cpu: 42, mem: 880 * MiB, limit: 1 * GiB, rx: 7200000, tx: 1100000, blk: 6800000, pids: 44 },
+  };
+  const defaultProfile = { cpu: 0.8, mem: 24 * MiB, limit: 0, rx: 2000, tx: 1000, blk: 0, pids: 3 };
+  // Smooth, deterministic wobble per container and time step.
+  const wave = (seed, t, amp) => 1 + amp * (0.6 * Math.sin(t / 7 + seed) + 0.4 * Math.sin(t / 2.3 + seed * 3));
+  const seedOf = (id) => [...id].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 97;
+  const usageAt = (c, t) => {
+    const p = profiles[c.Id] ?? defaultProfile;
+    const s = seedOf(c.Id);
+    const limit = p.limit || HOST_MEM;
+    return {
+      cpu: Math.max(0, p.cpu * wave(s, t, 0.35)),
+      mem: Math.min(limit, Math.round(p.mem * wave(s + 11, t, 0.04))),
+      limit,
+      rx: Math.round(p.rx * Math.max(0, wave(s + 5, t, 0.6))),
+      tx: Math.round(p.tx * Math.max(0, wave(s + 7, t, 0.6))),
+      blkR: Math.round(p.blk * 0.7 * Math.max(0, wave(s + 13, t, 0.8))),
+      blkW: Math.round(p.blk * 0.3 * Math.max(0, wave(s + 17, t, 0.8))),
+      pids: p.pids,
+    };
+  };
+  // Only running containers are sampled; paused/exited ones drop out like on a real engine.
+  const statsTick = (step, ms) => ({
+    type: "tick",
+    t: ms,
+    rows: state.containers.filter((c) => c.State === "running").map((c) => {
+      const u = usageAt(c, step);
+      return [c.Id, +u.cpu.toFixed(2), u.mem, u.limit, u.rx, u.tx, u.blkR, u.blkW, u.pids];
+    }),
+  });
+  const diskUsage = () => {
+    const used = (i) => state.containers.some((c) => c.ImageId === i.Id);
+    const vUsed = (v) => v.UsedBy.some((u) => state.containers.some((c) => c.Id === u.Id));
+    const volSize = (v) => (v.Name === "jellyfin-transcodes" ? 18.6 * GiB : v.Name.length > 40 ? 2.3 * GiB : 73400320);
+    const cSize = (c) => (profiles[c.Id] ? 12 * MiB + seedOf(c.Id) * 2 * MiB : 4 * MiB);
+    const images = state.images, vols = state.volumes, cs = state.containers;
+    const stopped = cs.filter((c) => c.State === "exited");
+    return {
+      images: { count: images.length, active: images.filter(used).length, size: images.reduce((n, i) => n + i.Size, 0), reclaimable: images.filter((i) => !used(i)).reduce((n, i) => n + i.Size, 0) },
+      containers: { count: cs.length, active: cs.length - stopped.length, size: cs.reduce((n, c) => n + cSize(c), 0), reclaimable: stopped.reduce((n, c) => n + cSize(c), 0) },
+      volumes: { count: vols.length, active: vols.filter(vUsed).length, size: Math.round(vols.reduce((n, v) => n + volSize(v), 0)), reclaimable: Math.round(vols.filter((v) => !vUsed(v)).reduce((n, v) => n + volSize(v), 0)) },
+      build_cache: { count: state.buildCache.count, active: 0, size: state.buildCache.size, reclaimable: state.buildCache.size },
+    };
+  };
+  state.buildCache = { count: 37, size: 1.8 * GiB };
+  function prune(body) {
+    const before = diskUsage();
+    const report = {};
+    if (body.containers) {
+      const gone = state.containers.filter((c) => c.State === "exited");
+      state.containers = state.containers.filter((c) => c.State !== "exited");
+      report.containers = { deleted: gone.length, reclaimed: before.containers.reclaimable };
+    }
+    if (body.networks) {
+      const builtin = ["bridge", "host", "none"];
+      const gone = state.networks.filter((n) => !builtin.includes(n.Name) && !n.UsedBy.length);
+      state.networks = state.networks.filter((n) => !gone.includes(n));
+      report.networks = { deleted: gone.length, reclaimed: 0 };
+    }
+    if (body.volumes && body.volumes !== "none") {
+      const mid = diskUsage();
+      const gone = state.volumes.filter((v) => !v.UsedBy.some((u) => state.containers.some((c) => c.Id === u.Id)) && (body.volumes === "all" || /^[0-9a-f]{64}$/.test(v.Name)));
+      state.volumes = state.volumes.filter((v) => !gone.includes(v));
+      report.volumes = { deleted: gone.length, reclaimed: mid.volumes.size - diskUsage().volumes.size };
+    }
+    if (body.images && body.images !== "none") {
+      const used = (i) => state.containers.some((c) => c.ImageId === i.Id);
+      const gone = state.images.filter((i) => !used(i) && (body.images === "unused" || !i.RepoTags.length));
+      state.images = state.images.filter((i) => !gone.includes(i));
+      report.images = { deleted: gone.length, reclaimed: gone.reduce((n, i) => n + i.Size, 0) };
+    }
+    if (body.build_cache) {
+      report.build_cache = { deleted: state.buildCache.count, reclaimed: state.buildCache.size };
+      state.buildCache = { count: 0, size: 0 };
+    }
+    return report;
+  }
+
   const result = (data, status = 200) => ({ data, status });
   const textResult = (text, status = 200) => ({ text, status });
   const notFound = () => result({ error: "演示数据中没有此资源" }, 404);
@@ -240,6 +333,7 @@
 
     if (path === "/api/system/info") return result({ host_name: "phyless-host", server_version: "28.0.1", api_version: "1.48", min_api_version: "1.24", operating_system: "Alpine Linux 3.21", os_type: "linux", architecture: "x86_64", kernel_version: "6.12.8", n_cpu: 8, mem_total: 17179869184, n_goroutines: 42, n_fds: 38, docker_root_dir: "/var/lib/docker", storage_driver: "overlay2", storage_available: "84 GB", cgroup_driver: "cgroupfs", cgroup_version: "2", logging_driver: "json-file", default_runtime: "runc", live_restore: true });
     if (path === "/api/system/summary") return result({ containers: state.containers.length, running: state.containers.filter((c) => c.State === "running").length, images: state.images.length, compose: state.projects.length, volumes: state.volumes.length, networks: state.networks.length });
+    if (path === "/api/system/df" && method === "GET") return result(diskUsage());
     if (path === "/api/system/self") return result({ id: "a1b2c3d4e5f6".padEnd(64, "0") });
     if (path === "/api/settings/compose" && method === "GET") return result({ dirs: ["/srv/compose"] });
     if (path === "/api/containers/check-updates" && method === "POST") {
@@ -282,6 +376,11 @@
     const path = url.pathname;
     const query = url.searchParams;
     const body = parseBody(task.body);
+    if (path === "/api/system/prune") {
+      const report = prune(body);
+      audit(task);
+      return { status: 200, data: report };
+    }
     let match = path.match(/^\/api\/containers\/([^/]+)\/(start|stop|pause|unpause|restart|kill|rename|resources|upgrade)$/);
     if (match) {
       const c = state.containers.find((item) => item.Id === match[1]);
@@ -376,7 +475,7 @@
   };
   window.__phylessDemo = {
     request: (method, path, body) => route(method, path, body),
-    runTask: (task) => new Promise((resolve) => setTimeout(() => { mutate(task); showNotice("演示操作已模拟；没有连接 Docker"); resolve(); }, 320)),
+    runTask: (task) => new Promise((resolve) => setTimeout(() => { const out = mutate(task); showNotice("演示操作已模拟；没有连接 Docker"); resolve(out.data); }, 320)),
   };
 
   class DemoWebSocket {
@@ -422,13 +521,37 @@
           ["image", "tag", "sha256:666666666666", { name: "registry.cn-hangzhou.aliyuncs.com/media-mirror/jellyfin-hardware-transcoding:10.10.3-ubuntu-jammy-amd64" }],
         ];
         events.forEach(([type, action, id, attrs], i) => setTimeout(() => this.emit(JSON.stringify({ time: now - (events.length - i) * 300, type, action, id, attrs })), i * 60));
+      } else if (path === "/ws/stats") {
+        // Shared stats hub: one history frame (up to 60 past ticks) then a tick per interval.
+        const seconds = Math.min(300, Math.max(1, Number(new URL(this.url).searchParams.get("interval")) || 3));
+        const ms = seconds * 1000;
+        const start = Math.floor(Date.now() / ms);
+        const ticks = Array.from({ length: 40 }, (_, i) => statsTick(start - 40 + i, (start - 40 + i) * ms));
+        this.emit(JSON.stringify({ type: "hist", interval: ms, ticks }));
+        let step = start;
+        this.timer = setInterval(() => { step++; this.emit(JSON.stringify(statsTick(step, Date.now()))); }, ms);
       } else if (path.includes("/stats")) {
-        let tick = 0;
+        // Per-container docker stats stream; cumulative counters follow the same profile.
+        const id = path.split("/")[3];
+        const c = state.containers.find((item) => item.Id === id) ?? { Id: id, State: "running" };
+        const cores = 8, period = 1e9;
+        let step = Math.floor(Date.now() / 1200), cpuTotal = 4e11, system = 9e14, rx = 8e9, tx = 3e10, blkR = 2e9, blkW = 6e8;
         const sample = () => {
-          tick++;
-          const cpu = 350000000 + tick * 5000000;
-          const system = 84000000000 + tick * 1500000000;
-          this.emit(JSON.stringify({ read: new Date().toISOString(), cpu_stats: { cpu_usage: { total_usage: cpu }, system_cpu_usage: system, online_cpus: 8 }, precpu_stats: { cpu_usage: { total_usage: cpu - 25000000 }, system_cpu_usage: system - 1500000000 }, memory_stats: { usage: 151781376 + (tick % 4) * 1048576, limit: 536870912 }, networks: { eth0: { rx_bytes: tick * 512000, tx_bytes: tick * 96000 } } }));
+          step++;
+          const u = c.State === "running" ? usageAt(c, step) : { cpu: 0, mem: 0, limit: (profiles[id]?.limit || HOST_MEM), rx: 0, tx: 0, blkR: 0, blkW: 0, pids: 0 };
+          const preCpu = cpuTotal, preSys = system;
+          system += period * cores * 1.2;
+          cpuTotal += Math.round((u.cpu / 100) * period * 1.2);
+          rx += u.rx * 1.2; tx += u.tx * 1.2; blkR += u.blkR * 1.2; blkW += u.blkW * 1.2;
+          this.emit(JSON.stringify({
+            read: new Date().toISOString(),
+            cpu_stats: { cpu_usage: { total_usage: cpuTotal }, system_cpu_usage: system, online_cpus: cores },
+            precpu_stats: { cpu_usage: { total_usage: preCpu }, system_cpu_usage: preSys, online_cpus: cores },
+            memory_stats: { usage: u.mem + 64 * MiB, limit: u.limit, stats: { inactive_file: 64 * MiB } },
+            pids_stats: { current: u.pids },
+            blkio_stats: { io_service_bytes_recursive: [{ op: "read", value: Math.round(blkR) }, { op: "write", value: Math.round(blkW) }] },
+            networks: { eth0: { rx_bytes: Math.round(rx), tx_bytes: Math.round(tx) } },
+          }));
         };
         sample();
         this.timer = setInterval(sample, 1200);
