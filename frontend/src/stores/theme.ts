@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { logoDataUrl } from "../components/shared/logoMark";
 
 export type ThemeMode = "auto" | "light" | "dark";
 
@@ -22,9 +23,27 @@ const NEXT: Record<ThemeMode, ThemeMode> = { auto: "light", light: "dark", dark:
 
 export const themeLabel = () => `主题：${LABELS[mode()]}（点击切换为${LABELS[NEXT[mode()]]}）`;
 
+// Resolved light/dark (what the "dark" class on <html> says) — drives the logo colors.
+export const [isDark, setIsDark] = createSignal(true);
+
+// SVG favicon in the current theme's colors; /favicon.ico in index.html is the static fallback.
+function applyFavicon(dark: boolean) {
+  let link = document.querySelector<HTMLLinkElement>('link[rel="icon"][type="image/svg+xml"]');
+  if (!link) {
+    link = document.createElement("link");
+    link.rel = "icon";
+    link.type = "image/svg+xml";
+    document.head.appendChild(link);
+  }
+  link.href = logoDataUrl(dark);
+}
+
 function apply() {
   const m = mode();
-  document.documentElement.classList.toggle("dark", m === "auto" ? systemDark() : m === "dark");
+  const dark = m === "auto" ? systemDark() : m === "dark";
+  document.documentElement.classList.toggle("dark", dark);
+  setIsDark(dark);
+  applyFavicon(dark);
 }
 
 export function setTheme(next: ThemeMode) {

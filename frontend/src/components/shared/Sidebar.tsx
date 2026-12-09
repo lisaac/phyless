@@ -2,6 +2,7 @@ import { Component, For, Show } from "solid-js";
 import { A, useNavigate } from "@solidjs/router";
 import { currentUser, doLogout, hasRole } from "../../stores/auth";
 import { ThemeButton } from "./ThemeIcon";
+import { Logo } from "./Logo";
 import { engine, engineName, isPodman, systemInfo } from "../../stores/systemInfo";
 import { unread } from "../../stores/alerts";
 
@@ -52,9 +53,7 @@ export const Sidebar: Component<{ onClose?: () => void }> = (props) => {
       {/* Header */}
       <div class="flex items-center justify-between px-4 py-4">
         <div class="flex items-center gap-2">
-          <div class="flex h-6 w-6 items-center justify-center rounded-md bg-indigo-600">
-            <span class="text-[10px] font-bold text-white">P</span>
-          </div>
+          <Logo class="h-6 w-6" />
           <span class="text-sm font-semibold text-zinc-100">phyless</span>
         </div>
         <div class="flex items-center gap-1">

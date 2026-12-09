@@ -4,6 +4,7 @@ import { doLogin, doSetup } from "../../stores/auth";
 import { ApiError, get } from "../../api/client";
 import { buttonCls, fieldCls } from "../shared/Button";
 import { ThemeButton } from "../shared/ThemeIcon";
+import { Logo } from "../shared/Logo";
 
 export const LoginPage: Component = () => {
   const navigate = useNavigate();
@@ -46,9 +47,7 @@ export const LoginPage: Component = () => {
       <form onSubmit={submit} class="w-full max-w-sm rounded-xl border border-zinc-800 bg-zinc-900 p-8 shadow-2xl">
         <div class="mb-7">
           <div class="mb-1 flex items-center gap-2">
-            <div class="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600">
-              <span class="text-xs font-bold text-white">P</span>
-            </div>
+            <Logo class="h-7 w-7" />
             <span class="font-semibold tracking-tight text-zinc-100">phyless</span>
             {/* Same theme toggle as the sidebar header (default 自动). */}
             <span class="ml-auto"><ThemeButton /></span>
