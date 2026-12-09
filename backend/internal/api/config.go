@@ -63,6 +63,12 @@ func (s *Server) handleConfigPutFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if !forceWrite(r) {
+		if err := validateFileSyntax(fullPath, data); err != nil {
+			writeValidationError(w, err)
+			return
+		}
+	}
 	if err := atomicWriteFile(fullPath, data, 0644); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

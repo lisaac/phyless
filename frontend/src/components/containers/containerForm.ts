@@ -129,8 +129,8 @@ export function formToRunCmd(f: CreateForm): string {
   for (const d of lines(f.dns)) parts.push(`--dns ${d}`);
   for (const d of lines(f.devices)) parts.push(`--device ${d}`);
   for (const t of lines(f.tmpfs)) parts.push(`--tmpfs ${t}`);
-  for (const [k, v] of Object.entries(kvObject(f.sysctls))) parts.push(`--sysctl ${k}=${v}`);
-  for (const [k, v] of Object.entries(kvObject(f.labels))) parts.push(`--label ${k}=${v}`);
+  for (const [k, v] of Object.entries(kvObject(f.sysctls))) parts.push(`--sysctl ${shellQuote(`${k}=${v}`)}`);
+  for (const [k, v] of Object.entries(kvObject(f.labels))) parts.push(`--label ${shellQuote(`${k}=${v}`)}`);
   for (const c of csv(f.cap_add)) parts.push(`--cap-add ${c}`);
   for (const c of csv(f.cap_drop)) parts.push(`--cap-drop ${c}`);
   if (f.memory) parts.push(`-m ${f.memory}m`);
@@ -140,19 +140,17 @@ export function formToRunCmd(f: CreateForm): string {
   if (f.cpu_shares) parts.push(`--cpu-shares ${f.cpu_shares}`);
   if (f.log_driver) {
     parts.push(`--log-driver ${f.log_driver}`);
-    for (const [k, v] of Object.entries(kvObject(f.log_opts))) parts.push(`--log-opt ${k}=${v}`);
+    for (const [k, v] of Object.entries(kvObject(f.log_opts))) parts.push(`--log-opt ${shellQuote(`${k}=${v}`)}`);
   }
   if (f.image) parts.push(f.image);
-  if (f.cmd.trim()) for (const c of csv(f.cmd)) parts.push(c);
+  if (f.cmd.trim()) for (const c of csv(f.cmd)) parts.push(shellQuote(c));
   return parts.join(" \\\n  ");
 }
 
-// Strip surrounding quotes from a regex \S+ capture (quotes included when docker run cmd was pasted)
-const stripQ = (s: string | undefined): string | undefined =>
-  s ? s.replace(/^["']|["']$/g, "") : s;
-
-// Shell-aware tokenizer — strips quotes and handles spaces inside them
-function shellTokenize(s: string): string[] {
+// Shell-aware tokenizer — strips quotes and handles spaces inside them.
+// `unclosed` reports a quote left open (the rest of the line would otherwise
+// silently become one token).
+function shellTokenize(s: string): { tokens: string[]; unclosed: boolean } {
   const tokens: string[] = [];
   let tok = "", inDQ = false, inSQ = false, started = false;
   for (let i = 0; i < s.length; i++) {
@@ -166,197 +164,197 @@ function shellTokenize(s: string): string[] {
       else tok += c;
     } else if (c === '"') { inDQ = true; started = true; }
     else if (c === "'") { inSQ = true; started = true; }
+    else if (c === "\\" && i + 1 < s.length) { tok += s[++i]; started = true; }
     else if (/\s/.test(c)) { if (started) { tokens.push(tok); tok = ""; started = false; } }
     else { tok += c; started = true; }
   }
   if (started) tokens.push(tok);
-  return tokens;
+  return { tokens, unclosed: inDQ || inSQ };
 }
 
-// Parse a docker run command into form fields
-export function parseRunIntoForm(run: string): Partial<CreateForm> {
-  const result: Partial<CreateForm> = {};
-  const r = run.trim().replace(/\\\n\s*/g, " ");  // join line continuations
+type Acc = Partial<CreateForm> & { _lists: Record<string, string[]> };
+const push = (r: Acc, key: string, v: string) => { (r._lists[key] ??= []).push(v); };
 
-  const name = r.match(/--name[=\s]+(\S+)/);
-  if (name) result.name = stripQ(name[1])!;
+// Docker memory value (bytes by default, b/k/m/g/t suffix) → form MB.
+function memoryMB(v: string, allowUnlimited: boolean): string | null {
+  if (allowUnlimited && v === "-1") return "-1";
+  const m = v.match(/^(\d+)([bkmgt]?)$/i);
+  if (!m) return null;
+  const exp = ({ "": 0, b: 0, k: 1, m: 2, g: 3, t: 4 } as Record<string, number>)[m[2].toLowerCase()];
+  return String(Number(m[1]) * 1024 ** (exp - 2));
+}
+const intValue = (v: string) => (/^\d+$/.test(v) ? v : null);
 
-  const net = r.match(/--network[=\s]+(\S+)/);
-  if (net) result.network_mode = stripQ(net[1])!;
+// Value flags the create form carries. Each returns an error for a bad value.
+const VALUE_FLAGS: Record<string, (r: Acc, v: string) => string | void> = {
+  "--name": (r, v) => { r.name = v; },
+  "--network": (r, v) => { r.network_mode = v; },
+  "--restart": (r, v) => { r.restart_policy = v; },
+  "--hostname": (r, v) => { r.hostname = v; },
+  "--user": (r, v) => { r.user = v; },
+  "--workdir": (r, v) => { r.working_dir = v; },
+  "--pull": (r, v) => {
+    if (!["always", "missing", "never"].includes(v)) return `--pull 只能是 always/missing/never：${v}`;
+    r.pull_policy = v;
+  },
+  "--log-driver": (r, v) => { r.log_driver = v; },
+  "--publish": (r, v) => push(r, "ports", v),
+  "--env": (r, v) => push(r, "env", v),
+  "--volume": (r, v) => push(r, "binds", v),
+  "--dns": (r, v) => push(r, "dns", v),
+  "--device": (r, v) => push(r, "devices", v),
+  "--tmpfs": (r, v) => push(r, "tmpfs", v),
+  "--sysctl": (r, v) => (v.indexOf("=") > 0 ? push(r, "sysctls", v) : `--sysctl 需为 key=value：${v}`),
+  "--label": (r, v) => (v.indexOf("=") > 0 ? push(r, "labels", v) : `--label 需为 key=value：${v}`),
+  "--log-opt": (r, v) => (v.indexOf("=") > 0 ? push(r, "log_opts", v) : `--log-opt 需为 key=value：${v}`),
+  "--cap-add": (r, v) => push(r, "cap_add", v),
+  "--cap-drop": (r, v) => push(r, "cap_drop", v),
+  "--memory": (r, v) => { const mb = memoryMB(v, false); if (mb === null) return `--memory 无效：${v}`; r.memory = mb; },
+  "--memory-swap": (r, v) => { const mb = memoryMB(v, true); if (mb === null) return `--memory-swap 无效：${v}`; r.memory_swap = mb; },
+  "--cpu-shares": (r, v) => { if (intValue(v) === null) return `--cpu-shares 需为整数：${v}`; r.cpu_shares = v; },
+  "--cpu-quota": (r, v) => { if (intValue(v) === null) return `--cpu-quota 需为整数：${v}`; r.cpu_quota = v; },
+  "--cpu-period": (r, v) => { if (intValue(v) === null) return `--cpu-period 需为整数：${v}`; r.cpu_period = v; },
+  "--entrypoint": (r, v) => { r.entrypoint = v === "" ? [] : [v]; },
+};
+const VALUE_ALIASES: Record<string, string> = {
+  "--net": "--network", "-h": "--hostname", "-u": "--user", "-w": "--workdir", "-p": "--publish",
+  "-e": "--env", "-v": "--volume", "-l": "--label", "-m": "--memory", "-c": "--cpu-shares",
+};
+const BOOL_FLAGS: Record<string, keyof CreateForm | null> = {
+  "--detach": null, "--interactive": "interactive", "--tty": "tty", "--rm": "auto_remove", "--init": "init",
+  "--privileged": "privileged", "--read-only": "readonly_rootfs", "--publish-all": "publish_all",
+  "--no-healthcheck": "no_healthcheck",
+};
+const BOOL_SHORT: Record<string, string> = { d: "--detach", i: "--interactive", t: "--tty", P: "--publish-all" };
+// Real `docker run` flags the create form has no field for. Creating from a
+// command that uses them would silently drop them, so the strict check
+// refuses and points at 注册 Compose, which keeps them.
+const UNSUPPORTED_VALUE_FLAGS = new Set([
+  "--domainname", "--network-alias", "--net-alias", "--ip", "--ip6", "--mac-address", "--add-host", "--link",
+  "--link-local-ip", "--dns-option", "--dns-search", "--expose", "--env-file", "--label-file",
+  "--volume-driver", "--volumes-from", "--mount", "--group-add", "--runtime", "--stop-signal", "--stop-timeout",
+  "--cpus", "--cpu-rt-period", "--cpu-rt-runtime", "--cpu-count", "--cpu-percent", "--cpuset-cpus", "--cpuset-mems",
+  "--memory-reservation", "--memory-swappiness", "--kernel-memory", "--shm-size", "--blkio-weight",
+  "--blkio-weight-device", "--device-read-bps", "--device-read-iops", "--device-write-bps", "--device-write-iops",
+  "--io-maxbandwidth", "--io-maxiops", "--security-opt", "--ulimit", "--ipc", "--pid", "--userns", "--uts",
+  "--isolation", "--cgroup-parent", "--cgroupns", "--health-cmd", "--health-interval", "--health-retries",
+  "--health-start-period", "--health-timeout", "--health-start-interval", "--attach", "-a", "--cidfile",
+  "--oom-score-adj", "--pids-limit", "--platform", "--gpus", "--storage-opt", "--device-cgroup-rule",
+  "--annotation", "--log-opt-file", "--detach-keys", "--restart-condition",
+]);
+const UNSUPPORTED_BOOL_FLAGS = new Set(["--oom-kill-disable", "--sig-proxy", "--disable-content-trust", "--quiet", "-q", "--use-api-socket"]);
 
-  const restart = r.match(/--restart[=\s]+(\S+)/);
-  if (restart) result.restart_policy = stripQ(restart[1])!;
+export interface RunParse {
+  form: Partial<CreateForm>;
+  /** Anything that would make the created container differ from the command. */
+  errors: string[];
+}
 
-  const hostname = r.match(/-h[=\s]+(\S+)|--hostname[=\s]+(\S+)/);
-  if (hostname) result.hostname = stripQ(hostname[1] ?? hostname[2])!;
+// Parse a docker run command into form fields. Token-based, so quoting works
+// the way a shell reads it. Every flag is accounted for: a typo, a missing
+// value or a flag the form can't carry becomes an error instead of being
+// dropped (or, worse, an unknown flag's value being taken as the image).
+export function parseRun(run: string): RunParse {
+  const errors: string[] = [];
+  const r: Acc = { _lists: {} };
+  const joined = run.trim().replace(/\\\r?\n\s*/g, " ");
+  const { tokens, unclosed } = shellTokenize(joined);
+  if (unclosed) errors.push("引号未闭合");
+  let i = 0;
+  if (tokens[0] === "docker" && tokens[1] === "run") i = 2;
+  else if (tokens[0] === "docker" && tokens[1] === "container" && tokens[2] === "run") i = 3;
+  else errors.push("命令需以 docker run 开头");
 
-  const user = r.match(/-u[=\s]+(\S+)|--user[=\s]+(\S+)/);
-  if (user) result.user = stripQ(user[1] ?? user[2])!;
-
-  const workdir = r.match(/-w[=\s]+(\S+)|--workdir[=\s]+(\S+)|--work-dir[=\s]+(\S+)/);
-  if (workdir) result.working_dir = stripQ(workdir[1] ?? workdir[2] ?? workdir[3])!;
-
-  const pull = r.match(/--pull[=\s]+(\S+)/);
-  if (pull) result.pull_policy = stripQ(pull[1])!;
-
-  const logDriver = r.match(/--log-driver[=\s]+(\S+)/);
-  if (logDriver) result.log_driver = stripQ(logDriver[1])!;
-
-  if (/\s-P\b|--publish-all/.test(r)) result.publish_all = true;
-  if (/--privileged/.test(r)) result.privileged = true;
-  if (/--read-only/.test(r)) result.readonly_rootfs = true;
-  // single-dash compound flags: -i, -it, -ti, -dit …
-  if (/(?:^|\s)-[a-z]*i[a-z]*(?:\s|$)|--interactive/.test(r)) result.interactive = true;
-  if (/(?:^|\s)-[a-z]*t[a-z]*(?:\s|$)|--tty/.test(r)) result.tty = true;
-  if (/--rm\b/.test(r)) result.auto_remove = true;
-  if (/--init\b/.test(r)) result.init = true;
-  if (/--no-healthcheck\b/.test(r)) result.no_healthcheck = true;
-
-  let m: RegExpExecArray | null;
-
-  const ports: string[] = [];
-  const portRe = /-p[=\s]+(\S+)|--publish[=\s]+(\S+)/g;
-  while ((m = portRe.exec(r)) !== null) ports.push(stripQ(m[1] ?? m[2])!);
-  if (ports.length) result.ports = ports.join("\n");
-
-  const envs: string[] = [];
-  // Handle both -e "KEY=value with spaces" and -e KEY=value
-  const envRe = /(?:-e|--env)[=\s]+"([^"]+)"|(?:-e|--env)[=\s]+'([^']+)'|(?:-e|--env)[=\s]+(\S+)/g;
-  while ((m = envRe.exec(r)) !== null) envs.push(m[1] ?? m[2] ?? stripQ(m[3])!);
-  if (envs.length) result.env = envs.join("\n");
-
-  const binds: string[] = [];
-  const bindRe = /-v[=\s]+(\S+)|--volume[=\s]+(\S+)/g;
-  while ((m = bindRe.exec(r)) !== null) binds.push(stripQ(m[1] ?? m[2])!);
-  if (binds.length) result.binds = binds.join("\n");
-
-  const dns: string[] = [];
-  const dnsRe = /--dns[=\s]+(\S+)/g;
-  while ((m = dnsRe.exec(r)) !== null) dns.push(stripQ(m[1])!);
-  if (dns.length) result.dns = dns.join("\n");
-
-  const devices: string[] = [];
-  const devRe = /--device[=\s]+(\S+)/g;
-  while ((m = devRe.exec(r)) !== null) devices.push(stripQ(m[1])!);
-  if (devices.length) result.devices = devices.join("\n");
-
-  const tmpfsList: string[] = [];
-  const tmpfsRe = /--tmpfs[=\s]+(\S+)/g;
-  while ((m = tmpfsRe.exec(r)) !== null) tmpfsList.push(stripQ(m[1])!);
-  if (tmpfsList.length) result.tmpfs = tmpfsList.join("\n");
-
-  const sysctls: string[] = [];
-  const sysctlRe = /--sysctl[=\s]+(\S+)/g;
-  while ((m = sysctlRe.exec(r)) !== null) sysctls.push(stripQ(m[1])!);
-  if (sysctls.length) result.sysctls = sysctls.join("\n");
-
-  const labels: string[] = [];
-  const labelRe = /--label[=\s]+(\S+)|-l[=\s]+(\S+)/g;
-  while ((m = labelRe.exec(r)) !== null) labels.push(stripQ(m[1] ?? m[2])!);
-  if (labels.length) result.labels = labels.join("\n");
-
-  const capAdds: string[] = [];
-  const capAddRe = /--cap-add[=\s]+(\S+)/g;
-  while ((m = capAddRe.exec(r)) !== null) capAdds.push(stripQ(m[1])!);
-  if (capAdds.length) result.cap_add = capAdds.join(",");
-
-  const capDrops: string[] = [];
-  const capDropRe = /--cap-drop[=\s]+(\S+)/g;
-  while ((m = capDropRe.exec(r)) !== null) capDrops.push(stripQ(m[1])!);
-  if (capDrops.length) result.cap_drop = capDrops.join(",");
-
-  const memoryMB = (value: string, unit: string) => String(Number(value) * 1024 ** (({ "": 0, b: 0, k: 1, m: 2, g: 3, t: 4 } as Record<string, number>)[unit.toLowerCase()] - 2));
-  const mem = r.match(/(?:^|\s)(?:-m|--memory)[=\s]+(\d+)([bBkKmMgGtT]?)(?=\s|$)/);
-  if (mem) {
-    result.memory = memoryMB(mem[1], mem[2]);
-  }
-  const memSwap = r.match(/(?:^|\s)--memory-swap[=\s]+(-?\d+)([bBkKmMgGtT]?)(?=\s|$)/);
-  if (memSwap) {
-    const val = Number(memSwap[1]);
-    if (val === -1) result.memory_swap = "-1";
-    else {
-      result.memory_swap = memoryMB(memSwap[1], memSwap[2]);
-    }
-  }
-  const cpuShares = r.match(/--cpu-shares[=\s]+(\d+)|-c[=\s]+(\d+)/);
-  if (cpuShares) result.cpu_shares = cpuShares[1] ?? cpuShares[2];
-  const cpuQuota = r.match(/--cpu-quota[=\s]+(\d+)/);
-  if (cpuQuota) result.cpu_quota = cpuQuota[1];
-  const cpuPeriod = r.match(/--cpu-period[=\s]+(\d+)/);
-  if (cpuPeriod) result.cpu_period = cpuPeriod[1];
-
-  const logOpts: string[] = [];
-  const logOptRe = /--log-opt[=\s]+(\S+)/g;
-  while ((m = logOptRe.exec(r)) !== null) logOpts.push(stripQ(m[1])!);
-  if (logOpts.length) result.log_opts = logOpts.join("\n");
-
-  // Image: use shell tokenizer so quoted values with spaces don't confuse detection
-  const stripped = r.replace(/docker\s+run\s+/, "");
-  const tokens = shellTokenize(stripped);
-  // All docker run flags that consume the next token as their value.
-  // Missing entries here shift the image name into a flag value position,
-  // causing everything after to appear in the CMD field.
-  const flagsWithValue = new Set([
-    // identity / naming
-    "--name", "--hostname", "-h", "--domainname",
-    // network
-    "--network", "--net", "--network-alias", "--net-alias",
-    "--ip", "--ip6", "--mac-address", "--add-host", "--link", "--link-local-ip",
-    "--dns", "--dns-option", "--dns-search", "--expose",
-    // publish
-    "-p", "--publish",
-    // env / labels / secrets
-    "-e", "--env", "--env-file", "--label", "-l", "--label-file",
-    // volumes / mounts
-    "-v", "--volume", "--volume-driver", "--volumes-from", "--mount", "--tmpfs",
-    // user / workdir
-    "--user", "-u", "--workdir", "-w", "--group-add",
-    // runtime / restart
-    "--restart", "--entrypoint", "--runtime", "--pull",
-    "--stop-signal", "--stop-timeout",
-    // cpu
-    "--cpus", "--cpu-shares", "-c", "--cpu-period", "--cpu-quota",
-    "--cpu-rt-period", "--cpu-rt-runtime", "--cpu-count", "--cpu-percent",
-    "--cpuset-cpus", "--cpuset-mems",
-    // memory
-    "--memory", "-m", "--memory-reservation", "--memory-swap", "--memory-swappiness",
-    "--kernel-memory", "--shm-size",
-    // blkio / io
-    "--blkio-weight", "--blkio-weight-device",
-    "--device-read-bps", "--device-read-iops", "--device-write-bps", "--device-write-iops",
-    "--io-maxbandwidth", "--io-maxiops",
-    // devices / caps / security
-    "--device", "--cap-add", "--cap-drop", "--security-opt", "--sysctl",
-    "--ulimit", "--ipc", "--pid", "--userns", "--uts", "--isolation",
-    "--cgroup-parent", "--cgroupns",
-    // logging
-    "--log-driver", "--log-opt",
-    // health
-    "--health-cmd", "--health-interval", "--health-retries",
-    "--health-start-period", "--health-timeout",
-    // misc
-    "--attach", "-a", "--cidfile", "--oom-score-adj", "--pids-limit",
-    "--platform", "--gpus", "--storage-opt",
-  ]);
-  let skipNext = false;
-  for (let i = 0; i < tokens.length; i++) {
-    if (skipNext) { skipNext = false; continue; }
+  const unknown: string[] = [], unsupported: string[] = [];
+  const apply = (flag: string, value: string | undefined) => {
+    const handler = VALUE_FLAGS[flag];
+    if (value === undefined) { errors.push(`${flag} 缺少参数值`); return; }
+    const err = handler(r, value);
+    if (err) errors.push(err);
+  };
+  for (; i < tokens.length; i++) {
     const w = tokens[i];
-    if (!w) continue;
-    if (w.startsWith("-")) {
-      if (w === "--entrypoint" || w.startsWith("--entrypoint=")) {
-        const entrypoint = w === "--entrypoint" ? tokens[i + 1] : w.slice("--entrypoint=".length);
-        if (entrypoint !== undefined) result.entrypoint = entrypoint === "" ? [] : [entrypoint];
-      }
-      // flag=value form: no skip needed; bare flag with value: skip next token
-      if (!w.includes("=") && flagsWithValue.has(w)) skipNext = true;
+    if (!w.startsWith("-") || w === "-") break; // the image
+    if (w === "--") { i++; break; }
+    const eq = w.indexOf("=");
+    const long = w.startsWith("--");
+    // --flag=value / -f=value / --flag value
+    let flag = long || eq > 0 ? (eq > 0 ? w.slice(0, eq) : w) : w;
+    const inline = eq > 0 ? w.slice(eq + 1) : undefined;
+    if (!long && eq < 0 && w.length > 2) {
+      // Short cluster: -dit, or a value flag with its value attached (-p8080:80).
+      const first = "-" + w[1];
+      if (VALUE_ALIASES[first]) { apply(VALUE_ALIASES[first], w.slice(2)); continue; }
+      const letters = [...w.slice(1)];
+      if (letters.every((c) => BOOL_SHORT[c])) {
+        for (const c of letters) { const key = BOOL_FLAGS[BOOL_SHORT[c]]; if (key) (r as Record<string, unknown>)[key] = true; }
+      } else unknown.push(w);
       continue;
     }
-    result.image = w;
-    const cmdArgs = tokens.slice(i + 1).join(",");
-    if (cmdArgs) result.cmd = cmdArgs;
-    break;
+    flag = VALUE_ALIASES[flag] ?? (BOOL_SHORT[flag.slice(1)] && !long ? BOOL_SHORT[flag.slice(1)] : flag);
+    if (VALUE_FLAGS[flag]) {
+      apply(flag, inline ?? tokens[++i]);
+    } else if (flag in BOOL_FLAGS) {
+      if (inline !== undefined && inline !== "true") { if (inline !== "false") errors.push(`${flag} 只能是 true/false`); continue; }
+      const key = BOOL_FLAGS[flag];
+      if (key) (r as Record<string, unknown>)[key] = true;
+    } else if (UNSUPPORTED_VALUE_FLAGS.has(flag)) {
+      unsupported.push(flag);
+      if (inline === undefined) i++;
+    } else if (UNSUPPORTED_BOOL_FLAGS.has(flag)) {
+      unsupported.push(flag);
+    } else {
+      unknown.push(flag);
+    }
+  }
+  if (unknown.length) errors.push(`无法识别的参数：${unknown.join(" ")}`);
+  if (unsupported.length) errors.push(`创建容器不支持这些参数：${[...new Set(unsupported)].join(" ")}（可删除，或改用「注册 Compose」）`);
+
+  const image = tokens[i];
+  if (image === undefined || image === "") errors.push("缺少镜像名称");
+  else {
+    r.image = image;
+    const args = tokens.slice(i + 1);
+    // The form carries the command as a comma-separated list.
+    if (args.some((a) => a.includes(","))) errors.push("命令参数含逗号，创建容器无法原样传递（可改用「注册 Compose」）");
+    if (args.length) r.cmd = args.join(",");
   }
 
-  return result;
+  const { _lists: lists, ...form } = r;
+  for (const key of ["ports", "env", "binds", "dns", "devices", "tmpfs", "sysctls", "labels", "log_opts"] as const) {
+    if (lists[key]) form[key] = lists[key].join("\n");
+  }
+  if (lists.cap_add) form.cap_add = lists.cap_add.join(",");
+  if (lists.cap_drop) form.cap_drop = lists.cap_drop.join(",");
+  return { form, errors };
+}
+
+// Lenient fill for the 表单 tab / templates: whatever could be read.
+export function parseRunIntoForm(run: string): Partial<CreateForm> {
+  return parseRun(run).form;
+}
+
+// Checks a filled form before it is submitted: numbers that would otherwise
+// turn into NaN (sent as null = "no limit") and key=value lines that would be
+// dropped.
+export function validateForm(f: CreateForm): string[] {
+  const errors: string[] = [];
+  if (!f.image.trim()) errors.push("请填写镜像名称");
+  const num = (label: string, v: string, allowUnlimited = false) => {
+    const t = v.trim();
+    if (t && !/^\d+$/.test(t) && !(allowUnlimited && t === "-1")) errors.push(`${label} 需为非负整数：${t}`);
+  };
+  num("内存上限", f.memory);
+  num("内存+Swap", f.memory_swap, true);
+  num("CPU 权重", f.cpu_shares);
+  num("CPU Quota", f.cpu_quota);
+  num("CPU Period", f.cpu_period);
+  const kv = (label: string, v: string) => {
+    const bad = lines(v).filter((l) => l.indexOf("=") <= 0);
+    if (bad.length) errors.push(`${label} 需为 key=value：${bad.join(", ")}`);
+  };
+  kv("Sysctls", f.sysctls);
+  kv("标签", f.labels);
+  if (f.log_driver.trim()) kv("日志选项", f.log_opts);
+  return errors;
 }

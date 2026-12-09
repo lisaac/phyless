@@ -2,7 +2,7 @@ import { Component, createSignal, createResource, createEffect, onMount, onClean
 import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import { get, imageInspectUrl, isApiNotFound } from "../../api/client";
 import { inspectToRunCmd } from "../../api/inspect";
-import { confirmOpenText, fetchTextFile } from "../../api/textFile";
+import { confirmOpenText, fetchTextFile, saveGuarded, withForce } from "../../api/textFile";
 import { streamDownload, fmtBytes } from "../../api/download";
 import { createResourceStore, settled } from "../../stores/resource";
 import { canSaveFile, createLatestFileRequest } from "../../stores/latestFile";
@@ -239,8 +239,11 @@ export const ComposeDetailPage: Component = () => {
     }
     setSavingFile(true);
     try {
-      await queued(`保存 ${loaded.path}`, "PUT", `/api/compose/files/content?id=${encodeURIComponent(loaded.id)}&path=${encodeURIComponent(loaded.path)}`, fileContent(), { key: `compose:${loaded.id}` });
-      toast.success("已保存");
+      const url = `/api/compose/files/content?id=${encodeURIComponent(loaded.id)}&path=${encodeURIComponent(loaded.path)}`;
+      const body = fileContent();
+      if (await saveGuarded((force) => queued(`保存 ${loaded.path}`, "PUT", withForce(url, force), body, { key: `compose:${loaded.id}` }))) {
+        toast.success("已保存");
+      }
     } catch (e) { toast.error((e as Error).message); }
     finally { setSavingFile(false); }
   };

@@ -10,7 +10,7 @@ import { enqueue, queued } from "../../stores/taskQueue";
 import { copyToClipboard } from "../../api/clipboard";
 import { countComposeServices, cliToCompose } from "../../api/convert";
 import { toast } from "../shared/Toast";
-import { emptyForm, formToPayload, formToRunCmd, parseRunIntoForm, type CreateForm } from "./containerForm";
+import { emptyForm, formToPayload, formToRunCmd, parseRun, parseRunIntoForm, validateForm, type CreateForm } from "./containerForm";
 import { inspectToRunCmd, displayImage } from "../../api/inspect";
 import { RegisterComposeModal } from "../compose/RegisterComposeModal";
 import type { ImageSummary, NetworkSummary, ContainerSummary, Template } from "../../types";
@@ -60,6 +60,9 @@ export const CreateContainerModal: Component<{
   const [runCmd, setRunCmd] = createSignal(props.initialRun ?? DEFAULT_RUN);
   const [liveRun, setLiveRun] = createSignal(runCmd());
   const [liveCompose, setLiveCompose] = createSignal("");
+  // Conversion error in the cmd tab: liveCompose then still holds the last
+  // good conversion, which must not be registered in place of what was typed.
+  const [liveError, setLiveError] = createSignal("");
   const [showRegister, setShowRegister] = createSignal(false);
   // Detected live from the compose.yaml content, not from how the modal was
   // opened — pasting a multi-service compose.yaml into the box (or loading
@@ -96,7 +99,7 @@ export const CreateContainerModal: Component<{
       // on the very first render, and without this the 表单 tab briefly (or
       // persistently, if the effect below lost the race) showed even for a
       // batch of multiple containers.
-      try { setLiveCompose(cliToCompose(props.initialRun)); } catch { setLiveCompose(""); }
+      try { setLiveCompose(cliToCompose(props.initialRun)); setLiveError(""); } catch (e) { setLiveCompose(""); setLiveError((e as Error).message); }
       setTab("cmd");
       return;
     }
@@ -104,6 +107,7 @@ export const CreateContainerModal: Component<{
     setRunCmd(DEFAULT_RUN);
     setLiveRun(DEFAULT_RUN);
     setLiveCompose("");
+    setLiveError("");
     setTab("form");
     setSelectedTplId("");
     setSelectedContainerId("");
@@ -172,7 +176,8 @@ export const CreateContainerModal: Component<{
   // Creation streams progress through the global task queue, so close this
   // form immediately and hand off to the task panel.
   const submit = () => {
-    if (!form().image.trim()) { toast.error("请填写镜像名称"); return; }
+    const invalid = validateForm(form());
+    if (invalid.length) { toast.error(invalid.join("\n")); return; }
     const image = form().image.trim();
     const title = `创建 ${form().name || image}`;
     const body = formToPayload(form());
@@ -610,6 +615,7 @@ export const CreateContainerModal: Component<{
               actions={(s) => {
                 setLiveRun(s.run);
                 setLiveCompose(s.compose);
+                setLiveError(s.error);
                 const copy = async (label: string, text: string) => {
                   if (await copyToClipboard(text)) toast.success(`已复制${label}`);
                   else toast.error(`复制${label}失败`);
@@ -627,7 +633,13 @@ export const CreateContainerModal: Component<{
           <div class="mt-3 flex justify-end gap-2 border-t border-zinc-800 pt-3">
             <Button onClick={() => setSavingTpl(true)}>存为模版</Button>
             <Button onClick={closeModal}>取消</Button>
-            <Button variant="primary" onClick={() => setShowRegister(true)}>注册 Compose</Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                if (liveError()) { toast.error(`命令有误，无法注册：${liveError()}`); return; }
+                setShowRegister(true);
+              }}
+            >注册 Compose</Button>
             {/* "创建容器" only makes sense for a single service — POST
                 /api/containers creates exactly one container, it can't fan
                 out to N. For multiple services, 注册 Compose above is the
@@ -636,9 +648,12 @@ export const CreateContainerModal: Component<{
               <Button
                 variant="primary"
                 onClick={() => {
-                  const partial = parseRunIntoForm(liveRun() || runCmd());
-                  if (!partial.image) { toast.error("无法识别镜像名称"); return; }
-                  setForm((f) => ({ ...f, ...partial }));
+                  // Strict: anything the form can't carry exactly refuses
+                  // instead of creating a different container. Replace, not
+                  // merge, so values removed from the command don't survive.
+                  const { form: partial, errors } = parseRun(liveRun() || runCmd());
+                  if (errors.length) { toast.error(errors.join("\n")); return; }
+                  setForm({ ...emptyForm(), ...partial });
                   void submit();
                 }}
               >创建容器</Button>

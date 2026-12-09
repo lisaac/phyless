@@ -5,7 +5,7 @@ import { CodeEditor } from "../shared/CodeEditor";
 import { PathPicker } from "../shared/PathPicker";
 import { get } from "../../api/client";
 import { queued } from "../../stores/taskQueue";
-import { fetchTextFile } from "../../api/textFile";
+import { fetchTextFile, saveGuarded, withForce } from "../../api/textFile";
 import { toast } from "../shared/Toast";
 import type { FileEntry } from "../../types";
 import { loadComposeDirs } from "./ComposeSettingsModal";
@@ -132,9 +132,8 @@ export const RegisterComposeModal: Component<{
     setSaving(true);
     try {
       if (creating) {
-        await queued("新建 Compose " + projectName, "POST", "/api/compose/new", {
-          name: projectName, compose_content: composeContent(), env_content: envContent(), parent_dir: parentDirInput,
-        });
+        const body = { name: projectName, compose_content: composeContent(), env_content: envContent(), parent_dir: parentDirInput };
+        if (!await saveGuarded((force) => queued("新建 Compose " + projectName, "POST", withForce("/api/compose/new", force), body))) return;
         if (parentDirInput) saveNewDir(parentDirInput);
       } else {
         const entries = await get<FileEntry[]>("/api/fs/list?path=" + encodeURIComponent(dir));
@@ -145,7 +144,8 @@ export const RegisterComposeModal: Component<{
         if (composeContent() !== originalCompose()) {
           const latest = await fetchTextFile("/api/fs/file?path=" + encodeURIComponent(path));
           if (!latest || latest.text !== originalCompose()) throw new Error("Compose 文件已在其他位置修改，请重新选择后再保存");
-          await queued("保存 " + path, "PUT", "/api/fs/file?path=" + encodeURIComponent(path), composeContent());
+          const body = composeContent();
+          if (!await saveGuarded((force) => queued("保存 " + path, "PUT", withForce("/api/fs/file?path=" + encodeURIComponent(path), force), body))) return;
         }
         const envPath = (dir === "/" ? "" : dir) + "/.env";
         if (envContent() !== originalEnv()) {
@@ -155,7 +155,8 @@ export const RegisterComposeModal: Component<{
             const latest = await fetchTextFile("/api/fs/file?path=" + encodeURIComponent(envPath));
             if (!latest || latest.text !== originalEnv()) throw new Error(".env 文件已在其他位置修改，请重新选择后再保存");
           }
-          await queued("保存 " + envPath, "PUT", "/api/fs/file?path=" + encodeURIComponent(envPath), envContent());
+          const body = envContent();
+          if (!await saveGuarded((force) => queued("保存 " + envPath, "PUT", withForce("/api/fs/file?path=" + encodeURIComponent(envPath), force), body))) return;
         }
         await queued("注册 Compose " + projectName, "POST", "/api/compose", {
           name: projectName, base_dir: dir, compose_file: path,

@@ -6,7 +6,10 @@ const mock = vi.hoisted(() => ({
 }));
 vi.mock("../../api/client", () => ({ get: mock.get }));
 vi.mock("../../stores/taskQueue", () => ({ queued: mock.queued }));
-vi.mock("../../api/textFile", () => ({ fetchTextFile: mock.fetchTextFile }));
+vi.mock("../../api/textFile", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../api/textFile")>();
+  return { fetchTextFile: mock.fetchTextFile, saveGuarded: real.saveGuarded, withForce: real.withForce };
+});
 vi.mock("../shared/Toast", () => ({ toast: { success: mock.success, error: mock.error } }));
 vi.mock("../shared/PathPicker", () => ({
   PathPicker: (props: { value: string; onChange: (value: string) => void; files?: boolean; roots?: string[] }) =>

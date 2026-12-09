@@ -69,6 +69,12 @@ func (s *Server) handleFsPutFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if !forceWrite(r) {
+		if err := validateFileSyntax(fullPath, data); err != nil {
+			writeValidationError(w, err)
+			return
+		}
+	}
 	if err := os.MkdirAll(filepath.Dir(fullPath), 0755); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

@@ -89,3 +89,31 @@ export function decodeText(bytes: Uint8Array, size: number, truncated: boolean):
 export async function confirmOpenText(path: string): Promise<boolean> {
   return looksTextFile(path) || confirmAction(`${path.split("/").pop()} 看起来不是文本文件，仍要打开？`, { title: "打开非文本文件", confirmText: "继续打开" });
 }
+
+// Host-file writes (compose/config/fs) are format-checked server-side
+// (backend/internal/api/filevalidate.go) and rejected with this prefix. Same
+// text as fileValidationPrefix there.
+const VALIDATION_PREFIX = "格式校验失败：";
+
+export const withForce = (url: string, force: boolean) =>
+  force ? `${url}${url.includes("?") ? "&" : "?"}force=1` : url;
+
+/** Shared save gate for every host-file editor: runs `save(false)`; when the
+ *  backend's format check rejects it, shows why and lets the user save anyway
+ *  (`save(true)` → ?force=1). Resolves false if the user backed out; other
+ *  errors propagate to the caller's usual toast. */
+export async function saveGuarded(save: (force: boolean) => Promise<void>): Promise<boolean> {
+  try {
+    await save(false);
+    return true;
+  } catch (e) {
+    const msg = (e as Error)?.message ?? "";
+    if (!msg.includes(VALIDATION_PREFIX)) throw e;
+    const ok = await confirmAction(`${msg}\n\n按原样保存后，读取该文件的功能（如 Compose 启动）可能会失败。仍要保存？`, {
+      title: "格式校验未通过", confirmText: "仍要保存", danger: true,
+    });
+    if (!ok) return false;
+    await save(true);
+    return true;
+  }
+}

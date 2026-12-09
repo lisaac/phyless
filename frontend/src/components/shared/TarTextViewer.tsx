@@ -19,7 +19,8 @@ export const TarTextViewer: Component<{
   url: string | null;
   path: string;
   onClose: () => void;
-  onSave?: (path: string, text: string, meta?: TarMeta) => Promise<void>;
+  /** Resolves false when the user backed out (e.g. declined saving an invalid file). */
+  onSave?: (path: string, text: string, meta?: TarMeta) => Promise<boolean | void>;
 }> = (props) => {
   const [result, setResult] = createSignal<TarText | null>(null);
   const [error, setError] = createSignal("");
@@ -53,7 +54,7 @@ export const TarTextViewer: Component<{
     setSaving(true);
     try {
       const saved = draft();
-      await props.onSave(props.path, saved, t.meta);
+      if (await props.onSave(props.path, saved, t.meta) === false) return;
       setResult({ ...t, text: saved, size: new TextEncoder().encode(saved).byteLength });
       toast.success("已保存");
     } catch (e) { toast.error((e as Error).message); }

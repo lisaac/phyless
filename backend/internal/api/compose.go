@@ -386,6 +386,12 @@ func (s *Server) handleCreateNewCompose(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "name must use lowercase letters, numbers, _ or -, and Compose content is required")
 		return
 	}
+	if !forceWrite(r) {
+		if err := validateYAML([]byte(input.ComposeContent)); err != nil {
+			writeValidationError(w, err)
+			return
+		}
+	}
 	cfg, err := s.store.Read()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to read Compose storage directory")
@@ -422,6 +428,15 @@ func (s *Server) handleCreateNewCompose(w http.ResponseWriter, r *http.Request) 
 		project.EnvFile = filepath.Join(dir, ".env")
 		if err := atomicWriteFile(project.EnvFile, []byte(input.EnvContent), 0600); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	// Full load with both files in place; the directory is new, so a rejected
+	// project leaves nothing behind.
+	if !forceWrite(r) {
+		if err := s.validateComposeWrite(r.Context(), project, file, []byte(input.ComposeContent)); err != nil {
+			_ = os.RemoveAll(dir)
+			writeValidationError(w, err)
 			return
 		}
 	}
@@ -674,24 +689,25 @@ func (s *Server) handleGetCompose(w http.ResponseWriter, r *http.Request) {
 	}
 	project, err := s.loadResolvedComposeProject(r.Context(), resolved)
 	if err != nil {
-		// A discovered/running project may outlive the host path from which it
-		// was created (or that path may simply not be mounted into this service
-		// container). Keep the detail window usable from trusted Docker labels;
-		// file editing and Up/Pull still report the original missing-file error.
-		if resolved.running && errors.Is(err, os.ErrNotExist) {
-			projectName := resolved.effective.Name
-			if resolved.projectName != "" {
-				projectName = resolved.projectName
-			}
-			writeJSON(w, http.StatusOK, composeDetailResponse{
-				ComposeProject: resolved.display,
-				ProjectName:    projectName,
-				Services:       composetypes.Services{},
-				LoadError:      "Compose 文件当前无法从服务容器访问；文件编辑和 Up/Pull 需要挂载源目录。",
-			})
-			return
+		// Never fail the detail itself on a load error: the page is also where
+		// the broken file gets fixed (Files tab). A discovered/running project
+		// may outlive the host path it was created from (or that path is not
+		// mounted here); a file edited outside phyless may not parse. Either
+		// way serve the identity and report why services are missing.
+		projectName := resolved.effective.Name
+		if resolved.projectName != "" {
+			projectName = resolved.projectName
 		}
-		writeError(w, http.StatusBadRequest, err.Error())
+		loadError := "Compose 文件解析失败，可在「文件」中修正：" + err.Error()
+		if resolved.running && errors.Is(err, os.ErrNotExist) {
+			loadError = "Compose 文件当前无法从服务容器访问；文件编辑和 Up/Pull 需要挂载源目录。"
+		}
+		writeJSON(w, http.StatusOK, composeDetailResponse{
+			ComposeProject: resolved.display,
+			ProjectName:    projectName,
+			Services:       composetypes.Services{},
+			LoadError:      loadError,
+		})
 		return
 	}
 	services := make(composetypes.Services, len(project.Services)+len(project.DisabledServices))
@@ -1509,6 +1525,16 @@ func (s *Server) handleComposePutFileContent(w http.ResponseWriter, r *http.Requ
 		}
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if !forceWrite(r) {
+		err := validateFileSyntax(fullPath, data)
+		if err == nil {
+			err = s.validateComposeWrite(r.Context(), p, fullPath, data)
+		}
+		if err != nil {
+			writeValidationError(w, err)
+			return
+		}
 	}
 	mode := os.FileMode(0644)
 	if filepath.Base(fullPath) == ".env" {

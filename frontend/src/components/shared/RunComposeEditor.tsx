@@ -5,7 +5,8 @@ import { cliToCompose, composeToCli } from "../../api/convert";
 export const RunComposeEditor: Component<{
   initialRun?: string;
   initialCompose?: string;
-  actions?: (state: { run: string; compose: string }) => JSX.Element;
+  /** `error`: the last edit failed to convert, so `compose`/`run` on the other side is stale. */
+  actions?: (state: { run: string; compose: string; error: string }) => JSX.Element;
 }> = (props) => {
   const [run, setRun] = createSignal(props.initialRun ?? "");
   const [compose, setCompose] = createSignal(props.initialCompose ?? "");
@@ -48,7 +49,7 @@ export const RunComposeEditor: Component<{
         </div>
       </div>
       {err() && <p class="border border-red-900/50 bg-red-900/20 px-2 py-1 text-sm text-red-400">{err()}</p>}
-      {props.actions?.({ run: run(), compose: compose() })}
+      {props.actions?.({ run: run(), compose: compose(), error: err() })}
     </div>
   );
 };

@@ -5,7 +5,7 @@ import { CodeEditor } from "../shared/CodeEditor";
 import { Button, PageHeader } from "../shared/Button";
 import { UploadStatusWidget } from "../shared/UploadStatusWidget";
 import { queued } from "../../stores/taskQueue";
-import { confirmOpenText, fetchTextFile } from "../../api/textFile";
+import { confirmOpenText, fetchTextFile, saveGuarded, withForce } from "../../api/textFile";
 import { streamDownload, fmtBytes } from "../../api/download";
 import { toast } from "../shared/Toast";
 import { hasRole } from "../../stores/auth";
@@ -68,8 +68,11 @@ export const ConfigFilesPage: Component = () => {
     }
     setSaving(true);
     try {
-      await queued(`保存 ${openPath()}`, "PUT", `/api/config/files/content?path=${encodeURIComponent(openPath())}`, content(), { key: "config" });
-      toast.success("已保存");
+      const path = openPath(), body = content();
+      const url = `/api/config/files/content?path=${encodeURIComponent(path)}`;
+      if (await saveGuarded((force) => queued(`保存 ${path}`, "PUT", withForce(url, force), body, { key: "config" }))) {
+        toast.success("已保存");
+      }
     } catch (e) { toast.error((e as Error).message); }
     finally { setSaving(false); }
   };
