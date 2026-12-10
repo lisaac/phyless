@@ -82,12 +82,13 @@ const TagChip: Component<{
           title="点击编辑，回车保存"
           onClick={(e) => { e.stopPropagation(); setDraft(p.tag); setEditing(true); }}
         >{p.tag}</span>
-        <ImageSourceChip source={p.img.TagSources?.[p.tag]} />
         <button
           class="text-[10px] leading-none text-zinc-600 transition-colors hover:text-red-400"
           title="删除标签"
           onClick={untag}
         >×</button>
+        {/* After ×, so × stays next to the tag it removes. */}
+        <ImageSourceChip source={p.img.TagSources?.[p.tag]} />
       </span>
     }>
       <input

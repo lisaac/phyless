@@ -64,7 +64,7 @@ export const ComposeImageList: Component<{
                       <div class="flex min-w-0 flex-wrap items-baseline gap-x-2">
                         <span class="break-all text-zinc-300">{row.services.join("、")}</span>
                         <Show when={KIND_CHIP[row.kind]}>{(c) => <span class={`${chip} ${c().cls}`} title={c().title}>{c().text}</span>}</Show>
-                        <Show when={row.ref} fallback={<Show when={row.kind === "local"}><ImageSourceChip source={row.source ?? "build"} /><span class="text-[11px] text-zinc-500">（无标签镜像）</span></Show>}>
+                        <Show when={row.ref} fallback={<Show when={row.kind === "local"}><span class="text-[11px] text-zinc-500">（无标签镜像）</span><ImageSourceChip source={row.source ?? "build"} /></Show>}>
                           <ImageRef image={row.ref} source={row.kind === "local" ? row.source ?? "build" : undefined} class="min-w-0" />
                         </Show>
                       </div>

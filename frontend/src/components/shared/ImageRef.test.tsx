@@ -16,7 +16,7 @@ describe("ImageRef", () => {
 
   it("shows a local or built image as named, with a chip", () => {
     let view = render(() => <ImageRef image="someuser/app" source="local" />);
-    expect(view.container.textContent).toBe("someuser/app 本地镜像");
+    expect(view.container.textContent).toBe("someuser/app · 本地镜像");
     expect(view.container.textContent).not.toContain("docker.io");
     cleanup();
     view = render(() => <ImageRef image="media-app" source="build" />);
@@ -29,5 +29,10 @@ describe("ImageRef", () => {
     expect(view.container.textContent).toContain("myapp:dev");
     expect(view.container.textContent).toContain("本地镜像");
     expect(view.container.textContent).not.toContain("docker.io");
+  });
+
+  it("ImageLink puts the chip after the short id", () => {
+    const view = render(() => <ImageLink full id="sha256:333333333333abcd" label="myapp:dev" source="local" />);
+    expect(view.container.textContent).toBe("myapp:dev333333333333· 本地镜像");
   });
 });

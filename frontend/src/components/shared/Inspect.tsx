@@ -1,4 +1,4 @@
-import { ImageRef } from "./ImageRef";
+import { ImageRef, ImageSourceChip } from "./ImageRef";
 import { Component, JSX, For, Show, createSignal, createResource, createEffect, on } from "solid-js";
 import { A, useLocation } from "@solidjs/router";
 import { get, imageInspectUrl } from "../../api/client";
@@ -71,13 +71,15 @@ export const ImageLink: Component<{ id?: string; label: string; class?: string; 
   return (
     <span class={`inline-flex min-w-0 max-w-full items-baseline gap-1.5 ${p.wrap ? "flex-wrap" : ""} ${p.class ?? ""}`}>
       <button type="button" class={`min-w-0 text-left transition-colors hover:text-indigo-400 hover:underline ${p.wrap ? "break-all" : "truncate"}`} title={`查看镜像 inspect：${p.label}`} onClick={open}>
-        <Show when={p.full} fallback={p.label}><ImageRef image={p.label} size="" source={p.source} /></Show>
+        <Show when={p.full} fallback={p.label}><ImageRef image={p.label} size="" source={p.source} chip={false} /></Show>
       </button>
       <Show when={p.id}>
         <button type="button" class="shrink-0 font-mono text-zinc-500 transition-colors hover:text-indigo-400 hover:underline" title={p.id} onClick={open}>
           {shortId(p.id)}
         </button>
       </Show>
+      {/* After the name + id pair, not between them. */}
+      <Show when={p.full}><ImageSourceChip source={p.source} /></Show>
     </span>
   );
 };
