@@ -112,7 +112,8 @@ export function copyEntry(src: FileSourceRef, path: string, dst: FileSourceRef, 
     title: tx(move ? "files.copy.moveTask" : "files.copy.copyTask", { path, target: `${dst.name}:${dir}` }),
     url: "/api/files/copy",
     body: { src: { kind: src.kind, id: src.id, path }, dst: { kind: dst.kind, id: dst.id, path: dir }, move },
-    key: fileSource(dst.kind, dst.id).key,
+    // A move changes the source too: wait for both to be free.
+    key: move ? [fileSource(dst.kind, dst.id).key, fileSource(src.kind, src.id).key] : fileSource(dst.kind, dst.id).key,
     doneLink: { href: filesLink(dst, dir), label: tx("files.copy.viewTarget", { name }) },
   }).done;
 }

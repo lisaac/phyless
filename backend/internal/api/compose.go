@@ -1578,7 +1578,7 @@ func (s *Server) handleComposeDeleteFile(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	subPath := r.URL.Query().Get("path")
-	if err := (hostTree{p.BaseDir}).remove(r.Context(), subPath); err != nil {
+	if err := newHostTree(p.BaseDir).remove(r.Context(), subPath); err != nil {
 		writeErr(w, hostErrStatus(err), err)
 		return
 	}
@@ -1610,7 +1610,7 @@ func (s *Server) handleComposeRenameFile(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	if err := (hostTree{p.BaseDir}).rename(r.Context(), body.OldPath, body.NewPath); err != nil {
+	if err := newHostTree(p.BaseDir).rename(r.Context(), body.OldPath, body.NewPath); err != nil {
 		writeErr(w, hostErrStatus(err), err)
 		return
 	}

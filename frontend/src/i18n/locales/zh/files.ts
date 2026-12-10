@@ -53,6 +53,7 @@ export default {
     dir: "目标目录（进入目录即选中，名称保持不变）",
     dest: "将写入 {{ path }}",
     overwrite: "目标中同名的文件会被覆盖。",
+    noOverwrite: "移动不会覆盖：目标中已有同名项时会被拒绝。",
     sameDir: "目标目录就是它所在的目录，请换一个目录",
     intoSelf: "不能复制或移动到它自身之内",
     copy: "复制",

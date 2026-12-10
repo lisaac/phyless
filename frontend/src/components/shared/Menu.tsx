@@ -27,7 +27,9 @@ export type MenuAnchor = { x: number; y: number } | { rect: DOMRect };
 const tidy = (items: MenuEntry[]) =>
   items.filter((i, n, all) => i !== "sep" || (n > 0 && n < all.length - 1 && all[n - 1] !== "sep"));
 
-export const PopupMenu: Component<{ at: MenuAnchor | null; items: MenuEntry[]; onClose: () => void }> = (props) => {
+// `anchor`: the element that toggles the menu — a press on it is left to its
+// own click (else the outside-press would close and the click reopen it).
+export const PopupMenu: Component<{ at: MenuAnchor | null; items: MenuEntry[]; onClose: () => void; anchor?: Element }> = (props) => {
   let el: HTMLDivElement | undefined;
   const [pos, setPos] = createSignal({ x: 0, y: 0 });
 
@@ -50,7 +52,8 @@ export const PopupMenu: Component<{ at: MenuAnchor | null; items: MenuEntry[]; o
         y: Math.max(4, Math.min(y, window.innerHeight - r.height - 4)),
       });
     });
-    const close = (e: Event) => { if (!(e.target instanceof Node && el?.contains(e.target))) props.onClose(); };
+    const inside = (e: Event) => e.target instanceof Node && (!!el?.contains(e.target) || !!props.anchor?.contains(e.target));
+    const close = (e: Event) => { if (!inside(e)) props.onClose(); };
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); props.onClose(); } };
     const onResize = () => props.onClose();
     window.addEventListener("pointerdown", close, true);
@@ -112,7 +115,7 @@ export const MoreMenu: Component<{ items: MenuEntry[]; title?: string }> = (prop
           onClick={() => setAt((cur) => (cur ? null : { rect: btn!.getBoundingClientRect() }))}
         ><Ico path={ICON.more} width={3} /></IBtn>
       </span>
-      <PopupMenu at={at()} items={props.items} onClose={() => setAt(null)} />
+      <PopupMenu at={at()} items={props.items} onClose={() => setAt(null)} anchor={btn} />
     </Show>
   );
 };

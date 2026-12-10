@@ -121,12 +121,6 @@ func (s *Server) removeImage(ctx context.Context, id string, force bool) error {
 	return s.docker.RemoveImage(ctx, id, force)
 }
 
-func flushImageProgress(w http.ResponseWriter) {
-	if f, ok := w.(http.Flusher); ok {
-		f.Flush()
-	}
-}
-
 func (s *Server) handleImageDeleteProgress(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		IDs   []string `json:"ids"`
@@ -146,7 +140,7 @@ func (s *Server) handleImageDeleteProgress(w http.ResponseWriter, r *http.Reques
 	w.Header().Set("Content-Type", "text/plain")
 	w.Header().Set("X-Accel-Buffering", "no")
 	dockercontainer.EmitMsg(w, MsgImageDeleteStart.New(apierr.P{"count": strconv.Itoa(len(body.IDs))}))
-	flushImageProgress(w)
+	flushStream(w)
 	for _, id := range body.IDs {
 		if err := s.removeImage(r.Context(), id, body.Force); err != nil {
 			s.auditFromCtx(r, "image.delete", id, "failed")
@@ -155,7 +149,7 @@ func (s *Server) handleImageDeleteProgress(w http.ResponseWriter, r *http.Reques
 			s.auditFromCtx(r, "image.delete", id, "ok")
 			dockercontainer.EmitMsg(w, MsgImageDeleted.New(apierr.P{"id": id}))
 		}
-		flushImageProgress(w)
+		flushStream(w)
 	}
 }
 
@@ -347,14 +341,14 @@ func (s *Server) handleImagePrune(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain")
 	w.Header().Set("X-Accel-Buffering", "no")
 	dockercontainer.EmitMsg(w, MsgImagePruneStart.New(nil))
-	flushImageProgress(w)
+	flushStream(w)
 	report, err := s.docker.PruneImages(r.Context(), true)
 	s.df.invalidate()
 	if err != nil {
 		dockercontainer.EmitError(w, err)
-		flushImageProgress(w)
+		flushStream(w)
 		return
 	}
 	dockercontainer.EmitMsg(w, MsgImagePruned.New(apierr.P{"count": strconv.Itoa(report.Deleted)}))
-	flushImageProgress(w)
+	flushStream(w)
 }

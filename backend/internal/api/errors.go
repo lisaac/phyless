@@ -83,6 +83,8 @@ var (
 	ErrFileCopySameDir  = apierr.Def("files.copy_same_dir", "目标目录就是源所在目录")
 	ErrFileCopyIntoSelf = apierr.Def("files.copy_into_self", "不能复制或移动到它自身之内")
 	ErrFileMoveCleanup  = apierr.Def("files.move_cleanup_failed", "已复制到目标，但删除源失败：{{detail}}")
+	ErrFileMoveAliased  = apierr.Def("files.move_aliased", "目标与源是同一份文件（经挂载映射），复制已覆盖源；为免丢失，源未删除")
+	ErrFileTargetExists = apierr.Def("files.target_exists", "目标目录中已有 {{name}}：移动不会覆盖，请先改名或删除")
 	MsgFileCopying      = apierr.Def("files.copying", "正在复制 {{src}} → {{dest}} …")
 	MsgFileMoving       = apierr.Def("files.moving", "正在移动 {{src}} → {{dest}} …")
 	MsgFileCopied       = apierr.Def("files.copied", "✓ 复制完成")

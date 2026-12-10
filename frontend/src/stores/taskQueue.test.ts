@@ -78,6 +78,20 @@ describe("taskQueue scheduling", () => {
     expect(q.tasks.list.find((t) => t.id === c.id)?.status).toBe("running");
   });
 
+  it("a task holding several keys waits until every one is free", async () => {
+    const q = await load();
+    q.enqueue({ title: "dst", url: "/dst", key: "vol" });
+    const move = q.enqueue({ title: "move", url: "/move", key: ["vol", "ctr"] });
+    const src = q.enqueue({ title: "src", url: "/src", key: "ctr" });
+    // "src" may pass the waiting move: only the running "dst" holds a key.
+    expect(FakeXHR.requests.map((r) => r.url)).toEqual(["/dst", "/src"]);
+    FakeXHR.requests[0].finish('{"status":"done"}\n');
+    expect(q.tasks.list.find((t) => t.id === move.id)?.status).toBe("queued"); // "ctr" still busy
+    FakeXHR.requests[1].finish('{"status":"done"}\n');
+    await src.done;
+    expect(FakeXHR.requests.map((r) => r.url)).toEqual(["/dst", "/src", "/move"]);
+  });
+
   it("cancels a queued task without starting it", async () => {
     const q = await load();
     q.enqueue({ title: "a", url: "/a", key: "k" });

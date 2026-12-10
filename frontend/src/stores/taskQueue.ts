@@ -15,8 +15,8 @@ import { codeOf, codeTx, joinTx, loadText, locale, storeText, t as tr, text, tx,
 // on api/client's get(); writes go through enqueue()/queued().
 //
 // Scheduling: tasks sharing a `key` (container id / compose project /
-// image ref) run one at a time in FIFO order; different keys run
-// concurrently up to MAX_CONCURRENT.
+// image ref; a task changing several resources lists them all) run one at
+// a time in FIFO order; different keys run concurrently up to MAX_CONCURRENT.
 // ponytail: per-key serial + global cap of 4; set MAX_CONCURRENT = 1 for a strict FIFO.
 //
 // Persistence: localStorage, status transitions only (not per-layer
@@ -39,7 +39,8 @@ export interface TaskSpec {
   url: string;
   body?: unknown;
   file?: File;
-  key?: string;
+  // Resource(s) the task changes; see Scheduling above.
+  key?: string | string[];
   meta?: TaskMeta;
   doneLink?: { href: string; label: string | Text };
   // Transient, never persisted (stripped in persist()): browser-pull registry
@@ -461,15 +462,18 @@ function settle(id: string, status: TaskStatus, failure: unknown = "") {
   if (!suspendPump) pump();
 }
 
+const keysOf = (t: Task): string[] => (Array.isArray(t.key) ? t.key : t.key ? [t.key] : []);
+
 function pump() {
   const running = tasks.list.filter((t) => t.status === "running");
   let slots = MAX_CONCURRENT - running.length;
-  const busy = new Set(running.map((t) => t.key).filter(Boolean));
+  const busy = new Set(running.flatMap(keysOf));
   for (const t of tasks.list) {
     if (slots <= 0) break;
     if (t.status !== "queued") continue;
-    if (t.key && busy.has(t.key)) continue;
-    if (t.key) busy.add(t.key);
+    const keys = keysOf(t);
+    if (keys.some((k) => busy.has(k))) continue;
+    keys.forEach((k) => busy.add(k));
     slots--;
     try { start(t.id); }
     catch (error) { settle(t.id, "error", error); }

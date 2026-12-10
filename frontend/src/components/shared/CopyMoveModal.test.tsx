@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Suspense } from "solid-js";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { CopyMoveModal, type CopyMoveRequest } from "./CopyMoveModal";
 
@@ -17,6 +18,16 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 const req: CopyMoveRequest = { src: { kind: "container", id: "abc123", name: "web" }, path: "/app/conf", move: false };
 
 describe("CopyMoveModal", () => {
+  it("never suspends the page while the target list loads, and shows a failed list", async () => {
+    let fail!: (e: Error) => void;
+    get.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    render(() => <Suspense fallback={<p>PAGE-FALLBACK</p>}><CopyMoveModal req={req} onClose={vi.fn()} /></Suspense>);
+    expect(screen.queryByText("PAGE-FALLBACK")).toBeNull();
+    expect(screen.getByText("复制 conf 到…")).toBeTruthy();
+    fail(new Error("daemon down"));
+    expect(await screen.findByText("daemon down")).toBeTruthy();
+  });
+
   it("starts on the source's own directory, where copying is refused", async () => {
     render(() => <CopyMoveModal req={req} onClose={vi.fn()} />);
     expect(await screen.findByText("目标目录就是它所在的目录，请换一个目录")).toBeTruthy();

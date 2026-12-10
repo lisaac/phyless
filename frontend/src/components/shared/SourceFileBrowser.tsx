@@ -1,4 +1,4 @@
-import { Component, createSignal } from "solid-js";
+import { Component, createSignal, onCleanup } from "solid-js";
 import { FileBrowser } from "./FileBrowser";
 import { TarTextViewer } from "./TarTextViewer";
 import { CopyMoveModal, type CopyMoveRequest, type CopyMoveResult } from "./CopyMoveModal";
@@ -56,6 +56,8 @@ export const SourceFileBrowser: Component<{
       }).finally(resolve);
     };
   });
+
+  onCleanup(() => settle?.()); // unmounted with the modal open: let the row's await end
 
   return (
     <>

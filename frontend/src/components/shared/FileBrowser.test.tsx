@@ -54,6 +54,23 @@ describe("FileBrowser", () => {
     expect(onMove).toHaveBeenCalledWith("/a");
   });
 
+  it("pickDir lists symlinks too and enters them like directories", async () => {
+    const listPath = vi.fn().mockResolvedValue([{ name: "cfg", is_dir: false, size: 0, mode: "lrwxrwxrwx" }]);
+    const { findByText } = render(() => <FileBrowser pickDir listPath={listPath} />);
+    (await findByText(/cfg/)).click();
+    await vi.waitFor(() => expect(listPath).toHaveBeenLastCalledWith("/cfg"));
+  });
+
+  it("the ⋯ button closes its own open menu", async () => {
+    const listPath = vi.fn().mockResolvedValue([{ name: "a", is_dir: false, size: 0 }]);
+    const { findByTitle } = render(() => <FileBrowser listPath={listPath} onCopy={vi.fn()} />);
+    const more = await findByTitle("更多");
+    fireEvent.pointerDown(more); fireEvent.click(more);
+    expect(document.querySelector('[role="menu"]')).toBeTruthy();
+    fireEvent.pointerDown(more); fireEvent.click(more);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
   it("pickDir lists directories only, without columns or actions", async () => {
     const listPath = vi.fn().mockResolvedValue([
       { name: "etc", is_dir: true, size: 0 },

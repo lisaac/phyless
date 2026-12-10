@@ -78,7 +78,7 @@ func (s *Server) handleConfigPutFile(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleConfigDeleteFile(w http.ResponseWriter, r *http.Request) {
 	subPath := r.URL.Query().Get("path")
-	if err := (hostTree{configRoot}).remove(r.Context(), subPath); err != nil {
+	if err := newHostTree(configRoot).remove(r.Context(), subPath); err != nil {
 		writeErr(w, hostErrStatus(err), err)
 		return
 	}
@@ -101,7 +101,7 @@ func (s *Server) handleConfigRenameFile(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	if err := (hostTree{configRoot}).rename(r.Context(), body.OldPath, body.NewPath); err != nil {
+	if err := newHostTree(configRoot).rename(r.Context(), body.OldPath, body.NewPath); err != nil {
 		writeErr(w, hostErrStatus(err), err)
 		return
 	}

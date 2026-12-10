@@ -6,13 +6,19 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/mount"
+
 	"phyless/backend/internal/apierr"
+	"phyless/backend/internal/docker"
 	dockercontainer "phyless/backend/internal/docker/container"
 	"phyless/backend/internal/docker/fsbrowse"
 )
@@ -31,6 +37,20 @@ type fileStore interface {
 	extract(ctx context.Context, dir string, tar io.Reader) error // unpack into an existing dir
 	remove(ctx context.Context, p string) error
 	rename(ctx context.Context, from, to string) error
+	has(ctx context.Context, dir, name string) (bool, error) // dir already holds name
+	// locate says where p physically lives, then where every mount beneath
+	// it does: two sources can be the same files (a compose project inside
+	// another or under /etc, a container's volume mount and that volume).
+	locate(p string) []place
+}
+
+// place is a physical location: a namespace (a volume, a container's own
+// filesystem, a host path) and a path within it.
+type place struct{ ns, path string }
+
+// within: q is p or beneath it.
+func (q place) within(p place) bool {
+	return q.ns == p.ns && (p.path == "/" || q.path == p.path || strings.HasPrefix(q.path, p.path+"/"))
 }
 
 type fileRef struct {
@@ -40,7 +60,7 @@ type fileRef struct {
 }
 
 // fileStore resolves a ref, plus a key equal for two refs to the same source
-// (a container named either way), so a copy within one source is told apart.
+// (a container named either way): a move within one source is its rename.
 func (s *Server) fileStore(ctx context.Context, ref fileRef) (fileStore, string, error) {
 	switch ref.Kind {
 	case "container":
@@ -48,7 +68,7 @@ func (s *Server) fileStore(ctx context.Context, ref fileRef) (fileStore, string,
 		if err != nil {
 			return nil, "", err
 		}
-		return containerStore{s, info.ID}, "container:" + info.ID, nil
+		return containerStore{s, info.ID, info.Mounts}, "container:" + info.ID, nil
 	case "volume":
 		return volumeStore{s, ref.ID}, "volume:" + ref.ID, nil
 	case "image":
@@ -58,11 +78,27 @@ func (s *Server) fileStore(ctx context.Context, ref fileRef) (fileStore, string,
 		if err != nil {
 			return nil, "", err
 		}
-		return hostTree{p.BaseDir}, "host:" + filepath.Clean(p.BaseDir), nil
+		h := newHostTree(p.BaseDir)
+		return h, "host:" + h.real, nil
 	case "config":
-		return hostTree{configRoot}, "host:" + configRoot, nil
+		h := newHostTree(configRoot)
+		return h, "host:" + h.real, nil
 	}
 	return nil, "", ErrFileKind.New(apierr.P{"kind": ref.Kind})
+}
+
+// writeStoreErr answers a failed fileStore lookup with the status it means.
+func writeStoreErr(w http.ResponseWriter, ref fileRef, err error) {
+	switch {
+	case ref.Kind == "compose":
+		writeComposeLookupError(w, err)
+	case docker.IsNotFound(err):
+		writeErr(w, http.StatusNotFound, err)
+	case ErrFileKind.Matches(err):
+		writeErr(w, http.StatusBadRequest, err)
+	default:
+		writeErr(w, http.StatusBadGateway, err) // the daemon failed
+	}
 }
 
 func (s *Server) handleFileCopy(w http.ResponseWriter, r *http.Request) {
@@ -77,6 +113,7 @@ func (s *Server) handleFileCopy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	srcPath, dir := path.Clean(body.Src.Path), path.Clean(body.Dst.Path)
+	name := path.Base(srcPath)
 	if srcPath == "/" {
 		writeErr(w, http.StatusBadRequest, ErrFileCopyRoot.New(nil))
 		return
@@ -84,58 +121,104 @@ func (s *Server) handleFileCopy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	src, srcKey, err := s.fileStore(ctx, body.Src)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeStoreErr(w, body.Src, err)
 		return
 	}
 	dst, dstKey, err := s.fileStore(ctx, body.Dst)
 	if err != nil {
+		writeStoreErr(w, body.Dst, err)
+		return
+	}
+	if err := checkCopy(src, srcPath, dst, dir, body.Move); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if _, ro := dst.(imageStore); ro {
-		writeErr(w, http.StatusBadRequest, ErrFileImageWrite.New(nil))
-		return
-	}
-	if _, ro := src.(imageStore); ro && body.Move {
-		writeErr(w, http.StatusBadRequest, ErrFileImageWrite.New(nil))
-		return
-	}
-	same := srcKey == dstKey
-	if same && dir == path.Dir(srcPath) {
-		writeErr(w, http.StatusBadRequest, ErrFileCopySameDir.New(nil))
-		return
-	}
-	if same && (dir == srcPath || strings.HasPrefix(dir, srcPath+"/")) {
-		writeErr(w, http.StatusBadRequest, ErrFileCopyIntoSelf.New(nil))
-		return
+	// A move never overwrites: mv would nest the entry inside a same-named
+	// directory, a host rename would replace or fail — refuse for every kind.
+	if body.Move {
+		taken, err := dst.has(ctx, dir, name)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		if taken {
+			writeErr(w, http.StatusConflict, ErrFileTargetExists.New(apierr.P{"name": name}))
+			return
+		}
 	}
 
 	verb, start, done := "copy", MsgFileCopying, MsgFileCopied
 	if body.Move {
 		verb, start, done = "move", MsgFileMoving, MsgFileMoved
 	}
-	target := srcKey + ":" + srcPath + " -> " + dstKey + ":" + dir
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Accel-Buffering", "no")
 	dockercontainer.EmitMsg(w, start.New(apierr.P{"src": srcPath, "dest": dir}))
-	switch {
-	case body.Move && same:
-		err = src.rename(ctx, srcPath, path.Join(dir, path.Base(srcPath)))
-	default:
-		err = copyEntry(ctx, src, srcPath, dst, dir)
-		if err == nil && body.Move {
-			if rmErr := src.remove(ctx, srcPath); rmErr != nil {
-				err = ErrFileMoveCleanup.Wrap(rmErr, nil)
-			}
-		}
+	flushStream(w)
+	err = transfer(ctx, src, srcPath, dst, dir, body.Move, srcKey == dstKey)
+	// Both sides are audited under their own kind: a copy into /etc shows up
+	// with config's changes, a move's removal with the source's.
+	result := "ok"
+	if err != nil {
+		result = "failed"
+	}
+	target := srcKey + ":" + srcPath + " -> " + dstKey + ":" + dir
+	s.auditFromCtx(r, body.Src.Kind+".file."+verb, target, result)
+	if body.Dst.Kind != body.Src.Kind {
+		s.auditFromCtx(r, body.Dst.Kind+".file."+verb, target, result)
 	}
 	if err != nil {
-		s.auditFromCtx(r, body.Src.Kind+".file."+verb, target, "failed")
 		dockercontainer.EmitError(w, err)
 		return
 	}
-	s.auditFromCtx(r, body.Src.Kind+".file."+verb, target, "ok")
 	dockercontainer.EmitMsg(w, done.New(nil))
+}
+
+// checkCopy refuses what can't be done or would destroy data: writing an
+// image, landing on the source itself (its own directory: every file would
+// be truncated while it is read), or inside it (endless recursion) — judged
+// by physical place, so aliases of one tree (see fileStore.locate) count.
+func checkCopy(src fileStore, srcPath string, dst fileStore, dir string, move bool) error {
+	if _, ro := dst.(imageStore); ro {
+		return ErrFileImageWrite.New(nil)
+	}
+	if _, ro := src.(imageStore); ro && move {
+		return ErrFileImageWrite.New(nil)
+	}
+	at := dst.locate(dir)[0]
+	from := src.locate(srcPath)
+	for _, p := range from {
+		if at.within(p) {
+			return ErrFileCopyIntoSelf.New(nil)
+		}
+	}
+	if at.ns == from[0].ns && at.path == path.Dir(from[0].path) {
+		return ErrFileCopySameDir.New(nil)
+	}
+	return nil
+}
+
+// transfer runs a checked copy or move of p into dir. `same`: one source, so
+// a move is its own rename.
+func transfer(ctx context.Context, src fileStore, p string, dst fileStore, dir string, move, same bool) error {
+	if move && same {
+		return src.rename(ctx, p, path.Join(dir, path.Base(p)))
+	}
+	before := identity(src, p)
+	if err := copyEntry(ctx, src, p, dst, dir); err != nil || !move {
+		return err
+	}
+	// The target was the source after all (an alias locate can't see, e.g. a
+	// bind mounted at another path than phyless sees it): the copy replaced
+	// the source's file, so removing it now would leave nothing. Seen on host
+	// sources, whose files can be stat'ed.
+	if after := identity(src, p); before != nil && (after == nil || !os.SameFile(before, after)) {
+		return ErrFileMoveAliased.New(nil)
+	}
+	if err := src.remove(ctx, p); err != nil {
+		return ErrFileMoveCleanup.Wrap(err, nil)
+	}
+	return nil
 }
 
 // copyEntry pipes p out of src straight into dir of dst.
@@ -148,11 +231,46 @@ func copyEntry(ctx context.Context, src fileStore, p string, dst fileStore, dir 
 	return dst.extract(ctx, dir, rc)
 }
 
+// identity is a host source entry's file identity, nil for other kinds: the
+// entry's first regular file (itself, or the first one in its tree). Every
+// unpacker (Docker's, extract) replaces a file rather than writing into it,
+// so a copy onto the source itself changes it; a directory is merged into
+// and keeps its own identity, hence a file.
+func identity(st fileStore, p string) os.FileInfo {
+	h, ok := st.(hostTree)
+	if !ok {
+		return nil
+	}
+	full, err := h.abs(p, false)
+	if err != nil {
+		return nil
+	}
+	var found os.FileInfo
+	stop := errors.New("found")
+	filepath.WalkDir(full, func(_ string, d fs.DirEntry, err error) error { //nolint:errcheck // stop ends it
+		if err == nil && d.Type().IsRegular() {
+			found, _ = d.Info()
+			return stop
+		}
+		return nil
+	})
+	return found
+}
+
+// listed reports whether a directory listing holds name.
+func listed(entries []dockercontainer.FileEntry, err error, name string) (bool, error) {
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(entries, func(e dockercontainer.FileEntry) bool { return e.Name == name }), nil
+}
+
 // ── container / volume / image: through Docker ─────────────────────────────
 
 type containerStore struct {
-	s  *Server
-	id string
+	s      *Server
+	id     string
+	mounts []container.MountPoint
 }
 
 func (c containerStore) open(ctx context.Context, p string) (io.ReadCloser, error) {
@@ -167,6 +285,53 @@ func (c containerStore) remove(ctx context.Context, p string) error {
 }
 func (c containerStore) rename(ctx context.Context, from, to string) error {
 	return c.s.fs.Rename(ctx, fsbrowse.Container(c.id), from, to)
+}
+func (c containerStore) has(ctx context.Context, dir, name string) (bool, error) {
+	es, err := c.s.fs.ListContainer(ctx, c.id, dir)
+	return listed(es, err, name)
+}
+
+// locate: inside a volume or bind mount p is that volume's / host path's
+// file; a mount beneath p is part of p's tree too. Bind sources are paths on
+// the daemon's host — the same as phyless's own only on a local daemon that
+// mounts them at the same path, so a match there is a (safe) false alarm at
+// worst.
+func (c containerStore) locate(p string) []place {
+	var own *place
+	var below []place
+	best := -1
+	for _, m := range c.mounts {
+		root, ok := mountPlace(m)
+		if !ok {
+			continue
+		}
+		d := path.Clean(m.Destination)
+		switch {
+		case p == d || strings.HasPrefix(p, d+"/"):
+			if len(d) > best {
+				best = len(d)
+				in := place{root.ns, path.Join(root.path, strings.TrimPrefix(p, d))}
+				own = &in
+			}
+		case p == "/" || strings.HasPrefix(d, p+"/"):
+			below = append(below, root)
+		}
+	}
+	if own == nil {
+		own = &place{"container:" + c.id, p}
+	}
+	return append([]place{*own}, below...)
+}
+
+// mountPlace is where a container mount's content lives (tmpfs & co.: own).
+func mountPlace(m container.MountPoint) (place, bool) {
+	switch m.Type {
+	case mount.TypeVolume:
+		return place{"volume:" + m.Name, "/"}, m.Name != ""
+	case mount.TypeBind:
+		return place{"host", path.Clean(m.Source)}, m.Source != ""
+	}
+	return place{}, false
 }
 
 type volumeStore struct {
@@ -186,6 +351,11 @@ func (v volumeStore) remove(ctx context.Context, p string) error {
 func (v volumeStore) rename(ctx context.Context, from, to string) error {
 	return v.s.fs.Rename(ctx, fsbrowse.Volume(v.name), from, to)
 }
+func (v volumeStore) has(ctx context.Context, dir, name string) (bool, error) {
+	es, err := v.s.fs.ListVolume(ctx, v.name, dir)
+	return listed(es, err, name)
+}
+func (v volumeStore) locate(p string) []place { return []place{{"volume:" + v.name, p}} }
 
 // imageStore is read-only: an image is only ever a copy's source.
 type imageStore struct {
@@ -199,16 +369,27 @@ func (i imageStore) open(ctx context.Context, p string) (io.ReadCloser, error) {
 func (imageStore) extract(context.Context, string, io.Reader) error {
 	return ErrFileImageWrite.New(nil)
 }
-func (imageStore) remove(context.Context, string) error         { return ErrFileImageWrite.New(nil) }
-func (imageStore) rename(context.Context, string, string) error { return ErrFileImageWrite.New(nil) }
+func (imageStore) remove(context.Context, string) error              { return ErrFileImageWrite.New(nil) }
+func (imageStore) rename(context.Context, string, string) error      { return ErrFileImageWrite.New(nil) }
+func (imageStore) has(context.Context, string, string) (bool, error) { return false, nil }
+func (i imageStore) locate(p string) []place                         { return []place{{"image:" + i.ref, p}} }
 
 // ── compose / config: phyless's own filesystem ─────────────────────────────
 
 // hostTree is a directory on phyless's host (a compose project's BaseDir, the
 // config root). Every path is checked to stay beneath root without passing
 // through a symlink (isSubPath); the root itself can't be removed or renamed.
-// Its delete/rename handlers go through here too.
-type hostTree struct{ root string }
+// Its delete/rename handlers go through here too. `real` is root with its
+// own symlinks resolved, to tell overlapping trees apart.
+type hostTree struct{ root, real string }
+
+func newHostTree(root string) hostTree {
+	real, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		real = root
+	}
+	return hostTree{root, filepath.Clean(real)}
+}
 
 func (h hostTree) abs(sub string, allowRoot bool) (string, error) {
 	full := filepath.Join(h.root, sub)
@@ -218,7 +399,11 @@ func (h hostTree) abs(sub string, allowRoot bool) (string, error) {
 	return full, nil
 }
 
-func (h hostTree) open(_ context.Context, p string) (io.ReadCloser, error) {
+func (h hostTree) locate(p string) []place {
+	return []place{{"host", filepath.ToSlash(filepath.Join(h.real, p))}}
+}
+
+func (h hostTree) open(ctx context.Context, p string) (io.ReadCloser, error) {
 	full, err := h.abs(p, false)
 	if err != nil {
 		return nil, err
@@ -227,8 +412,23 @@ func (h hostTree) open(_ context.Context, p string) (io.ReadCloser, error) {
 		return nil, err
 	}
 	pr, pw := io.Pipe()
-	go func() { pw.CloseWithError(streamTar(pw, full)) }() // ends when the reader closes
+	// Ends when the reader closes, or at the next write once ctx is done.
+	go func() { pw.CloseWithError(streamTar(ctxWriter{ctx, pw}, full)) }()
 	return pr, nil
+}
+
+// ctxWriter fails writes once ctx is done, so a cancelled copy stops at the
+// next chunk instead of finishing the file it is on.
+type ctxWriter struct {
+	ctx context.Context
+	w   io.Writer
+}
+
+func (c ctxWriter) Write(b []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.w.Write(b)
 }
 
 func (h hostTree) remove(_ context.Context, p string) error {
@@ -251,6 +451,18 @@ func (h hostTree) rename(_ context.Context, from, to string) error {
 	return os.Rename(oldFull, newFull)
 }
 
+func (h hostTree) has(_ context.Context, dir, name string) (bool, error) {
+	full, err := h.abs(path.Join(dir, name), false)
+	if err != nil {
+		return false, err
+	}
+	_, err = os.Lstat(full)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // hostErrStatus: a refused path is the caller's fault, anything else the host's.
 func hostErrStatus(err error) int {
 	if ErrInvalidPath.Matches(err) {
@@ -260,12 +472,16 @@ func hostErrStatus(err error) int {
 }
 
 // extract unpacks a tar the way Docker's archive API does into a container:
-// entries are named relative to dir, parents before children. Each entry's
-// parent must stay beneath root through no symlink — the archive's own links
-// are created as links, never written through, so a later entry can't escape
-// via one (isSubPath rejects it). An existing link at an entry's own path is
-// replaced, not followed. Devices / FIFOs are skipped; owners are not kept
-// (like `docker cp` out to the host).
+// entries are named relative to dir, parents before children. The archive
+// is untrusted (its source may be a compromised container):
+//   - each entry's parent must stay beneath root through no symlink — the
+//     archive's own links are created as links, never written through;
+//   - nothing existing is written into: a file lands in a temp file renamed
+//     over its path, a link replaces what was there — so neither a link nor
+//     a hard link already in the tree (or made by the archive) is followed;
+//   - a hard link may only point at a file this archive already wrote;
+//   - devices / FIFOs are skipped; setuid/setgid/sticky and owners are not
+//     kept (like `docker cp` out to the host).
 func (h hostTree) extract(ctx context.Context, dir string, archive io.Reader) error {
 	base, err := h.abs(dir, true)
 	if err != nil {
@@ -276,6 +492,7 @@ func (h hostTree) extract(ctx context.Context, dir string, archive io.Reader) er
 	} else if !fi.IsDir() {
 		return &os.PathError{Op: "extract", Path: dir, Err: errors.New("not a directory")}
 	}
+	written := map[string]bool{}
 	tr := tar.NewReader(archive)
 	for {
 		if err := ctx.Err(); err != nil {
@@ -296,57 +513,92 @@ func (h hostTree) extract(ctx context.Context, dir string, archive io.Reader) er
 		if !isSubPath(h.root, filepath.Dir(target)) {
 			return ErrInvalidPath.New(nil)
 		}
-		if err := extractEntry(tr, hdr, base, target, h.root); err != nil {
+		if err := extractEntry(tr, hdr, base, target, written); err != nil {
 			return err
 		}
 	}
 }
 
-func extractEntry(tr *tar.Reader, hdr *tar.Header, base, target, root string) error {
+func extractEntry(tr *tar.Reader, hdr *tar.Header, base, target string, written map[string]bool) error {
 	mode := hdr.FileInfo().Mode().Perm()
 	cur, statErr := os.Lstat(target)
 	exists := statErr == nil
-	// A dir stays a dir (merge into it); anything else in the way is replaced.
-	if exists && !(hdr.Typeflag == tar.TypeDir && cur.IsDir()) {
-		if cur.IsDir() {
-			return &os.PathError{Op: "extract", Path: target, Err: errors.New("is a directory")}
-		}
-		if hdr.Typeflag != tar.TypeReg || cur.Mode()&os.ModeSymlink != 0 {
+	switch hdr.Typeflag {
+	case tar.TypeDir:
+		if exists && !cur.IsDir() { // a file or link in the way: replace, never follow
 			if err := os.Remove(target); err != nil {
 				return err
 			}
 		}
-	}
-	switch hdr.Typeflag {
-	case tar.TypeDir:
 		if err := os.Mkdir(target, mode); err != nil && !os.IsExist(err) {
 			return err
 		}
 		return os.Chmod(target, mode)
 	case tar.TypeReg:
-		f, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
-		if err != nil {
+		if exists && cur.IsDir() {
+			return &os.PathError{Op: "extract", Path: target, Err: errors.New("is a directory")}
+		}
+		if err := writeReplacing(tr, target, mode, hdr); err != nil {
 			return err
 		}
-		if _, err := io.Copy(f, tr); err != nil {
-			f.Close() //nolint:errcheck // the copy error wins
-			return err
+		written[target] = true
+		return nil
+	case tar.TypeSymlink, tar.TypeLink:
+		if exists {
+			if cur.IsDir() {
+				return &os.PathError{Op: "extract", Path: target, Err: errors.New("is a directory")}
+			}
+			if err := os.Remove(target); err != nil {
+				return err
+			}
 		}
-		if err := f.Close(); err != nil {
-			return err
+		if hdr.Typeflag == tar.TypeSymlink {
+			return os.Symlink(hdr.Linkname, target)
 		}
-		if err := os.Chmod(target, mode); err != nil {
-			return err
-		}
-		return os.Chtimes(target, hdr.ModTime, hdr.ModTime)
-	case tar.TypeSymlink:
-		return os.Symlink(hdr.Linkname, target)
-	case tar.TypeLink:
 		old := filepath.Join(base, filepath.FromSlash(path.Clean("/"+hdr.Linkname)))
-		if !isSubPath(root, old) {
+		if !written[old] {
 			return ErrInvalidPath.New(nil)
 		}
-		return os.Link(old, target)
+		if err := os.Link(old, target); err != nil {
+			return err
+		}
+		written[target] = true
+		return nil
 	}
+	return nil
+}
+
+// writeReplacing writes a regular file beside target and renames it over:
+// the old inode (maybe still being read, maybe hard-linked elsewhere) is
+// never touched, and a failed copy leaves the old file whole.
+func writeReplacing(r io.Reader, target string, mode os.FileMode, hdr *tar.Header) error {
+	f, err := os.CreateTemp(filepath.Dir(target), ".phyless-copy-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	ok := false
+	defer func() {
+		if !ok {
+			os.Remove(tmp) //nolint:errcheck // best effort on a failed write
+		}
+	}()
+	if _, err := io.Copy(f, r); err != nil {
+		f.Close() //nolint:errcheck // the copy error wins
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, mode); err != nil {
+		return err
+	}
+	if err := os.Chtimes(tmp, hdr.ModTime, hdr.ModTime); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, target); err != nil {
+		return err
+	}
+	ok = true
 	return nil
 }

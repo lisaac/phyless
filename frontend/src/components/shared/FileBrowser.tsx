@@ -44,6 +44,7 @@ const ownTag = (color: keyof typeof TAG_OWN) => `${tagClass} ml-2 ${TAG_OWN[colo
 const belowTag = (color: keyof typeof TAG_BELOW) => `${tagClass} ml-2 ${TAG_BELOW[color]}`;
 
 const isMount = (e: FileEntry) => !!e.mount || !!e.mount_below;
+const isLink = (e: FileEntry) => !!e.mode?.startsWith("l");
 
 // One icon slot of the row actions. `has`: the browser offers the action at
 // all (else no slot); `on`: this entry allows it (else an empty 24px slot, so
@@ -182,7 +183,9 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
   const rows = () => {
     const es = entries.latest;
     if (!es) return es;
-    if (props.pickDir) return es.filter((e) => e.is_dir);
+    // Symlinks too: one may lead to a directory (entering a link to a file
+    // falls back to its directory, see the listing's catch).
+    if (props.pickDir) return es.filter((e) => e.is_dir || isLink(e));
     if (diff()) {
       // A dir without its own change stays while anything beneath matches.
       const ks = kinds();
@@ -221,7 +224,7 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
 
   const enter = (e: FileEntry) => {
     const full = join(e.name);
-    if (e.is_dir) nav(full);
+    if (e.is_dir || (props.pickDir && isLink(e))) nav(full);
     else props.onOpenFile?.(full.replace(/^\/+/, "/"));
   };
   const up = () => nav(path().replace(/\/[^/]+\/?$/, "") || "/");
@@ -529,7 +532,7 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
                         </Slot>
                         <Slot has={hasMore()}>
                           <MoreMenu items={[
-                            ...(props.onChmod && writable(e) && !e.mode?.startsWith("l")
+                            ...(props.onChmod && writable(e) && !isLink(e)
                               ? [{ label: t("files.browser.chmod"), icon: <Ico path={ICON.lock} />, onSelect: () => void doChmod(e) }] : []),
                             ...(props.onCopy ? [{ label: t("files.browser.copyTo"), icon: <Ico path={ICON.copy} />, onSelect: () => void transfer(props.onCopy!, e) }] : []),
                             ...(props.onMove && movable(e) ? [{ label: t("files.browser.moveTo"), icon: <Ico path={ICON.move} />, onSelect: () => void transfer(props.onMove!, e) }] : []),

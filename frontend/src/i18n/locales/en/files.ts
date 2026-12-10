@@ -49,6 +49,7 @@ export default {
     dir: "Target directory (open a directory to pick it; the name is kept)",
     dest: "Will write {{ path }}",
     overwrite: "Files with the same name in the target are overwritten.",
+    noOverwrite: "A move never overwrites: it is refused if the target already has that name.",
     sameDir: "That is the directory it is already in; pick another one",
     intoSelf: "Cannot copy or move an item into itself",
     copy: "Copy",

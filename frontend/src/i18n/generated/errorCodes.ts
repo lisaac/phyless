@@ -173,6 +173,7 @@ export type ErrorCode =
   | "files.kind_invalid"
   | "files.mount_point"
   | "files.mount_readonly"
+  | "files.move_aliased"
   | "files.move_cleanup_failed"
   | "files.moved"
   | "files.moving"
@@ -185,6 +186,7 @@ export type ErrorCode =
   | "files.stopped_outside_mount"
   | "files.stopped_tmpfs"
   | "files.symlink"
+  | "files.target_exists"
   | "files.validation_compose"
   | "files.validation_json"
   | "files.validation_json_line"
@@ -448,6 +450,7 @@ export const ERROR_PARAMS: { [K in ErrorCode]: readonly string[] } = {
   "files.kind_invalid": ["kind"],
   "files.mount_point": ["mount", "path"],
   "files.mount_readonly": ["path"],
+  "files.move_aliased": [],
   "files.move_cleanup_failed": ["detail"],
   "files.moved": [],
   "files.moving": ["dest", "src"],
@@ -460,6 +463,7 @@ export const ERROR_PARAMS: { [K in ErrorCode]: readonly string[] } = {
   "files.stopped_outside_mount": ["path"],
   "files.stopped_tmpfs": ["path"],
   "files.symlink": ["path"],
+  "files.target_exists": ["name"],
   "files.validation_compose": ["detail"],
   "files.validation_json": ["detail"],
   "files.validation_json_line": ["detail", "line"],
@@ -724,6 +728,7 @@ export const ERROR_ZH: Record<ErrorCode, string> = {
   "files.kind_invalid": "不支持的文件来源：{{kind}}",
   "files.mount_point": "{{path}} 是挂载点或其下有挂载点（{{mount}}），不能删除或移动",
   "files.mount_readonly": "挂载为只读: {{path}}",
+  "files.move_aliased": "目标与源是同一份文件（经挂载映射），复制已覆盖源；为免丢失，源未删除",
   "files.move_cleanup_failed": "已复制到目标，但删除源失败：{{detail}}",
   "files.moved": "✓ 移动完成",
   "files.moving": "正在移动 {{src}} → {{dest}} …",
@@ -736,6 +741,7 @@ export const ERROR_ZH: Record<ErrorCode, string> = {
   "files.stopped_outside_mount": "容器未运行，只能修改卷或挂载内的文件: {{path}}",
   "files.stopped_tmpfs": "容器未运行，tmpfs 挂载没有内容: {{path}}",
   "files.symlink": "{{path}} 是符号链接，请修改它指向的文件",
+  "files.target_exists": "目标目录中已有 {{name}}：移动不会覆盖，请先改名或删除",
   "files.validation_compose": "格式校验失败：Compose {{detail}}",
   "files.validation_json": "格式校验失败：JSON：{{detail}}",
   "files.validation_json_line": "格式校验失败：JSON 第 {{line}} 行：{{detail}}",

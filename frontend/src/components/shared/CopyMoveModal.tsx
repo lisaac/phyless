@@ -7,7 +7,8 @@ import { TARGET_KINDS, copyEntry, fileSource, type FileSourceKind, type FileSour
 import { containerName } from "../containers/containerActions";
 import type { ComposeProject, ContainerSummary, VolumeSummary } from "../../types";
 import type { Task } from "../../stores/taskQueue";
-import { t } from "../../i18n";
+import { settled } from "../../stores/resource";
+import { errorText, t } from "../../i18n";
 
 // Copy / move one entry into a directory of any writable source. The target
 // is picked in two steps — type, then object (listed on demand, one list per
@@ -45,13 +46,17 @@ export const CopyMoveModal: Component<{ req: CopyMoveRequest | null; onClose: (r
   const [dir, setDir] = createSignal("/");
 
   const [options] = createResource(() => props.req && kind(), listTargets);
+  // settled(), never .latest: before the first answer .latest suspends the
+  // app's root <Suspense> (blanking the page under the modal), and it throws
+  // once the request failed.
+  const listedOptions = () => settled(options) ?? [];
   // The source's own entry in the list; a container may be referred to by ID
   // prefix or name, the list holds full IDs.
   const srcId = () => {
     const r = props.req;
     if (!r || r.src.kind !== kind()) return undefined;
     if (r.src.kind !== "container") return r.src.id;
-    return options.latest?.find((o) => o.id.startsWith(r.src.id) || o.name === r.src.id)?.id ?? r.src.id;
+    return listedOptions().find((o) => o.id.startsWith(r.src.id) || o.name === r.src.id)?.id ?? r.src.id;
   };
   const same = () => targetId() !== "" && targetId() === srcId();
 
@@ -74,7 +79,7 @@ export const CopyMoveModal: Component<{ req: CopyMoveRequest | null; onClose: (r
   const target = createMemo((): FileSourceRef | undefined => {
     const id = targetId();
     if (!id) return undefined;
-    const o = options.latest?.find((x) => x.id === id);
+    const o = listedOptions().find((x) => x.id === id);
     return { kind: kind(), id, name: o?.name ?? id };
   });
   // Mirrors the backend's refusals so the button explains itself.
@@ -115,13 +120,14 @@ export const CopyMoveModal: Component<{ req: CopyMoveRequest | null; onClose: (r
               <span class="text-xs text-zinc-400">{t("files.copy.target")}</span>
               <select class={fieldCls} value={targetId()} onChange={(e) => changeTarget(e.currentTarget.value)}>
                 <option value="">{t("files.copy.pick")}</option>
-                <For each={options.latest}>
+                <For each={listedOptions()}>
                   {(o) => <option value={o.id}>{o.id === srcId() ? t("files.copy.current", { name: o.name }) : o.name}</option>}
                 </For>
               </select>
             </label>
           </Show>
         </div>
+        <Show when={options.error}>{(err) => <p class="text-[11px] text-red-400">{errorText(err())}</p>}</Show>
         <Show when={target()}>
           {(dst) => (
             <div class="flex flex-col gap-1">
@@ -136,7 +142,7 @@ export const CopyMoveModal: Component<{ req: CopyMoveRequest | null; onClose: (r
                 />
               </div>
               <p class="break-all font-mono text-[11px] text-zinc-400">{t("files.copy.dest", { path: `${dst().name}:${joinPath(dir(), name())}` })}</p>
-              <Show when={problem()} fallback={<p class="text-[11px] text-zinc-500">{t("files.copy.overwrite")}</p>}>
+              <Show when={problem()} fallback={<p class="text-[11px] text-zinc-500">{t(props.req?.move ? "files.copy.noOverwrite" : "files.copy.overwrite")}</p>}>
                 <p class="text-[11px] text-amber-400">{problem()}</p>
               </Show>
             </div>

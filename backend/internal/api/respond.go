@@ -60,3 +60,11 @@ func auditResult(r *http.Request, err error) string {
 	}
 	return "failed"
 }
+
+// flushStream pushes what a streaming (NDJSON progress) handler has written
+// so far to the client, so a progress line shows before the work ends.
+func flushStream(w http.ResponseWriter) {
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
+}
