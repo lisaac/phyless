@@ -1,10 +1,14 @@
-import { Component, createSignal, Show } from "solid-js";
+import { Component, createMemo, createResource, createSignal, Show } from "solid-js";
 import { Button, fieldCls } from "../shared/Button";
 import { Modal } from "../shared/Modal";
 import { PullOptions, createPullOptions, isBrowserDownload, browserWorkerReady, browserSecret } from "../shared/PullOptions";
 import { enqueue, isPending } from "../../stores/taskQueue";
 import { VERB_LABEL, type ComposeVerb } from "./composeShared";
 import { confirmAction } from "../shared/ConfirmModal";
+import { get } from "../../api/client";
+import { ComposeImageList } from "../shared/ComposeImageList";
+import { composeImageFocus, entriesFromPlan, type ComposeImageEntry, type ComposePlanVerb } from "../shared/composeImages";
+import { settled } from "../../stores/resource";
 
 export interface ComposeAction { id: string; name: string; verb: ComposeVerb; canBuild?: boolean; self?: boolean; }
 
@@ -43,8 +47,28 @@ export const requestComposeAction = async (a: ComposeAction, openOptions: (a: Co
   void startComposeAction(a);
 };
 
-export const ComposeActionModal: Component<{ target: ComposeAction | null; images?: string[]; onClose: () => void }> = (props) => {
+const PLAN_VERBS: ComposeVerb[] = ["up", "pull", "build", "update"];
+
+export const ComposeActionModal: Component<{
+  target: ComposeAction | null;
+  /** Running containers' images: shown when the project file can't be loaded. */
+  running?: ComposeImageEntry[];
+  onClose: () => void;
+}> = (props) => {
   const pull = createPullOptions();
+  // What this verb pulls, from the same loaded project the operation uses.
+  // Fetched when the dialog opens; a read, so not through the task queue.
+  const [plan] = createResource(
+    () => { const t = props.target; return t && PLAN_VERBS.includes(t.verb) ? { id: t.id, verb: t.verb as ComposePlanVerb, canBuild: t.canBuild } : false; },
+    async (k) => {
+      const entries = entriesFromPlan(await get<unknown>(`/api/compose/pull-plan?id=${encodeURIComponent(k.id)}`), k.verb, k.canBuild);
+      if (!entries) throw new Error("invalid plan");
+      return entries;
+    },
+  );
+  const fromContainers = () => plan.state === "errored";
+  const entries = createMemo((): ComposeImageEntry[] => (fromContainers() ? props.running ?? [] : settled(plan) ?? []));
+  const focus = createMemo(() => composeImageFocus(entries()));
   const [pullPolicy, setPullPolicy] = createSignal("missing"); // up only
   const close = () => { pull.reset(); setPullPolicy("missing"); props.onClose(); };
   const start = () => {
@@ -111,7 +135,17 @@ export const ComposeActionModal: Component<{ target: ComposeAction | null; image
               </div>
             </label>
           </Show>
-          <PullOptions options={pull} allowBrowser images={props.images} />
+          <div class="mb-3">
+            <div class="mb-1 flex flex-wrap items-baseline gap-x-2 text-xs text-zinc-500">
+              <span>{t().verb === "build" ? "构建" : "镜像"}</span>
+              <Show when={plan.loading}><span>解析中…</span></Show>
+              <Show when={fromContainers()}><span title="Compose 文件无法读取，按现有运行中容器显示">来自现有容器</span></Show>
+            </div>
+            <Show when={entries().length} fallback={<Show when={!plan.loading}><p class="text-xs text-zinc-500">没有需要拉取的镜像</p></Show>}>
+              <ComposeImageList entries={entries()} />
+            </Show>
+          </div>
+          <PullOptions options={pull} allowBrowser images={focus().refs} usage={focus().usage} />
           <div class="mt-4 flex justify-end gap-2">
             <Button onClick={close}>取消</Button>
             <Button variant="primary" onClick={start}>{VERB_LABEL[t().verb]}</Button>

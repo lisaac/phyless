@@ -318,9 +318,11 @@ export const PullOptions: Component<{
   // Image refs this operation pulls. The account lists then show only their
   // registries (accounts of another registry are never used for them).
   images?: string[];
+  // Services using each registry (Compose); shown on the account groups.
+  usage?: Record<string, string[]>;
 }> = (props) => {
   const [daemon] = createResource(daemonPlatformText);
-  const focus = createMemo(() => [...new Set((props.images ?? []).map(imageRegistryHost).filter(Boolean))].sort(), undefined,
+  const focus = createMemo(() => [...new Set([...(props.images ?? []).map(imageRegistryHost), ...Object.keys(props.usage ?? {})].filter(Boolean))].sort(), undefined,
     { equals: (a, b) => a.join() === b.join() });
   const platformListId = createUniqueId();
   const modeName = createUniqueId();
@@ -420,7 +422,7 @@ export const PullOptions: Component<{
             />
             <p class="mt-1 text-[11px] text-zinc-600">浏览器经此 worker 访问 registry；地址列表仅保存在此浏览器，且不含用户名/密码。</p>
           </div>
-          <FrontendAccounts options={props.options} focus={focus()} />
+          <FrontendAccounts options={props.options} focus={focus()} usage={props.usage} />
           <label class="flex items-center gap-1.5 text-xs text-zinc-500">
             <input
               type="checkbox"
@@ -459,7 +461,7 @@ export const PullOptions: Component<{
             </div>
           </Show>
 
-        <ServerAccounts options={props.options} focus={focus()} />
+        <ServerAccounts options={props.options} focus={focus()} usage={props.usage} />
         </div>
       </Show>
 

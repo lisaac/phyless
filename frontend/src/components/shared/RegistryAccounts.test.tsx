@@ -54,6 +54,15 @@ describe("server registry accounts (server-side pulls)", () => {
     expect(pull.payload()).toEqual({ registry_ids: ["r2"] });
   });
 
+  it("shows only the operation's registries with the services using each (Compose)", async () => {
+    const pull = createPullOptions();
+    render(() => <PullOptions options={pull} usage={{ "docker.io": ["a", "b", "c", "d", "e"], "ghcr.io": ["api"] }} />);
+    await screen.findByText("alice");
+    expect(within(group("Docker Hub")).getByText("用于 a、b 等 5 个服务")).toBeTruthy();
+    expect(within(group("GitHub")).getByText("用于 api")).toBeTruthy();
+    expect(screen.getByText(/每个 registry 使用各自选中的账号/)).toBeTruthy();
+  });
+
   it("verifies over the pull path (with the server proxy when chosen)", async () => {
     request.mockRejectedValueOnce(new Error("registry returned HTTP 401 (UNAUTHORIZED)"));
     const pull = createPullOptions();

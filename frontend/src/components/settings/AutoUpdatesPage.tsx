@@ -10,6 +10,8 @@ import { autoUpdateList, deleteAutoUpdate, runAutoUpdate, scheduleLabel, type Au
 import { containerName } from "../containers/containerActions";
 import { containerImageRef } from "../../api/inspect";
 import { ImageRef } from "../shared/ImageRef";
+import { ComposeImageList } from "../shared/ComposeImageList";
+import { entriesFromContainers, type ComposeImageEntry } from "../shared/composeImages";
 import { containersOf } from "../compose/composeShared";
 import type { ComposeProject, ContainerSummary } from "../../types";
 
@@ -25,11 +27,13 @@ export const AutoUpdatesPage: Component = () => {
   onMount(() => void Promise.all([containers.refresh(), projects.refresh()]).then(() => setLoaded(true)));
   const [editing, setEditing] = createSignal<AutoUpdatePolicy | null>(null);
 
-  const targetImages = (p: AutoUpdatePolicy | null): string[] => {
-    if (!p) return [];
-    if (p.kind === "container") return containers.items().filter((c) => containerName(c) === p.target).map(containerImageRef);
+  const targetImages = (p: AutoUpdatePolicy | null): string[] =>
+    p?.kind === "container" ? containers.items().filter((c) => containerName(c) === p.target).map(containerImageRef) : [];
+  // Compose: the running services' images, which is what auto-upgrade checks.
+  const composeImages = (p: AutoUpdatePolicy | null): ComposeImageEntry[] | undefined => {
+    if (p?.kind !== "compose") return undefined;
     const proj = projects.items().find((x) => x.id === p.target);
-    return proj ? containersOf(proj, containers.items()).map(containerImageRef) : [];
+    return proj ? entriesFromContainers(containersOf(proj, containers.items())) : [];
   };
   const containerId = (name: string) => containers.items().find((c) => containerName(c) === name)?.Id;
   const href = (p: AutoUpdatePolicy) => {
@@ -77,9 +81,13 @@ export const AutoUpdatesPage: Component = () => {
                       </Show>
                       <Show when={!p.enabled}><span class="text-[10px] text-zinc-500">已停用</span></Show>
                     </div>
-                    <div class="mt-0.5 space-y-0.5">
-                      <For each={[...new Set(targetImages(p).filter(Boolean))]}>{(img) => <ImageRef image={img} class="block" />}</For>
-                    </div>
+                    <Show when={p.kind === "compose"} fallback={
+                      <div class="mt-0.5 space-y-0.5">
+                        <For each={[...new Set(targetImages(p).filter(Boolean))]}>{(img) => <ImageRef image={img} class="block" />}</For>
+                      </div>
+                    }>
+                      <div class="mt-0.5"><ComposeImageList entries={composeImages(p) ?? []} max={0} chips /></div>
+                    </Show>
                     <div class="mt-1 flex items-center gap-0.5">
                       <IBtn title="编辑" onClick={() => setEditing(p)}>✎</IBtn>
                       <IBtn title="立即执行一次" onClick={() => runAutoUpdate(p)}>▶</IBtn>
@@ -107,6 +115,7 @@ export const AutoUpdatesPage: Component = () => {
         target={editing()?.target ?? null}
         title={editing()?.target ?? ""}
         images={targetImages(editing())}
+        composeImages={composeImages(editing())}
         onClose={() => setEditing(null)}
       />
     </div>

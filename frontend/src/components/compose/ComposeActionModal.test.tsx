@@ -67,4 +67,29 @@ describe("ComposeActionModal", () => {
       meta: expect.objectContaining({ type: "browser-pull-compose", mode: "build" }),
     }));
   });
+
+  it("lists the plan's images by registry and falls back to running containers", async () => {
+    const { get } = await import("../../api/client");
+    const plan = {
+      images: [{ service: "sonarr", ref: "lscr.io/linuxserver/sonarr" }, { service: "radarr", ref: "lscr.io/linuxserver/radarr" }],
+      build_bases: [{ service: "api", ref: "node:20" }],
+      rejected: [{ service: "api", ref: "", reason: "build" }],
+    };
+    vi.mocked(get).mockImplementation(async (url: string) => (url.startsWith("/api/compose/pull-plan") ? plan : []) as never);
+    render(() => <ComposeActionModal target={{ id: "p1", name: "app", verb: "pull", canBuild: true }} onClose={() => {}} />);
+    expect(await screen.findByText("sonarr")).toBeTruthy();
+    expect(screen.getByText("build")).toBeTruthy();
+    expect(screen.getByText("FROM")).toBeTruthy();
+    expect(screen.queryByText("来自现有容器")).toBeNull();
+    cleanup();
+
+    vi.mocked(get).mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/compose/pull-plan")) throw new Error("not readable");
+      return [] as never;
+    });
+    render(() => <ComposeActionModal target={{ id: "p1", name: "app", verb: "up" }} running={[{ service: "web", ref: "nginx", kind: "image" }]} onClose={() => {}} />);
+    expect(await screen.findByText("来自现有容器")).toBeTruthy();
+    expect(screen.getByText("web")).toBeTruthy();
+    vi.mocked(get).mockResolvedValue([] as never);
+  });
 });

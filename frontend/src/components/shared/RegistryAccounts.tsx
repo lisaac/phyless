@@ -11,6 +11,7 @@ import { Button } from "./Button";
 import { confirmAction } from "./ConfirmModal";
 import { browserAccount, type CredEntry, persistBrowserAccounts, type PullOptionsState } from "./PullOptions";
 import { settled } from "../../stores/resource";
+import { serviceUsageText } from "./composeImages";
 
 const KNOWN: Record<string, { label: string; cls: string }> = {
   "docker.io": { label: "Docker Hub", cls: "bg-sky-500/15 text-sky-300" },
@@ -134,6 +135,8 @@ export const AccountPicker: Component<{
   /** Registries the images of this operation pull from. Only these groups are
    *  shown (an account elsewhere is never used for them); others fold away. */
   focus?: string[];
+  /** Services using each registry (Compose), shown on its group header. */
+  usage?: Record<string, string[]>;
 }> = (props) => {
   const name = createUniqueId();
   const [showAll, setShowAll] = createSignal(false);
@@ -157,17 +160,28 @@ export const AccountPicker: Component<{
           </button>
         </div>
       </Show>
+      <Show when={(props.focus?.length ?? 0) > 1}>
+        <p class="text-[11px] text-zinc-500">涉及多个 registry：每个 registry 使用各自选中的账号。同一 registry 只能用一个账号（Docker 的规则），例如 ghcr.io 上两个组织需要不同 token 时无法分开。</p>
+      </Show>
       <For each={hosts()}>{(host) => {
         const known = () => KNOWN[host];
         const rows = () => props.rows.filter((r) => r.host === host);
+        const users = () => props.usage?.[host] ?? [];
         return (
           <div class="overflow-hidden rounded-md border border-zinc-800" role="radiogroup" aria-label={`${known()?.label ?? host} 账号`}>
             <div class="flex items-center gap-2 bg-zinc-950/40 px-2.5 py-1.5">
               <span class={`flex h-6 w-6 shrink-0 items-center justify-center rounded text-[10px] font-semibold uppercase ${known()?.cls ?? "bg-indigo-500/15 text-indigo-300"}`} aria-hidden="true">
                 {(known()?.label ?? host).slice(0, 2)}
               </span>
-              <span class="truncate text-xs text-zinc-200">{known()?.label ?? host}</span>
-              <Show when={known()}><span class="truncate font-mono text-[10px] text-zinc-600">{host}</span></Show>
+              <span class="flex min-w-0 flex-col">
+                <span class="flex min-w-0 items-center gap-2">
+                  <span class="truncate text-xs text-zinc-200">{known()?.label ?? host}</span>
+                  <Show when={known()}><span class="truncate font-mono text-[10px] text-zinc-600">{host}</span></Show>
+                </span>
+                <Show when={users().length}>
+                  <span class="truncate text-[10px] text-zinc-500" title={users().join("、")}>用于 {serviceUsageText(users())}</span>
+                </Show>
+              </span>
               <button type="button" class="ml-auto shrink-0 text-[11px] text-indigo-400 hover:text-indigo-300" aria-label={`为 ${host} 添加账号`} onClick={() => props.onAdd(host)}>+ 账号</button>
             </div>
             <label class={`border-t border-zinc-800/60 ${rowCls(props.selected(host) === "")}`}>
@@ -233,7 +247,7 @@ const EmptyAccounts: Component<{ text: string; onAdd: (host: string) => void; fo
 /** Frontend-proxy accounts: ones saved in this browser plus phyless server
  *  accounts. A picked server account's secret is fetched for this pull only
  *  (memory, never localStorage). Verification goes through the Worker. */
-export const FrontendAccounts: Component<{ options: PullOptionsState; focus?: string[] }> = (props) => {
+export const FrontendAccounts: Component<{ options: PullOptionsState; focus?: string[]; usage?: Record<string, string[]> }> = (props) => {
   const { value, set } = props.options;
   const [registries] = createResource(() => get<Registry[]>("/api/registries").catch(() => [] as Registry[]));
   const [editing, setEditing] = createSignal("");
@@ -373,6 +387,7 @@ export const FrontendAccounts: Component<{ options: PullOptionsState; focus?: st
           onSelect={select}
           onAdd={startAdd}
           focus={props.focus}
+          usage={props.usage}
           adding={adding() === null ? undefined : {
             host: registryCredsHost(adding()!) || "",
             editor: <AccountEditor initial={{ host: adding()!, username: "", secret: "" }} isNew onSave={(d) => save("", d)} onCancel={() => setAdding(null)} />,
@@ -387,7 +402,7 @@ export const FrontendAccounts: Component<{ options: PullOptionsState; focus?: st
 /** Server-side registry accounts (stored by phyless, shared by all users).
  *  Each registry uses one picked account or none; verification follows the
  *  pull mode: direct, or through the server proxy. */
-export const ServerAccounts: Component<{ options: PullOptionsState; focus?: string[] }> = (props) => {
+export const ServerAccounts: Component<{ options: PullOptionsState; focus?: string[]; usage?: Record<string, string[]> }> = (props) => {
   const { value, set } = props.options;
   const [registries, { refetch }] = createResource(() => get<Registry[]>("/api/registries"));
   const [editing, setEditing] = createSignal("");
@@ -479,6 +494,7 @@ export const ServerAccounts: Component<{ options: PullOptionsState; focus?: stri
           onSelect={select}
           onAdd={startAdd}
           focus={props.focus}
+          usage={props.usage}
           adding={adding() === null ? undefined : {
             host: registryCredsHost(adding()!) || "",
             editor: <AccountEditor initial={{ host: adding()!, username: "", secret: "" }} isNew onSave={(d) => save(null, d)} onCancel={() => setAdding(null)} />,

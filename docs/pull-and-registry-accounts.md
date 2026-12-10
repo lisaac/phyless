@@ -79,6 +79,7 @@ Docker Hub API（包括搜索、标签和 `/v2/auth/token` 登录）匿名时按
 - `/credentials` 接口向能执行拉取的角色返回明文密码，这是前端代理路径的必要代价（浏览器要自己向 registry 认证）；每次调用都写审计日志，响应禁止缓存。
 - 每个镜像只会用到其所在 registry 的账号，不会把一个 registry 的密码发给另一个。
 - 知道要拉哪些镜像时（升级、检查升级、自动升级、拉取镜像、新建容器、Compose），两类账号列表都只显示这些镜像所在 registry 的分组，上方注明「按镜像所在 registry 显示」，点「显示其他 N 个」可展开其余分组。相关 registry 还没有账号时也会显示该分组，便于直接添加；不知道镜像时（如输入框为空）显示全部。registry 按 Docker 规则推断：未写 registry 即 `docker.io`（`index.docker.io`、`registry-1.docker.io` 视为同一个）。
+- Compose 的 Up / Pull / Build / Update 弹窗打开时读取 `GET /api/compose/pull-plan`（与操作本身相同的解析结果：多文件合并、`.env` 替换、profiles），列出将拉取的镜像，按 registry 分组；拿不到时退回运行中容器的镜像并注明「来自现有容器」。build 服务的 FROM 基础镜像在会构建的操作中计入（Build、Up，以及项目含 build 时的 Pull / Update）。每个账号分组标出使用它的服务；涉及多个 registry 时，每个 registry 用各自选中的账号——同一 registry 只能选一个账号，例如 ghcr.io 上两个组织需要不同 token 时无法分开。
 
 ## CF Worker
 

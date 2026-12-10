@@ -1,10 +1,12 @@
-import { Component, For, Match, Show, Switch, createEffect, createSignal, on } from "solid-js";
+import { Component, For, Match, Show, Switch, createEffect, createMemo, createSignal, on } from "solid-js";
 import { createStore } from "solid-js/store";
 import { Modal } from "./Modal";
 import { Button } from "./Button";
 import { PullOptions, createPullOptions } from "./PullOptions";
 import { RemoveOldImageCheckbox } from "./RemoveOldImage";
 import { ImageRef } from "./ImageRef";
+import { ComposeImageList } from "./ComposeImageList";
+import { composeImageFocus, type ComposeImageEntry } from "./composeImages";
 import { confirmAction } from "./ConfirmModal";
 import { toast } from "./Toast";
 import { hasRole } from "../../stores/auth";
@@ -71,7 +73,7 @@ export const AutoUpdateRecord: Component<{ policy: AutoUpdatePolicy; log?: boole
 
 /** Small marker next to a container/project name; nothing without a policy.
  *  Operators can click it to open the settings dialog. */
-export const AutoUpdateBadge: Component<{ kind: AutoUpdateKind; target?: string; title?: string; images?: string[] }> = (props) => {
+export const AutoUpdateBadge: Component<{ kind: AutoUpdateKind; target?: string; title?: string; images?: string[]; composeImages?: ComposeImageEntry[] }> = (props) => {
   const p = () => autoUpdateFor(props.kind, props.target);
   const tone = () => (p()?.enabled ? toneCls(p()?.last_status) : "text-zinc-500");
   const [open, setOpen] = createSignal(false);
@@ -83,7 +85,7 @@ export const AutoUpdateBadge: Component<{ kind: AutoUpdateKind; target?: string;
           {/* Rows toggle selection on click; keep badge and dialog clicks inside. */}
           <span class="contents" onClick={(e) => e.stopPropagation()}>
             <button type="button" class={`${cls()} cursor-pointer hover:underline`} title={badgeTitle(pol())} onClick={() => setOpen(true)}>↻ 自动</button>
-            <AutoUpdateModal kind={props.kind} target={open() ? props.target! : null} title={props.title ?? props.target!} images={props.images} onClose={() => setOpen(false)} />
+            <AutoUpdateModal kind={props.kind} target={open() ? props.target! : null} title={props.title ?? props.target!} images={props.images} composeImages={props.composeImages} onClose={() => setOpen(false)} />
           </span>
         </Show>
       )}
@@ -99,6 +101,8 @@ export const AutoUpdateModal: Component<{
   title: string;
   /** Image refs of the target, for showing only their registries' accounts. */
   images?: string[];
+  /** Compose: the running services' images (what auto-upgrade checks). */
+  composeImages?: ComposeImageEntry[];
   onClose: () => void;
 }> = (props) => {
   const pull = createPullOptions();
@@ -123,6 +127,8 @@ export const AutoUpdateModal: Component<{
 
   const close = () => { pull.reset(); props.onClose(); };
   const targetImages = () => [...new Set((props.images ?? []).filter(Boolean))];
+  const compose = () => (props.kind === "compose" ? props.composeImages : undefined);
+  const focus = createMemo(() => { const c = compose(); return c ? composeImageFocus(c) : undefined; });
 
   const schedulePayload = (): Schedule => {
     const s = sched;
@@ -157,11 +163,22 @@ export const AutoUpdateModal: Component<{
   return (
     <Modal open={!!props.target} onClose={close} title={`自动升级 — ${props.title}`}>
       <div class="space-y-3 text-xs text-zinc-300">
-        <Show when={targetImages().length}>
-          <div>
-            <div class="mb-1 text-zinc-500">镜像</div>
-            <div class="space-y-0.5"><For each={targetImages()}>{(img) => <ImageRef image={img} class="block" />}</For></div>
-          </div>
+        <Show when={compose()} fallback={
+          <Show when={targetImages().length}>
+            <div>
+              <div class="mb-1 text-zinc-500">镜像</div>
+              <div class="space-y-0.5"><For each={targetImages()}>{(img) => <ImageRef image={img} class="block" />}</For></div>
+            </div>
+          </Show>
+        }>
+          {(c) => (
+            <div>
+              <div class="mb-1 text-zinc-500" title="自动升级只检查运行中的服务">镜像（运行中的服务）</div>
+              <Show when={c().length} fallback={<p class="text-zinc-500">项目没有运行中的服务</p>}>
+                <ComposeImageList entries={c()} />
+              </Show>
+            </div>
+          )}
         </Show>
         <label class="flex items-center gap-2">
           <input type="checkbox" checked={enabled()} onChange={(e) => setEnabled(e.currentTarget.checked)} />
@@ -225,7 +242,7 @@ export const AutoUpdateModal: Component<{
 
         <div>
           <div class="mb-1 text-zinc-500">拉取方式（定时任务在服务端执行，不支持浏览器代理）</div>
-          <PullOptions options={pull} images={props.images} />
+          <PullOptions options={pull} images={focus()?.refs ?? props.images} usage={focus()?.usage} />
         </div>
 
         <Show when={mode() === "update"}>
