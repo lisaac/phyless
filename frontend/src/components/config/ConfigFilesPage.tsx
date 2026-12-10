@@ -6,10 +6,11 @@ import { Button, PageHeader } from "../shared/Button";
 import { UploadStatusWidget } from "../shared/UploadStatusWidget";
 import { queued } from "../../stores/taskQueue";
 import { confirmOpenText, fetchTextFile, saveGuarded, withForce } from "../../api/textFile";
-import { streamDownload, fmtBytes } from "../../api/download";
+import { streamDownload } from "../../api/download";
 import { toast } from "../shared/Toast";
 import { hasRole } from "../../stores/auth";
 import { canSaveFile, createLatestFileRequest } from "../../stores/latestFile";
+import { fmt } from "../../i18n";
 
 // pick CodeMirror language from extension
 function langFor(name: string): "yaml" | "json" | "text" {
@@ -165,7 +166,7 @@ export const ConfigFilesPage: Component = () => {
         active={downloadState().active}
         label="下载"
         filename={downloadState().filename}
-        bytesLabel={fmtBytes(downloadState().bytes)}
+        bytesLabel={fmt.bytes(downloadState().bytes)}
         done={downloadState().done}
         error={downloadState().error}
         onClose={() => { downloadGeneration++; downloadController?.abort(); setDownloadState((s) => ({ ...s, active: false })); }}

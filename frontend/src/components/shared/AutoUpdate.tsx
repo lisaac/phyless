@@ -15,6 +15,7 @@ import {
   AUTO_STATUS_LABEL, UPDATE_STATUS_LABEL, WEEKDAYS, autoUpdateFor, statusTone, deleteAutoUpdate, runAutoUpdate, saveAutoUpdate, scheduleLabel,
   type AutoUpdateKind, type AutoUpdatePolicy, type Schedule, type ScheduleKind,
 } from "../../stores/autoUpdate";
+import { fmt } from "../../i18n";
 
 // The one auto-update UI for containers and Compose projects: a header badge,
 // the settings dialog and the run/update record shared with the global page.
@@ -22,7 +23,7 @@ import {
 
 const inputCls = "min-w-0 border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs outline-none transition-colors focus:border-indigo-500";
 
-export const fmtTime = (iso?: string) => (iso ? new Date(iso).toLocaleString() : "");
+export const fmtTime = (iso?: string) => (iso ? fmt.dateTime(Date.parse(iso), "full") : "");
 
 const TONE_CLS = { bad: "text-red-400", warn: "text-amber-400", ok: "text-emerald-400" };
 export const toneCls = (s?: string) => TONE_CLS[statusTone(s)];

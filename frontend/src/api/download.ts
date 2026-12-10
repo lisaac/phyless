@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js";
 import { backendFetch, getToken, readSignal, setToken } from "./client";
+import { fmt } from "../i18n";
 
 export const DOWNLOAD_FALLBACK_LIMIT = 64 * 1024 * 1024;
 
@@ -11,13 +12,6 @@ interface WritableFile {
 
 interface SavePickerWindow extends Window {
   showSaveFilePicker?: (options?: { suggestedName?: string }) => Promise<{ createWritable(): Promise<WritableFile> }>;
-}
-
-export function fmtBytes(n: number): string {
-  if (n >= 1e9) return `${(n / 1e9).toFixed(1)} GB`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(1)} MB`;
-  if (n >= 1e3) return `${(n / 1e3).toFixed(0)} KB`;
-  return `${n} B`;
 }
 
 // Streams a GET response to the native save picker when available, otherwise
@@ -96,7 +90,7 @@ export async function streamDownload(
     let total = 0;
     const declared = Number(res.headers.get("Content-Length"));
     if (!writable && Number.isFinite(declared) && declared > DOWNLOAD_FALLBACK_LIMIT) {
-      throw new Error(`文件超过浏览器回退下载上限 ${fmtBytes(DOWNLOAD_FALLBACK_LIMIT)}`);
+      throw new Error(`文件超过浏览器回退下载上限 ${fmt.bytes(DOWNLOAD_FALLBACK_LIMIT)}`);
     }
     for (;;) {
       const { done, value } = await reader.read();
@@ -104,7 +98,7 @@ export async function streamDownload(
       total += value.length;
       if (writable) await writable.write(value);
       else {
-        if (total > DOWNLOAD_FALLBACK_LIMIT) throw new Error(`文件超过浏览器回退下载上限 ${fmtBytes(DOWNLOAD_FALLBACK_LIMIT)}`);
+        if (total > DOWNLOAD_FALLBACK_LIMIT) throw new Error(`文件超过浏览器回退下载上限 ${fmt.bytes(DOWNLOAD_FALLBACK_LIMIT)}`);
         chunks.push(value);
       }
       onProgress(total);

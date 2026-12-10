@@ -1,5 +1,7 @@
 import { Component, Match, Switch } from "solid-js";
-import { cycleTheme, mode, themeLabel, type ThemeMode } from "../../stores/theme";
+import { mode, setTheme, THEME_ORDER, type ThemeMode } from "../../stores/theme";
+import { t } from "../../i18n";
+import { PrefToggle } from "./PrefToggle";
 
 // 15px icon for a theme mode (sun / moon / half-filled circle = auto); the current one by default.
 export const ThemeIcon: Component<{ mode?: ThemeMode }> = (p) => {
@@ -26,13 +28,13 @@ export const ThemeIcon: Component<{ mode?: ThemeMode }> = (p) => {
 
 /** The one theme toggle (sidebar header, login card): cycles 自动 → 日间 → 夜间. */
 export const ThemeButton: Component = () => (
-  <button
-    type="button"
-    title={themeLabel()}
-    aria-label={themeLabel()}
-    class="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 transition-colors"
-    onClick={cycleTheme}
+  <PrefToggle
+    value={mode()}
+    order={THEME_ORDER}
+    onChange={setTheme}
+    name={t("common.pref.theme")}
+    label={(m) => t(`common.pref.themeMode.${m}`)}
   >
     <ThemeIcon />
-  </button>
+  </PrefToggle>
 );

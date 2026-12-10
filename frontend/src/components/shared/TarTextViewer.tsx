@@ -6,7 +6,7 @@ import { toast } from "./Toast";
 import { confirmAction } from "./ConfirmModal";
 import { fetchTarText, MAX_VIEW_BYTES, type TarText } from "../../api/textFile";
 import type { TarMeta } from "../../api/dockerTar";
-import { fmtBytes } from "../../api/download";
+import { fmt } from "../../i18n";
 
 const langOf = (p: string) => (/\.ya?ml$/i.test(p) ? "yaml" : /\.json$/i.test(p) ? "json" : "text");
 
@@ -96,7 +96,7 @@ export const TarTextViewer: Component<{
             <>
               <Show when={t().truncated}>
                 <p class="mb-2 text-xs text-amber-500">
-                  文件 {fmtBytes(t().size)}，仅显示前 {fmtBytes(MAX_VIEW_BYTES)}{props.onSave ? "，已禁用编辑以免截断覆盖原文件" : ""}
+                  文件 {fmt.bytes(t().size)}，仅显示前 {fmt.bytes(MAX_VIEW_BYTES)}{props.onSave ? "，已禁用编辑以免截断覆盖原文件" : ""}
                 </p>
               </Show>
               <div class="h-[70vh]">

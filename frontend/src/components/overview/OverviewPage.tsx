@@ -1,6 +1,5 @@
 import { Component, For, Show, createEffect, createMemo, createSignal, onMount, onCleanup } from "solid-js";
 import { useNavigate } from "@solidjs/router";
-import { fmtBytes } from "../../api/download";
 import { createPollingResource, createResourceStore, settled } from "../../stores/resource";
 import { REFRESH_EVENT } from "../../stores/refresh";
 import { engineName, refreshSystemInfo, systemInfo } from "../../stores/systemInfo";
@@ -17,6 +16,7 @@ import { Tabs } from "../shared/Tabs";
 import { DiskTile } from "./DiskTile";
 import { Tile } from "./Tile";
 import type { ContainerSummary } from "../../types";
+import { fmt } from "../../i18n";
 
 // Canvas strokes: 500-level tints read on both the dark and the light theme.
 const BLUE = "#3b82f6", GREEN = "#10b981", VIOLET = "#8b5cf6", AMBER = "#f59e0b";
@@ -124,7 +124,7 @@ export const OverviewPage: Component = () => {
       { label: "操作系统", value: info.operating_system || "—" },
       { label: "内核", value: info.kernel_version || "—" },
       { label: "CPU", value: info.n_cpu ? `${info.n_cpu} 核` : "—" },
-      { label: "总内存", value: info.mem_total ? fmtBytes(info.mem_total) : "—" },
+      { label: "总内存", value: info.mem_total ? fmt.bytes(info.mem_total) : "—" },
       { label: `${name} 协程`, value: String(info.n_goroutines) },
       { label: "打开文件数", value: String(info.n_fds) },
       { label: "存储驱动", value: info.storage_driver || "—" },
@@ -171,7 +171,7 @@ export const OverviewPage: Component = () => {
           >{spark(hostRings.cpu, BLUE)}</Tile>
           <Tile
             label="内存"
-            value={<><span>{now() ? fmtBytes(now()!.mem) : "—"}</span><Show when={info()?.mem_total}><span class="text-xs text-zinc-500">/ {fmtBytes(info()!.mem_total)}</span></Show></>}
+            value={<><span>{now() ? fmt.bytes(now()!.mem) : "—"}</span><Show when={info()?.mem_total}><span class="text-xs text-zinc-500">/ {fmt.bytes(info()!.mem_total)}</span></Show></>}
             bar={<Meter frac={memLoad()} class={levelBg(memLoad())} />}
           >{spark(hostRings.mem, GREEN)}</Tile>
           <Tile label="网络" value={now() ? <><span class="whitespace-nowrap">↓ {fmtRate(now()!.rx)}</span><span class="whitespace-nowrap">↑ {fmtRate(now()!.tx)}</span></> : "—"}>
@@ -238,7 +238,7 @@ export const OverviewPage: Component = () => {
                   <span class="w-32 shrink-0 truncate text-zinc-200 sm:w-48">{names().get(t.id) || t.id.slice(0, 12)}</span>
                   <div class="min-w-0 flex-1"><Meter frac={t.v / (top()[0].v || 1)} class={TOP_BAR[topBy()]} /></div>
                   <Show when={topBy() === "net"} fallback={
-                    <span class="w-20 shrink-0 text-right font-mono text-xs text-zinc-300">{topBy() === "cpu" ? fmtCpu(t.v) : fmtBytes(t.v)}</span>
+                    <span class="w-20 shrink-0 text-right font-mono text-xs text-zinc-300">{topBy() === "cpu" ? fmtCpu(t.v) : fmt.bytes(t.v)}</span>
                   }>
                     {/* Two short lines fit a phone row; one "↓ … ↑ …" line would not. */}
                     <span class="w-24 shrink-0 text-right font-mono text-[11px] leading-4 text-zinc-300">

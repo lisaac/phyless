@@ -5,6 +5,7 @@ import { createListView, SearchBox, LoadMore } from "../shared/ListView";
 import { TimeRangePicker, appendTimeRange, presetRange, type TimeRange } from "../shared/TimeRangePicker";
 import { createResourceStore } from "../../stores/resource";
 import type { AuditEntry } from "../../types";
+import { fmt } from "../../i18n";
 
 // Same look as EventsPage. Backend returns the newest ≤1000 entries
 // (audit.DefaultMaxEntries) within ?since/until.
@@ -90,7 +91,7 @@ export const AuditPage: Component = () => {
         <For each={view.visible()}>
           {(e) => (
             <div class="flex flex-wrap items-baseline gap-x-3 border-b border-zinc-900 px-3 py-1.5 hover:bg-white/[0.03] sm:flex-nowrap">
-              <span class="shrink-0 text-zinc-500 sm:w-28" title={new Date(e.time).toLocaleString()}>{fmtTime(Date.parse(e.time))}</span>
+              <span class="shrink-0 text-zinc-500 sm:w-28" title={fmt.dateTime(Date.parse(e.time), "full")}>{fmtTime(Date.parse(e.time))}</span>
               <span class={`w-10 shrink-0 ${TYPE_COLOR[typeOf(e)]}`}>{TYPE_LABEL[typeOf(e)]}</span>
               <span class={`w-32 shrink-0 truncate ${actionColor(e.action)}`} title={e.action}>{verb(e)}</span>
               <span class="shrink-0 truncate text-zinc-400 sm:w-20" title={e.user}>{e.user}</span>

@@ -1,0 +1,292 @@
+{
+  "files": {
+    "src/api/convert.ts": {
+      "cjk": 11,
+      "api": 0
+    },
+    "src/api/dockerTar.ts": {
+      "cjk": 2,
+      "api": 0
+    },
+    "src/api/download.ts": {
+      "cjk": 3,
+      "api": 0
+    },
+    "src/api/fileSources.ts": {
+      "cjk": 8,
+      "api": 0
+    },
+    "src/api/imageLoadStream.ts": {
+      "cjk": 5,
+      "api": 0
+    },
+    "src/api/registryPull.ts": {
+      "cjk": 33,
+      "api": 0
+    },
+    "src/api/registrySearch.ts": {
+      "cjk": 23,
+      "api": 0
+    },
+    "src/api/selfRestart.ts": {
+      "cjk": 7,
+      "api": 0
+    },
+    "src/api/textFile.ts": {
+      "cjk": 7,
+      "api": 0
+    },
+    "src/api/ws.ts": {
+      "cjk": 1,
+      "api": 0
+    },
+    "src/components/compose/ComposeActionModal.tsx": {
+      "cjk": 22,
+      "api": 0
+    },
+    "src/components/compose/ComposeDetailPage.tsx": {
+      "cjk": 41,
+      "api": 0
+    },
+    "src/components/compose/ComposeListPage.tsx": {
+      "cjk": 71,
+      "api": 0
+    },
+    "src/components/compose/ComposeSettingsModal.tsx": {
+      "cjk": 10,
+      "api": 0
+    },
+    "src/components/compose/RegisterComposeModal.tsx": {
+      "cjk": 35,
+      "api": 0
+    },
+    "src/components/compose/composeShared.tsx": {
+      "cjk": 15,
+      "api": 0
+    },
+    "src/components/config/ConfigFilesPage.tsx": {
+      "cjk": 16,
+      "api": 0
+    },
+    "src/components/containers/CheckUpdatesModal.tsx": {
+      "cjk": 7,
+      "api": 0
+    },
+    "src/components/containers/ConsoleModal.tsx": {
+      "cjk": 6,
+      "api": 0
+    },
+    "src/components/containers/ContainerDetailPage.tsx": {
+      "cjk": 81,
+      "api": 0
+    },
+    "src/components/containers/ContainerListPage.tsx": {
+      "cjk": 35,
+      "api": 0
+    },
+    "src/components/containers/ContainerRow.tsx": {
+      "cjk": 31,
+      "api": 0
+    },
+    "src/components/containers/ContainerStats.tsx": {
+      "cjk": 7,
+      "api": 0
+    },
+    "src/components/containers/ContainerStatus.tsx": {
+      "cjk": 10,
+      "api": 0
+    },
+    "src/components/containers/ContainerTerminal.tsx": {
+      "cjk": 1,
+      "api": 0
+    },
+    "src/components/containers/CopyToContainerModal.tsx": {
+      "cjk": 8,
+      "api": 0
+    },
+    "src/components/containers/CreateContainerModal.tsx": {
+      "cjk": 4,
+      "api": 0
+    },
+    "src/components/containers/CreateContainerModalContent.tsx": {
+      "cjk": 98,
+      "api": 0
+    },
+    "src/components/containers/ImportContainerModal.tsx": {
+      "cjk": 7,
+      "api": 0
+    },
+    "src/components/containers/UpdateBadge.tsx": {
+      "cjk": 4,
+      "api": 0
+    },
+    "src/components/containers/UpgradeContainerModal.tsx": {
+      "cjk": 27,
+      "api": 0
+    },
+    "src/components/containers/UsageLine.tsx": {
+      "cjk": 2,
+      "api": 0
+    },
+    "src/components/containers/containerActions.ts": {
+      "cjk": 24,
+      "api": 0
+    },
+    "src/components/containers/containerForm.ts": {
+      "cjk": 26,
+      "api": 0
+    },
+    "src/components/events/EventsPage.tsx": {
+      "cjk": 15,
+      "api": 0
+    },
+    "src/components/images/ImageListPage.tsx": {
+      "cjk": 82,
+      "api": 0
+    },
+    "src/components/images/RemoteImageSearch.tsx": {
+      "cjk": 54,
+      "api": 0
+    },
+    "src/components/networks/NetworkListPage.tsx": {
+      "cjk": 28,
+      "api": 0
+    },
+    "src/components/overview/CleanupModal.tsx": {
+      "cjk": 35,
+      "api": 0
+    },
+    "src/components/overview/DiskTile.tsx": {
+      "cjk": 14,
+      "api": 0
+    },
+    "src/components/overview/OverviewPage.tsx": {
+      "cjk": 63,
+      "api": 0
+    },
+    "src/components/podman/PodListPage.tsx": {
+      "cjk": 28,
+      "api": 0
+    },
+    "src/components/podman/QuadletListPage.tsx": {
+      "cjk": 27,
+      "api": 0
+    },
+    "src/components/settings/AuditPage.tsx": {
+      "cjk": 14,
+      "api": 0
+    },
+    "src/components/settings/AutoUpdatesPage.tsx": {
+      "cjk": 20,
+      "api": 0
+    },
+    "src/components/settings/DockerSettingsPage.tsx": {
+      "cjk": 37,
+      "api": 0
+    },
+    "src/components/settings/UsersPage.tsx": {
+      "cjk": 21,
+      "api": 0
+    },
+    "src/components/shared/AutoUpdate.tsx": {
+      "cjk": 49,
+      "api": 0
+    },
+    "src/components/shared/CodeEditor.tsx": {
+      "cjk": 86,
+      "api": 0
+    },
+    "src/components/shared/ComposeImageList.tsx": {
+      "cjk": 10,
+      "api": 0
+    },
+    "src/components/shared/FileBrowser.tsx": {
+      "cjk": 46,
+      "api": 0
+    },
+    "src/components/shared/FilesWindowPage.tsx": {
+      "cjk": 7,
+      "api": 0
+    },
+    "src/components/shared/ImageRef.tsx": {
+      "cjk": 4,
+      "api": 0
+    },
+    "src/components/shared/Inspect.tsx": {
+      "cjk": 14,
+      "api": 0
+    },
+    "src/components/shared/LayerTable.tsx": {
+      "cjk": 13,
+      "api": 0
+    },
+    "src/components/shared/ListView.tsx": {
+      "cjk": 13,
+      "api": 0
+    },
+    "src/components/shared/LogsView.tsx": {
+      "cjk": 5,
+      "api": 0
+    },
+    "src/components/shared/PathPicker.tsx": {
+      "cjk": 1,
+      "api": 0
+    },
+    "src/components/shared/PermissionModal.tsx": {
+      "cjk": 14,
+      "api": 0
+    },
+    "src/components/shared/PullOptions.tsx": {
+      "cjk": 27,
+      "api": 0
+    },
+    "src/components/shared/RegistryAccounts.tsx": {
+      "cjk": 78,
+      "api": 0
+    },
+    "src/components/shared/RemoveOldImage.tsx": {
+      "cjk": 2,
+      "api": 0
+    },
+    "src/components/shared/TarTextViewer.tsx": {
+      "cjk": 15,
+      "api": 0
+    },
+    "src/components/shared/TimeRangePicker.tsx": {
+      "cjk": 6,
+      "api": 0
+    },
+    "src/components/shared/UploadStatusWidget.tsx": {
+      "cjk": 7,
+      "api": 0
+    },
+    "src/components/shared/composeImages.ts": {
+      "cjk": 7,
+      "api": 0
+    },
+    "src/components/volumes/VolumeListPage.tsx": {
+      "cjk": 24,
+      "api": 0
+    },
+    "src/stores/alerts.ts": {
+      "cjk": 9,
+      "api": 0
+    },
+    "src/stores/autoUpdate.ts": {
+      "cjk": 30,
+      "api": 0
+    },
+    "src/stores/browserPull.ts": {
+      "cjk": 55,
+      "api": 0
+    },
+    "src/stores/taskQueue.ts": {
+      "cjk": 88,
+      "api": 0
+    },
+    "src/stores/updateCheck.ts": {
+      "cjk": 19,
+      "api": 0
+    }
+  }
+}

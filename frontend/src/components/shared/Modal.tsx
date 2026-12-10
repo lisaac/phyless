@@ -1,4 +1,5 @@
 import { Component, JSX, Show, createEffect, onCleanup } from "solid-js";
+import { t } from "../../i18n";
 
 export const Modal: Component<{
   open: boolean;
@@ -38,7 +39,7 @@ export const Modal: Component<{
             <button
               class="p-1 text-zinc-500 transition-colors hover:text-zinc-200"
               onClick={props.onClose}
-              aria-label="关闭"
+              aria-label={t("common.action.close")}
             >
               ✕
             </button>

@@ -4,7 +4,7 @@ import { get, imageInspectUrl, isApiNotFound } from "../../api/client";
 import { inspectToRunCmd } from "../../api/inspect";
 import { entriesFromContainers } from "../shared/composeImages";
 import { confirmOpenText, fetchTextFile, saveGuarded, withForce } from "../../api/textFile";
-import { streamDownload, fmtBytes } from "../../api/download";
+import { streamDownload } from "../../api/download";
 import { createResourceStore, settled } from "../../stores/resource";
 import { canSaveFile, createLatestFileRequest } from "../../stores/latestFile";
 import { createTabState, removeTab, setTabLabel } from "../../stores/tabs";
@@ -30,6 +30,7 @@ import { ComposeActionModal, isComposeRunning, requestComposeAction, type Compos
 import { queued } from "../../stores/taskQueue";
 import type { ComposeProject, ContainerSummary } from "../../types";
 import { JsonView } from "../shared/JsonView";
+import { fmt } from "../../i18n";
 
 type Tab = "info" | "inspect" | "files" | "logs";
 const TABS: { key: Tab; label: string }[] = [
@@ -432,7 +433,7 @@ export const ComposeDetailPage: Component = () => {
         active={downloadState().active}
         label="下载"
         filename={downloadState().filename}
-        bytesLabel={fmtBytes(downloadState().bytes)}
+        bytesLabel={fmt.bytes(downloadState().bytes)}
         done={downloadState().done}
         error={downloadState().error}
         onClose={() => { downloadGeneration++; downloadController?.abort(); setDownloadState((s) => ({ ...s, active: false })); }}

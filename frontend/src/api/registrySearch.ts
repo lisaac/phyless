@@ -1,5 +1,6 @@
 import { backendFetch, getToken } from "./client";
 import { authorizedGet, credsFor, parseImageRef, proxied, proxiedGet, readBounded, registryResponseError, type Creds, type RegistryCreds } from "./registryPull";
+import { fmt } from "../i18n";
 
 /** Where remote lookups go — the same path the chosen pull mode uses. */
 export type RemoteRoute =
@@ -283,8 +284,7 @@ function checkedRef(ref: string) {
 
 /** "latest" first, then natural version order, newest first. */
 export function sortTagNames(names: string[]): string[] {
-  const collator = new Intl.Collator(undefined, { numeric: true });
-  return [...names].sort((a, b) => (b === "latest" ? 1 : 0) - (a === "latest" ? 1 : 0) || collator.compare(b, a));
+  return [...names].sort((a, b) => (b === "latest" ? 1 : 0) - (a === "latest" ? 1 : 0) || fmt.compare(b, a));
 }
 
 /** Hub's own tag API: newest first, sizes, platforms, server-side name filter. */

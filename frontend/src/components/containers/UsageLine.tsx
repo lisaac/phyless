@@ -1,6 +1,6 @@
 import { Component } from "solid-js";
-import { fmtBytes } from "../../api/download";
 import { fmtCpu, fmtRate, fmtShort, levelBg, levelStep, memFrac } from "../../stores/stats";
+import { fmt } from "../../i18n";
 
 // An 8-step vertical gauge the height of a digit, sitting on the text
 // baseline (an inline-block with no text aligns its bottom there) — block
@@ -33,7 +33,7 @@ export const UsageLine: Component<{
   const title = () => [
     p.label,
     `CPU ${fmtCpu(p.u.cpu)}`,
-    `内存 ${fmtBytes(p.u.mem)}${p.u.limit ? ` / ${fmtBytes(p.u.limit)}` : ""}`,
+    `内存 ${fmt.bytes(p.u.mem)}${p.u.limit ? ` / ${fmt.bytes(p.u.limit)}` : ""}`,
     `网络 ↓ ${fmtRate(p.u.rx)} ↑ ${fmtRate(p.u.tx)}`,
   ].filter(Boolean).join("\n");
   return (

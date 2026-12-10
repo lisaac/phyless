@@ -1,11 +1,11 @@
 import { batch, createRoot, createSignal, getOwner, on, onCleanup, createEffect } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { connectWS } from "../api/ws";
-import { fmtBytes } from "../api/download";
 import { dockerServerEpoch } from "./dockerServer";
 import { autoRefresh, refreshSeconds } from "./refresh";
 import { settled } from "./resource";
 import { systemInfo } from "./systemInfo";
+import { fmt } from "../i18n";
 
 // Live usage of every running container from one /ws/stats socket shared by
 // the whole tab: opened while a consumer (useContainerStats) is mounted and
@@ -176,7 +176,7 @@ createRoot(() => createEffect(on(dockerServerEpoch, () => {
 
 // ── Formatting ────────────────────────────────────────────────────────────
 export const fmtCpu = (v: number) => `${v.toFixed(v < 10 ? 1 : 0)}%`;
-export const fmtRate = (bytesPerSec: number) => `${fmtBytes(Math.round(bytesPerSec))}/s`;
+export const fmtRate = (bytesPerSec: number) => `${fmt.bytes(Math.round(bytesPerSec))}/s`;
 /** Σcpu/Σmem/Σrx/Σtx of the given containers that have a sample, or undefined if none. */
 export function sumUsage(ids: readonly string[]) {
   let cpu = 0, mem = 0, rx = 0, tx = 0, n = 0;

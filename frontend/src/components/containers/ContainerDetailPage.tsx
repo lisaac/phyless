@@ -40,6 +40,7 @@ import { LayerTable } from "../shared/LayerTable";
 import { Modal } from "../shared/Modal";
 import { Button } from "../shared/Button";
 import { settled } from "../../stores/resource";
+import { fmt } from "../../i18n";
 
 // ── Design tokens ──────────────────────────────────────────────────────────────
 // Labels: system-ui (zinc-500, uppercase, 10px)
@@ -122,7 +123,7 @@ const EditableKV: Component<{
 
 function fmtTime(unix: number): string {
   if (!unix) return "—";
-  return new Date(unix * 1000).toLocaleString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return fmt.dateTime(unix * 1000, "short");
 }
 
 function fmtSince(isoStr: string | undefined, now: number, suffix = ""): string {

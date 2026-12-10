@@ -4,7 +4,7 @@ import { get } from "../../api/client";
 import { cpuPercent, memUsageMB, memLimitMB, networkBytes, networkRates, type NetworkSample } from "../../api/stats";
 import { Sparkline } from "./Sparkline";
 import { settled } from "../../stores/resource";
-import { fmtBytes } from "../../api/download";
+import { fmt } from "../../i18n";
 
 export const ContainerStats: Component<{ id: string }> = (props) => {
   const [cpu, setCpu] = createSignal<number[]>([]);
@@ -66,11 +66,11 @@ export const ContainerStats: Component<{ id: string }> = (props) => {
           <Sparkline data={mem()} color="#34d399" />
         </div>
         <div>
-          <div class="mb-1 text-xs text-zinc-500">网络↓ <span class="text-zinc-200">{fmtBytes(cur().rx)}/s</span></div>
+          <div class="mb-1 text-xs text-zinc-500">网络↓ <span class="text-zinc-200">{fmt.bytes(cur().rx)}/s</span></div>
           <Sparkline data={rxArr()} color="#a78bfa" />
         </div>
         <div>
-          <div class="mb-1 text-xs text-zinc-500">网络↑ <span class="text-zinc-200">{fmtBytes(cur().tx)}/s</span></div>
+          <div class="mb-1 text-xs text-zinc-500">网络↑ <span class="text-zinc-200">{fmt.bytes(cur().tx)}/s</span></div>
           <Sparkline data={txArr()} color="#f59e0b" />
         </div>
       </div>

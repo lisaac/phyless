@@ -5,12 +5,11 @@ import {
   type RegistryRepository, type RegistryTag, type RemoteRoute, type TagDetails,
 } from "../../api/registrySearch";
 import { credsFor } from "../../api/registryPull";
-import { fmtBytes } from "../../api/download";
 import { fmtRelTime } from "../containers/containerActions";
 import { validWorkerUrl } from "../../stores/browserPullSettings";
+import { fmt } from "../../i18n";
 
 const TAG_STEP = 50;
-const compact = new Intl.NumberFormat("zh-CN", { notation: "compact", maximumFractionDigits: 1 });
 
 // One debounced, abortable, time-limited request per effect run. Results are
 // applied only while the run is current, even if fetch ignores the signal.
@@ -299,7 +298,7 @@ export const RemoteImageSearch: Component<{
             <div class={`min-h-0 flex-col border-zinc-800 sm:flex sm:border-r ${tagsPane() ? "hidden" : "flex"}`}>
               <div class="flex h-9 shrink-0 items-center justify-between border-b border-zinc-800 bg-zinc-900/60 px-3 text-[11px] text-zinc-500">
                 <span>Docker Hub 仓库</span>
-                <Show when={repoTotal() > 0}><span>{compact.format(repoTotal())} 个结果</span></Show>
+                <Show when={repoTotal() > 0}><span>{fmt.compact(repoTotal())} 个结果</span></Show>
               </div>
               <div class={`min-h-0 flex-1 overflow-y-auto transition-opacity ${repoLoading() && repos().length ? "opacity-50" : ""}`}>
                 <Show when={repoError()}><ErrorLine message={repoError()} onRetry={() => setRepoAttempt((n) => n + 1)} /></Show>
@@ -326,8 +325,8 @@ export const RemoteImageSearch: Component<{
                       </Show>
                     </span>
                     <span class="mt-1 flex gap-3 text-[11px] text-zinc-500">
-                      <span title="Stars">★ {compact.format(item.stars)}</span>
-                      <span title="下载次数">↓ {compact.format(item.pulls)}</span>
+                      <span title="Stars">★ {fmt.compact(item.stars)}</span>
+                      <span title="下载次数">↓ {fmt.compact(item.pulls)}</span>
                     </span>
                     <Show when={item.description}>
                       <span class="mt-1 line-clamp-2 text-[11px] leading-4 text-zinc-500">{item.description}</span>
@@ -415,7 +414,7 @@ export const RemoteImageSearch: Component<{
                             <span class="shrink-0 rounded border border-sky-500/30 bg-sky-500/10 px-1.5 text-[10px] leading-4 text-sky-300">本地已有</span>
                           </Show>
                           <Show when={updated()}>
-                            <span class="ml-auto shrink-0 text-[11px] tabular-nums text-zinc-500" title={new Date(updated()! * 1000).toLocaleString()}>{fmtRelTime(updated()!)}</span>
+                            <span class="ml-auto shrink-0 text-[11px] tabular-nums text-zinc-500" title={fmt.dateTime(updated()! * 1000, "full")}>{fmtRelTime(updated()!)}</span>
                           </Show>
                         </span>
                         <Show when={pending()}>
@@ -427,7 +426,7 @@ export const RemoteImageSearch: Component<{
                             <Show when={platforms().length > 4}>
                               <span class="shrink-0 text-[10px]" title={platforms().join(", ")}>+{platforms().length - 4}</span>
                             </Show>
-                            <Show when={size()}><span class="ml-auto shrink-0 pl-2 tabular-nums">{fmtBytes(size()!)}</span></Show>
+                            <Show when={size()}><span class="ml-auto shrink-0 pl-2 tabular-nums">{fmt.bytes(size()!)}</span></Show>
                           </span>
                         </Show>
                       </button>

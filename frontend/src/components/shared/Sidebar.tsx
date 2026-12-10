@@ -2,6 +2,8 @@ import { Component, For, Show } from "solid-js";
 import { A, useNavigate } from "@solidjs/router";
 import { currentUser, doLogout, hasRole } from "../../stores/auth";
 import { ThemeButton } from "./ThemeIcon";
+import { LocaleButton } from "./LocaleButton";
+import { t, type Key } from "../../i18n";
 import { Logo } from "./Logo";
 import { engine, engineName, isPodman, systemInfo } from "../../stores/systemInfo";
 import { unread } from "../../stores/alerts";
@@ -9,24 +11,26 @@ import { unread } from "../../stores/alerts";
 // Flat list kept as the single source of truth for path→label lookups
 // (stores/tabs.ts builds its labelFor() map from this + adminLinks) — the
 // Sidebar's own rendering below groups a subset of these under "Docker"
-// without needing a second data structure to keep in sync.
-export const mainLinks = [
-  { to: "/overview",   label: "总览" },
-  { to: "/containers", label: "容器" },
-  { to: "/compose",    label: "Compose" },
-  { to: "/images",     label: "镜像" },
-  { to: "/networks",   label: "网络" },
-  { to: "/volumes",    label: "存储卷" },
-  { to: "/pods",       label: "Pod" },
-  { to: "/quadlets",   label: "Quadlet" },
-  { to: "/events",     label: "事件" },
-  { to: "/config",     label: "本机配置" },
-  { to: "/auto-updates", label: "自动升级" },
+// without needing a second data structure to keep in sync. Labels are
+// dictionary keys, translated at render time.
+export interface NavLink { to: string; label: Key; }
+export const mainLinks: NavLink[] = [
+  { to: "/overview",   label: "nav.link.overview" },
+  { to: "/containers", label: "nav.link.containers" },
+  { to: "/compose",    label: "nav.link.compose" },
+  { to: "/images",     label: "nav.link.images" },
+  { to: "/networks",   label: "nav.link.networks" },
+  { to: "/volumes",    label: "nav.link.volumes" },
+  { to: "/pods",       label: "nav.link.pods" },
+  { to: "/quadlets",   label: "nav.link.quadlets" },
+  { to: "/events",     label: "nav.link.events" },
+  { to: "/config",     label: "nav.link.config" },
+  { to: "/auto-updates", label: "nav.link.autoUpdates" },
 ];
-export const adminLinks = [
-  { to: "/settings/docker",     label: "Docker 连接" },
-  { to: "/settings/users",      label: "用户管理" },
-  { to: "/settings/audit",      label: "审计日志" },
+export const adminLinks: NavLink[] = [
+  { to: "/settings/docker",     label: "nav.link.dockerSettings" },
+  { to: "/settings/users",      label: "nav.link.users" },
+  { to: "/settings/audit",      label: "nav.link.audit" },
 ];
 
 const DOCKER_PATHS = new Set(["/containers", "/compose", "/images", "/networks", "/volumes", "/pods", "/quadlets", "/events"]);
@@ -57,12 +61,13 @@ export const Sidebar: Component<{ onClose?: () => void }> = (props) => {
           <span class="text-sm font-semibold text-zinc-100">phyless</span>
         </div>
         <div class="flex items-center gap-1">
+          <LocaleButton />
           <ThemeButton />
           <Show when={props.onClose}>
             <button
               class="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 transition-colors"
               onClick={props.onClose}
-              aria-label="关闭菜单"
+              aria-label={t("nav.sidebar.closeMenu")}
             >
               ✕
             </button>
@@ -73,7 +78,7 @@ export const Sidebar: Component<{ onClose?: () => void }> = (props) => {
       {/* Main nav */}
       <div class="flex-1 overflow-y-auto py-1">
         <A href={overviewLink.to} replace class={linkCls} activeClass={activeCls} onClick={() => props.onClose?.()}>
-          {overviewLink.label}
+          {t(overviewLink.label)}
         </A>
 
         <div class="mx-4 mt-4 mb-1 border-t border-zinc-800 pt-3 text-[10px] font-medium uppercase tracking-widest text-zinc-500">
@@ -89,9 +94,9 @@ export const Sidebar: Component<{ onClose?: () => void }> = (props) => {
               activeClass={activeCls}
               onClick={() => props.onClose?.()}
             >
-              {l.label}
+              {t(l.label)}
               <Show when={l.to === "/events" && unread()}>
-                <span class="ml-auto min-w-[18px] border border-red-900/50 bg-red-950/20 px-1 text-center text-[10px] font-semibold leading-4 text-red-400" title={`${unread()} 条容器异常未读`}>
+                <span class="ml-auto min-w-[18px] border border-red-900/50 bg-red-950/20 px-1 text-center text-[10px] font-semibold leading-4 text-red-400" title={t("nav.sidebar.unreadAlerts", { n: unread() })}>
                   {unread()}
                 </span>
               </Show>
@@ -100,20 +105,20 @@ export const Sidebar: Component<{ onClose?: () => void }> = (props) => {
         </For>
 
         <div class="mx-4 mt-4 mb-1 border-t border-zinc-800 pt-3 text-[10px] font-medium uppercase tracking-widest text-zinc-500">
-          配置
+          {t("nav.section.config")}
         </div>
         <A href={configLink.to} replace class={linkCls} activeClass={activeCls} onClick={() => props.onClose?.()}>
-          {configLink.label}
+          {t(configLink.label)}
         </A>
         <Show when={hasRole("operator")}>
           <A href={autoUpdateLink.to} replace class={linkCls} activeClass={activeCls} onClick={() => props.onClose?.()}>
-            {autoUpdateLink.label}
+            {t(autoUpdateLink.label)}
           </A>
         </Show>
 
         <Show when={hasRole("admin")}>
           <div class="mx-4 mt-4 mb-1 border-t border-zinc-800 pt-3 text-[10px] font-medium uppercase tracking-widest text-zinc-500">
-            设置
+            {t("nav.section.settings")}
           </div>
           <For each={adminLinks}>
             {(l) => (
@@ -124,7 +129,7 @@ export const Sidebar: Component<{ onClose?: () => void }> = (props) => {
                 activeClass={activeCls}
                 onClick={() => props.onClose?.()}
               >
-                {l.label}
+                {t(l.label)}
               </A>
             )}
           </For>
@@ -141,9 +146,9 @@ export const Sidebar: Component<{ onClose?: () => void }> = (props) => {
           class="text-xs text-zinc-500 hover:text-zinc-300 transition-colors"
           onClick={() => { doLogout(); nav("/login"); }}
         >
-          退出登录
+          {t("common.action.logout")}
         </button>
-        <div class="mt-2 text-[10px] text-zinc-600" title="构建时间 · commit">
+        <div class="mt-2 text-[10px] text-zinc-600" title={t("nav.sidebar.buildInfo")}>
           {__BUILD_TIME__} · {__GIT_HASH__}
         </div>
         <a

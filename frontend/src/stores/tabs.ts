@@ -2,8 +2,11 @@ import { createSignal, type Accessor } from "solid-js";
 import { createStore } from "solid-js/store";
 import { useLocation } from "@solidjs/router";
 import { mainLinks, adminLinks } from "../components/shared/Sidebar";
+import { t, type Text } from "../i18n";
 
-export interface PageTab { path: string; label: string; }
+// label: a Text thunk for built-in names (follows the locale), a plain string
+// for real names (container / project) set by detail pages.
+export interface PageTab { path: string; label: string | Text; }
 
 // In-memory only, not persisted to localStorage — this is a per-origin store
 // shared by ALL same-origin browser tabs/windows via localStorage last-write-
@@ -13,18 +16,18 @@ export interface PageTab { path: string; label: string; }
 // simpler and avoids that entirely.
 export const [tabs, setTabs] = createSignal<PageTab[]>([]);
 
-const STATIC_LABELS: Record<string, string> = Object.fromEntries(
-  [...mainLinks, ...adminLinks].map((l) => [l.to, l.label]),
+const STATIC_LABELS: Record<string, Text> = Object.fromEntries(
+  [...mainLinks, ...adminLinks].map((l) => [l.to, () => t(l.label)]),
 );
 
 // Best-effort label for a path that isn't open yet. Detail pages (container,
 // compose) refine this once they know the real name — see setTabLabel.
-export function labelFor(path: string): string {
+export function labelFor(path: string): string | Text {
   if (STATIC_LABELS[path]) return STATIC_LABELS[path];
   const containerMatch = path.match(/^\/containers\/(.+)$/);
-  if (containerMatch) return `容器 ${containerMatch[1].slice(0, 8)}`;
+  if (containerMatch) { const id = containerMatch[1].slice(0, 8); return () => t("nav.tab.container", { id }); }
   const composeMatch = path.match(/^\/compose\/(.+)$/);
-  if (composeMatch) return `Compose ${decodeURIComponent(composeMatch[1]).replace(/^auto:/, "")}`;
+  if (composeMatch) { const name = decodeURIComponent(composeMatch[1]).replace(/^auto:/, ""); return () => t("nav.tab.compose", { name }); }
   return path;
 }
 
@@ -32,7 +35,7 @@ export function labelFor(path: string): string {
 // activation itself is just "the current route equals this tab's path",
 // so navigating there is all a caller needs to do. Sidebar pages never get
 // a tab — the sidebar already is their switcher; only detail pages do.
-export function openOrActivate(path: string, label: string) {
+export function openOrActivate(path: string, label: string | Text) {
   if (STATIC_LABELS[path] || tabs().some((t) => t.path === path)) return;
   setTabs((t) => [...t, { path, label }]);
 }

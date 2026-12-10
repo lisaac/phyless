@@ -6,6 +6,7 @@ import { Layout } from "./components/shared/Layout";
 import { ToastHost } from "./components/shared/Toast";
 import { PermissionModal } from "./components/shared/PermissionModal";
 import { ConfirmModal } from "./components/shared/ConfirmModal";
+import { t } from "./i18n";
 
 // Keep the login shell small; page-only dependencies (xterm, CodeMirror,
 // compose converters) load with the route that needs them.
@@ -35,7 +36,7 @@ const Guard: Component<{ children?: any }> = (props) => {
     <Show when={currentUser()} fallback={<Navigate href="/login" />}>
       <Show when={dockerServerEpoch()} keyed>
         <Layout>
-          <Suspense fallback={<div class="p-8">加载中…</div>}>{props.children}</Suspense>
+          <Suspense fallback={<div class="p-8">{t("common.state.loading")}</div>}>{props.children}</Suspense>
         </Layout>
       </Show>
     </Show>
@@ -56,7 +57,7 @@ export const App: Component = () => {
       <ToastHost />
       <ConfirmModal />
       <PermissionModal />
-      <Suspense fallback={<div class="p-8">加载中…</div>}>
+      <Suspense fallback={<div class="p-8">{t("common.state.loading")}</div>}>
       <Router>
         <Route path="/login" component={LoginPage} />
         {/* Outside Guard/Layout on purpose — opened as a chrome-less popup

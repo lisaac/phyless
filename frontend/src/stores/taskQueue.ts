@@ -6,6 +6,7 @@ import type { RegistryCreds } from "../api/registryPull";
 import { runBrowserPull, runBrowserPullCompose, runBrowserCreate, runBrowserUpgrade, runComposeUpdate, type BrowserPullCallbacks } from "./browserPull";
 import { runUpdateCheck } from "./updateCheck";
 import { toast } from "../components/shared/Toast";
+import { t as tr, text, type Text } from "../i18n";
 
 // Global queue for every server-mutating request (pull/upgrade/compose/
 // start/stop/delete/upload/rename/…). Lives at module scope, not inside a
@@ -29,7 +30,9 @@ export type TaskMeta = Record<string, string | string[] | boolean | undefined>;
 export interface TaskDetail { label: string; value: string | string[]; }
 
 export interface TaskSpec {
-  title: string;
+  // A Text thunk follows the locale while the page lives; persisted history
+  // stores the text as it read at the last status change.
+  title: string | Text;
   method?: "POST" | "PUT" | "DELETE";
   url: string;
   body?: unknown;
@@ -141,7 +144,7 @@ export function showTaskPanel(): void {
 function persist() {
   try {
     const stored = tasks.list.slice(-MAX_STORED).map((t) => ({
-      ...unwrap(t), file: undefined, body: undefined, secret: undefined, result: undefined, meta: t.meta && JSON.parse(safeJSON(t.meta)), layers: [], notes: t.notes.slice(-MAX_STORED_NOTES),
+      ...unwrap(t), title: text(t.title), file: undefined, body: undefined, secret: undefined, result: undefined, meta: t.meta && JSON.parse(safeJSON(t.meta)), layers: [], notes: t.notes.slice(-MAX_STORED_NOTES),
     }));
     localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
   } catch { /* quota / private mode — the in-memory queue still works */ }
@@ -255,11 +258,11 @@ export function enqueue(spec: TaskSpec): { id: string; done: Promise<Task> } {
 // Drop-in for api/client's post/put/del: resolves on success, rejects with
 // the task's error message otherwise, so existing try/catch + toast stays.
 export function queued(
-  title: string, method: "POST" | "PUT" | "DELETE", url: string, body?: unknown,
+  title: string | Text, method: "POST" | "PUT" | "DELETE", url: string, body?: unknown,
   opts?: Pick<TaskSpec, "key" | "meta">,
 ): Promise<void> {
   return enqueue({ title, method, url, body, ...opts }).done.then((t) => {
-    if (t.status !== "done") throw new Error(t.error || "任务失败");
+    if (t.status !== "done") throw new Error(t.error || tr("common.error.taskFailed"));
   });
 }
 

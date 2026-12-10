@@ -1,6 +1,7 @@
 import { Component, Show } from "solid-js";
 import { useFloatingSlot } from "../../stores/floatingStack";
-import { fmtBytes, type createDownloadTask } from "../../api/download";
+import { type createDownloadTask } from "../../api/download";
+import { fmt } from "../../i18n";
 
 // Non-blocking floating status card for file transfer progress — matches
 // PullStatusWidget's shell, but driven by XHR/fetch progress events instead
@@ -78,7 +79,7 @@ export const DownloadStatusWidget: Component<{ task: ReturnType<typeof createDow
     active={props.task.state().active}
     label="下载"
     filename={props.task.state().filename}
-    bytesLabel={fmtBytes(props.task.state().bytes)}
+    bytesLabel={fmt.bytes(props.task.state().bytes)}
     done={props.task.state().done}
     error={props.task.state().error}
     onClose={props.task.cancel}

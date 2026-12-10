@@ -18,10 +18,8 @@ if (legacy !== null) {
 const stored = localStorage.getItem(STORAGE_KEY);
 export const [mode, setMode] = createSignal<ThemeMode>(stored === "light" || stored === "dark" ? stored : "auto");
 
-export const LABELS: Record<ThemeMode, string> = { auto: "自动", light: "日间", dark: "夜间" };
-const NEXT: Record<ThemeMode, ThemeMode> = { auto: "light", light: "dark", dark: "auto" };
-
-export const themeLabel = () => `主题：${LABELS[mode()]}（点击切换为${LABELS[NEXT[mode()]]}）`;
+// Toggle cycle order (PrefToggle); labels live in the i18n dictionary (common.pref.themeMode).
+export const THEME_ORDER: readonly ThemeMode[] = ["auto", "light", "dark"];
 
 // Resolved light/dark (what the "dark" class on <html> says) — drives the logo colors.
 export const [isDark, setIsDark] = createSignal(true);
@@ -52,8 +50,6 @@ export function setTheme(next: ThemeMode) {
   setMode(next);
   apply();
 }
-
-export const cycleTheme = () => setTheme(NEXT[mode()]);
 
 media?.addEventListener("change", () => {
   if (mode() === "auto") apply();

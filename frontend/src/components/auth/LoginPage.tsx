@@ -4,6 +4,8 @@ import { doLogin, doSetup } from "../../stores/auth";
 import { ApiError, get } from "../../api/client";
 import { buttonCls, fieldCls } from "../shared/Button";
 import { ThemeButton } from "../shared/ThemeIcon";
+import { LocaleButton } from "../shared/LocaleButton";
+import { t, errorText } from "../../i18n";
 import { Logo } from "../shared/Logo";
 
 export const LoginPage: Component = () => {
@@ -19,13 +21,13 @@ export const LoginPage: Component = () => {
   onMount(() => {
     void get<{ configured: boolean }>("/api/auth/setup")
       .then((state) => setConfigured(state.configured))
-      .catch((err) => setError(String(err)));
+      .catch((err) => setError(errorText(err)));
   });
 
   const submit = async (e: Event) => {
     e.preventDefault();
     if (configured() === false && password() !== confirmPassword()) {
-      setError("两次输入的密码不一致");
+      setError(t("auth.error.passwordMismatch"));
       return;
     }
     setBusy(true);
@@ -35,7 +37,7 @@ export const LoginPage: Component = () => {
       else await doLogin(username(), password(), remember());
       navigate("/containers", { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? "用户名或密码错误" : String(err));
+      setError(err instanceof ApiError ? t("auth.error.badCredentials") : errorText(err));
     } finally {
       setBusy(false);
     }
@@ -49,16 +51,16 @@ export const LoginPage: Component = () => {
           <div class="mb-1 flex items-center gap-2">
             <Logo class="h-7 w-7" />
             <span class="font-semibold tracking-tight text-zinc-100">phyless</span>
-            {/* Same theme toggle as the sidebar header (default 自动). */}
-            <span class="ml-auto"><ThemeButton /></span>
+            {/* Same language/theme toggles as the sidebar header (default auto). */}
+            <span class="ml-auto flex items-center gap-1"><LocaleButton /><ThemeButton /></span>
           </div>
-          <p class="mt-4 text-lg font-semibold text-zinc-100">{configured() === false ? "创建管理员密码" : "欢迎回来"}</p>
-          <p class="mt-0.5 text-sm text-zinc-500">{configured() === false ? "首次使用：账号为 admin" : "基础设施管理控制台"}</p>
+          <p class="mt-4 text-lg font-semibold text-zinc-100">{configured() === false ? t("auth.setup.title") : t("auth.login.title")}</p>
+          <p class="mt-0.5 text-sm text-zinc-500">{configured() === false ? t("auth.setup.subtitle") : t("auth.login.subtitle")}</p>
         </div>
 
         <Show when={configured() !== false}>
           <div class="mb-4">
-            <label class="mb-1.5 block text-sm font-medium text-zinc-300">用户名</label>
+            <label class="mb-1.5 block text-sm font-medium text-zinc-300">{t("common.field.username")}</label>
             <input
               class={fieldCls}
               placeholder="admin"
@@ -69,7 +71,7 @@ export const LoginPage: Component = () => {
           </div>
         </Show>
         <div class="mb-5">
-          <label class="mb-1.5 block text-sm font-medium text-zinc-300">密码</label>
+          <label class="mb-1.5 block text-sm font-medium text-zinc-300">{t("common.field.password")}</label>
           <input
             class={fieldCls}
             type="password"
@@ -82,12 +84,12 @@ export const LoginPage: Component = () => {
         <Show when={configured() !== false}>
           <label class="-mt-2 mb-5 flex items-center gap-2 text-sm text-zinc-400">
             <input type="checkbox" checked={remember()} onChange={(e) => setRemember(e.currentTarget.checked)} />
-            记住我（30 天内免登录）
+            {t("auth.login.remember")}
           </label>
         </Show>
         <Show when={configured() === false}>
           <div class="mb-5">
-            <label class="mb-1.5 block text-sm font-medium text-zinc-300">确认密码</label>
+            <label class="mb-1.5 block text-sm font-medium text-zinc-300">{t("auth.setup.confirmPassword")}</label>
             <input class={fieldCls} type="password" placeholder="••••••••" autocomplete="new-password" value={confirmPassword()} onInput={(e) => setConfirmPassword(e.currentTarget.value)} />
           </div>
         </Show>
@@ -103,7 +105,7 @@ export const LoginPage: Component = () => {
           class={`w-full ${buttonCls("primary")}`}
           disabled={busy() || configured() === null}
         >
-          {busy() ? "处理中…" : configured() === false ? "创建并登录" : "登录"}
+          {busy() ? t("common.state.processing") : configured() === false ? t("auth.setup.submit") : t("auth.login.submit")}
         </button>
 
       </form>

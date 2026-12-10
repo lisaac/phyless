@@ -12,14 +12,13 @@ import { toast } from "../shared/Toast";
 import { hasRole } from "../../stores/auth";
 import type { NetworkSummary } from "../../types";
 import { JsonView } from "../shared/JsonView";
+import { fmt } from "../../i18n";
 
 const fmtDate = (s?: string): string => {
   if (!s) return "—";
   const t = new Date(s);
   if (isNaN(t.getTime())) return "—";
-  return t.toLocaleString("zh-CN", {
-    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
-  });
+  return fmt.dateTime(t.getTime(), "short");
 };
 
 // Subnet/gateway pairs from IPAM — the concrete address ranges the network hands out.

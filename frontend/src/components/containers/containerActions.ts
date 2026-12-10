@@ -4,6 +4,7 @@ import { selfContainerId } from "../../api/selfRestart";
 import { confirmAction } from "../shared/ConfirmModal";
 import { toast } from "../shared/Toast";
 import type { ContainerSummary } from "../../types";
+import { fmt } from "../../i18n";
 
 export function containerName(c: ContainerSummary): string {
   return (c.Names[0] ?? "").replace(/^\//, "");
@@ -17,16 +18,7 @@ export function findContainer(list: readonly ContainerSummary[], ref: string): C
 
 export function fmtRelTime(unix: number): string {
   now(); // track: re-render on every poll; value from the real clock (unpolled pages)
-  const diff = Date.now() - unix * 1000;
-  const m = Math.floor(diff / 60000);
-  const h = Math.floor(diff / 3600000);
-  const d = Math.floor(diff / 86400000);
-  if (m < 1) return "刚刚";
-  if (m < 60) return `${m}m 前`;
-  if (h < 24) return `${h}h 前`;
-  if (d < 30) return `${d}d 前`;
-  const dt = new Date(unix * 1000);
-  return `${dt.getMonth() + 1}/${dt.getDate()}`;
+  return fmt.relTime(unix * 1000);
 }
 
 // Show last 1-2 path segments, max ~16 chars.

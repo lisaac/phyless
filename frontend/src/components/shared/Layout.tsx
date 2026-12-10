@@ -9,10 +9,11 @@ import { ImageInspectModal } from "./Inspect";
 import { panelHidden, setPanelHidden, ENQUEUED_EVENT, runningCount, runningPct, showTaskPanel, unseenFailureCount } from "../../stores/taskQueue";
 import { autoRefresh, refreshSeconds, setAutoRefresh, setRefreshSeconds, refreshAll } from "../../stores/refresh";
 import { markAlertsRead, unread, watchAlerts } from "../../stores/alerts";
+import { t, text } from "../../i18n";
 
 const CLOSE_ANIM_MS = 200;
 // Pinned first chip: sidebar pages get no tab, except 总览 as the home tab.
-const OVERVIEW_TAB: PageTab = { path: "/overview", label: "总览" };
+const OVERVIEW_TAB: PageTab = { path: "/overview", label: () => t("nav.link.overview") };
 const TASK_FLIGHT_ORIGIN_MAX_AGE_MS = 1_000;
 const REFRESH_PRESETS = [3, 5, 10, 30, 60];
 
@@ -80,12 +81,12 @@ const TabChip: Component<{ tab: PageTab; active: boolean; dragX?: number | null;
       <Show when={p.tab.path.startsWith("/containers/")}>
         <ContainerIcon size={12} class="shrink-0 opacity-70" />
       </Show>
-      <span class="max-w-[9rem] truncate text-left">{p.tab.label}</span>
+      <span class="max-w-[9rem] truncate text-left">{text(p.tab.label)}</span>
       <Show when={p.onClose}>
         <button
           class="shrink-0 text-zinc-500 transition-colors hover:text-zinc-200"
           onClick={startClose}
-          aria-label={`关闭标签 ${p.tab.label}`}
+          aria-label={t("nav.tab.close", { label: text(p.tab.label) })}
         >✕</button>
       </Show>
     </div>
@@ -247,11 +248,9 @@ export const Layout: Component<{ children?: JSX.Element }> = (props) => {
   };
 
   const taskBadgeCount = () => unseenFailureCount() || runningCount();
-  const taskButtonLabel = () => {
-    const failed = unseenFailureCount();
-    const pct = runningPct();
-    return `${panelHidden() ? "显示" : "隐藏"}任务面板${failed ? `，${failed} 个任务失败` : runningCount() ? `，${runningCount()} 个任务运行中${pct === null ? "" : `，进度 ${pct.toFixed(0)}%`}` : ""}`;
-  };
+  const taskButtonLabel = () => t("nav.header.taskButton", {
+    hidden: panelHidden(), failed: unseenFailureCount(), running: runningCount(), pct: runningPct(),
+  });
 
   return (
     <div class="flex h-full overflow-hidden">
@@ -285,7 +284,7 @@ export const Layout: Component<{ children?: JSX.Element }> = (props) => {
           <button
             class="text-zinc-400 hover:text-zinc-100 lg:hidden"
             onClick={() => setDrawerOpen(true)}
-            aria-label="打开菜单"
+            aria-label={t("nav.header.openMenu")}
           >
             <span aria-hidden="true" class="text-xl leading-none">☰</span>
           </button>
@@ -346,8 +345,8 @@ export const Layout: Component<{ children?: JSX.Element }> = (props) => {
             <button
               class={`inline-flex w-6 items-center justify-center rounded hover:bg-zinc-800 hover:text-zinc-100 ${autoRefresh() ? "text-indigo-400" : "text-zinc-400"}`}
               onClick={refreshAll}
-              title="立即刷新"
-              aria-label="立即刷新"
+              title={t("nav.header.refreshNow")}
+              aria-label={t("nav.header.refreshNow")}
             >
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" aria-hidden="true">
                 <path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" />
@@ -356,8 +355,8 @@ export const Layout: Component<{ children?: JSX.Element }> = (props) => {
             <details ref={refreshMenu} class="group flex">
               <summary
                 class={`flex cursor-pointer list-none items-center rounded px-1 hover:bg-zinc-800 hover:text-zinc-100 group-open:bg-zinc-800 group-open:text-zinc-100 ${autoRefresh() ? "text-indigo-400" : "text-zinc-400"}`}
-                title={autoRefresh() ? `刷新设置（自动刷新：每 ${refreshSeconds()} 秒）` : "刷新设置（自动刷新已关闭）"}
-                aria-label="刷新设置"
+                title={autoRefresh() ? t("nav.header.refreshSettingsOn", { n: refreshSeconds() }) : t("nav.header.refreshSettingsOff")}
+                aria-label={t("nav.header.refreshSettings")}
               >
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="10" height="10" aria-hidden="true" class="transition-transform group-open:rotate-180">
                   <path d="m6 9 6 6 6-6" />
@@ -366,13 +365,13 @@ export const Layout: Component<{ children?: JSX.Element }> = (props) => {
               <div class="absolute right-0 top-full z-50 mt-2 w-64 rounded-lg border border-zinc-700/50 bg-zinc-900 p-3 text-sm text-zinc-200 shadow-2xl">
                 <div class="flex items-center justify-between gap-3">
                   <div>
-                    <div class="font-medium text-zinc-100">自动刷新</div>
-                    <div class="text-xs text-zinc-500">{autoRefresh() ? `每 ${refreshSeconds()} 秒更新列表` : "已关闭，仅手动刷新"}</div>
+                    <div class="font-medium text-zinc-100">{t("nav.header.autoRefresh")}</div>
+                    <div class="text-xs text-zinc-500">{autoRefresh() ? t("nav.header.autoRefreshOn", { n: refreshSeconds() }) : t("nav.header.autoRefreshOff")}</div>
                   </div>
                   <button
                     role="switch"
                     aria-checked={autoRefresh()}
-                    aria-label="自动刷新"
+                    aria-label={t("nav.header.autoRefresh")}
                     class={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${autoRefresh() ? "bg-indigo-600" : "bg-zinc-700"}`}
                     onClick={() => setAutoRefresh(!autoRefresh())}
                   >
@@ -380,7 +379,7 @@ export const Layout: Component<{ children?: JSX.Element }> = (props) => {
                   </button>
                 </div>
                 <div class="mt-3 border-t border-zinc-800 pt-3 transition-opacity" classList={{ "pointer-events-none opacity-40": !autoRefresh() }}>
-                  <div class="mb-1.5 text-xs text-zinc-500">刷新间隔</div>
+                  <div class="mb-1.5 text-xs text-zinc-500">{t("nav.header.refreshInterval")}</div>
                   <div class="grid grid-cols-5 gap-1">
                     <For each={REFRESH_PRESETS}>
                       {(sec) => (
@@ -392,14 +391,14 @@ export const Layout: Component<{ children?: JSX.Element }> = (props) => {
                     </For>
                   </div>
                   <label class="mt-2 flex items-center justify-between text-xs text-zinc-500">
-                    自定义
+                    {t("nav.header.customInterval")}
                     <span class="flex items-center gap-1">
                       <input
                         type="number" min="1" step="1" value={refreshSeconds()}
                         class="w-16 rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 text-right font-mono text-zinc-200"
                         onChange={(e) => setRefreshSeconds(Number(e.currentTarget.value))}
                       />
-                      秒
+                      {t("common.unit.second")}
                     </span>
                   </label>
                 </div>

@@ -5,6 +5,7 @@ import {
 import { useSearchParams } from "@solidjs/router";
 import { createTabState } from "../../stores/tabs";
 import { ToggleTag } from "./ActionButton";
+import { fmt } from "../../i18n";
 
 const MIN_PAGE = 20;
 
@@ -12,7 +13,7 @@ export type Cmp<T> = (a: T, b: T) => number;
 /** Comparator on one field: numbers numerically, strings in natural (zh/numeric) order. */
 export const by = <T,>(f: (t: T) => string | number | undefined): Cmp<T> => (a, b) => {
   const x = f(a) ?? "", y = f(b) ?? "";
-  return typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "zh-CN", { numeric: true });
+  return typeof x === "number" && typeof y === "number" ? x - y : fmt.compare(String(x), String(y));
 };
 
 export type Tone = "emerald" | "amber" | "sky" | "zinc" | "red" | "violet" | "teal";

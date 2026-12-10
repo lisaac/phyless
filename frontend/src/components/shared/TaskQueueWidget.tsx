@@ -3,6 +3,7 @@ import { useNavigate } from "@solidjs/router";
 import {
   tasks, panelHidden, setPanelHidden, autoOpenPanel, setAutoOpenPanel, cancel, remove, clearFinished, isActive, runningCount, markFailuresSeen, taskPct, type Task,
 } from "../../stores/taskQueue";
+import { fmt, t as tr, text, type Key } from "../../i18n";
 
 const DEFAULT_VISIBLE = 12;
 const AUTO_HIDE_MS = 10_000;
@@ -18,14 +19,14 @@ const STATUS_STYLE: Record<string, string> = {
   Verifying: "text-zinc-400",
 };
 
-const OP_LABEL: Record<string, string> = {
-  pull: "拉取镜像", "browser-pull": "拉取镜像（浏览器）", load: "加载镜像", import: "导入镜像",
-  "image-delete": "删除镜像", prune: "清理镜像", create: "创建容器", upgrade: "升级容器",
-  "browser-pull-action": "容器镜像操作（浏览器）", "browser-pull-compose": "Compose 镜像操作（浏览器）",
-  "compose-update": "更新 Compose",
-  start: "启动", stop: "停止", restart: "重启", pause: "暂停", unpause: "恢复", kill: "强制关闭",
-  delete: "删除", up: "启动 Compose", down: "停止 Compose", build: "构建 Compose", update: "更新 Compose",
-  POST: "提交", PUT: "更新", DELETE: "删除",
+const OP_LABEL: Record<string, Key> = {
+  pull: "task.op.pull", "browser-pull": "task.op.browserPull", load: "task.op.load", import: "task.op.import",
+  "image-delete": "task.op.imageDelete", prune: "task.op.prune", create: "task.op.create", upgrade: "task.op.upgrade",
+  "browser-pull-action": "task.op.browserPullAction", "browser-pull-compose": "task.op.browserPullCompose",
+  "compose-update": "task.op.composeUpdate",
+  start: "task.op.start", stop: "task.op.stop", restart: "task.op.restart", pause: "task.op.pause", unpause: "task.op.unpause", kill: "task.op.kill",
+  delete: "task.op.delete", up: "task.op.up", down: "task.op.down", build: "task.op.build", update: "task.op.composeUpdate",
+  POST: "task.op.post", PUT: "task.op.put", DELETE: "task.op.delete",
 };
 
 const dotClass = (t: Task) =>
@@ -36,19 +37,16 @@ const dotClass = (t: Task) =>
 // One-line status shown to the right of the title in the compact row.
 const brief = (t: Task): string => {
   switch (t.status) {
-    case "queued": return "排队中";
-    case "done": return "完成";
-    case "error": return "失败";
-    case "cancelled": return "已取消";
-    case "interrupted": return "已中断";
+    case "queued": return tr("common.state.queued");
+    case "done": return tr("common.state.done");
+    case "error": return tr("common.state.failed");
+    case "cancelled": return tr("common.state.cancelled");
+    case "interrupted": return tr("common.state.interrupted");
   }
   const pct = taskPct(t);
-  if (pct !== null) return `${t.uploadPct !== null ? "上传 " : ""}${pct.toFixed(0)}%`;
-  return t.notes[t.notes.length - 1] ?? "连接中…";
+  if (pct !== null) return t.uploadPct !== null ? tr("task.row.uploadPct", { pct: pct.toFixed(0) }) : `${pct.toFixed(0)}%`;
+  return t.notes[t.notes.length - 1] ?? tr("common.state.connecting");
 };
-
-const fmtTime = (ms: number) =>
-  new Date(ms).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 const fmtDur = (ms: number) => {
   const s = Math.round(ms / 1000);
@@ -59,15 +57,15 @@ const fmtDur = (ms: number) => {
 // Structured facts for the expanded detail: status, timing, operation,
 // complete target and request endpoint.
 const metaRows = (t: Task): [string, string][] => {
-  const rows: [string, string][] = [["时间", fmtTime(t.createdAt)], ["状态", brief(t)]];
-  if (t.finishedAt) rows.push(["耗时", fmtDur(t.finishedAt - t.createdAt)]);
+  const rows: [string, string][] = [[tr("common.field.time"), fmt.dateTime(t.createdAt, "monthTime")], [tr("common.field.status"), brief(t)]];
+  if (t.finishedAt) rows.push([tr("common.field.duration"), fmtDur(t.finishedAt - t.createdAt)]);
   const op = (t.meta?.verb ?? t.meta?.action ?? t.meta?.type ?? (t.url ? t.method ?? "POST" : undefined)) as string | undefined;
-  if (op) rows.push(["操作", OP_LABEL[op] ?? op]);
+  if (op) rows.push([tr("common.field.action"), Object.hasOwn(OP_LABEL, op) ? tr(OP_LABEL[op]) : op]);
   const target = (t.containerId ?? t.meta?.containerId ?? t.meta?.composeId ?? t.key) as string | undefined;
-  if (target) rows.push(["目标", target]);
-  if (t.url) rows.push(["请求", `${t.method ?? "POST"} ${t.url}`]);
+  if (target) rows.push([tr("common.field.target"), target]);
+  if (t.url) rows.push([tr("common.field.request"), `${t.method ?? "POST"} ${t.url}`]);
   const ids = t.meta?.ids as string[] | undefined;
-  if (ids?.length) rows.push(["数量", `${ids.length}`]);
+  if (ids?.length) rows.push([tr("common.field.count"), `${ids.length}`]);
   return rows;
 };
 
@@ -112,7 +110,7 @@ export const TaskQueueWidget: Component = () => {
   const queuedCount = () => tasks.list.filter((t) => t.status === "queued").length;
   const toggleExpand = (id: string) =>
     setExpanded((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  const link = (t: Task) => t.doneLink ?? (t.containerId ? { href: `/containers/${t.containerId}`, label: "查看容器详情" } : undefined);
+  const link = (t: Task) => t.doneLink ?? (t.containerId ? { href: `/containers/${t.containerId}`, label: tr("task.row.viewContainer") } : undefined);
 
   return (
     <Show when={rendered()}>
@@ -130,23 +128,23 @@ export const TaskQueueWidget: Component = () => {
         <div class="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
           <div class="flex min-w-0 items-center gap-2">
             <span class={`h-2 w-2 shrink-0 rounded-full ${runningCount() > 0 ? "animate-pulse bg-indigo-500" : "bg-zinc-600"}`} />
-            <span class="text-sm font-semibold text-zinc-100">任务</span>
+            <span class="text-sm font-semibold text-zinc-100">{tr("task.panel.title")}</span>
             <span class="truncate text-[10px] uppercase tracking-widest text-zinc-500">
-              <Show when={runningCount() > 0}>{runningCount()} 运行中</Show>
-              <Show when={queuedCount() > 0}> · {queuedCount()} 排队</Show>
+              <Show when={runningCount() > 0}>{tr("task.panel.running", { n: runningCount() })}</Show>
+              <Show when={queuedCount() > 0}> · {tr("task.panel.queued", { n: queuedCount() })}</Show>
             </span>
           </div>
           <div class="flex shrink-0 items-center gap-1 text-xs">
             <Show when={tasks.list.some((t) => !isActive(t.status))}>
-              <button class="rounded px-1.5 py-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200" onClick={clearFinished}>清除已完成</button>
+              <button class="rounded px-1.5 py-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200" onClick={clearFinished}>{tr("task.panel.clearFinished")}</button>
             </Show>
-            <button class="rounded p-1 text-lg leading-none text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200" title="关闭" onClick={() => setPanelHidden(true)}>×</button>
+            <button class="rounded p-1 text-lg leading-none text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200" title={tr("common.action.close")} onClick={() => setPanelHidden(true)}>×</button>
           </div>
         </div>
 
         <div class="min-h-0 flex-1 overflow-auto">
           <Show when={tasks.list.length === 0}>
-            <p class="px-4 py-6 text-center text-xs text-zinc-500">暂无任务</p>
+            <p class="px-4 py-6 text-center text-xs text-zinc-500">{tr("task.panel.empty")}</p>
           </Show>
           <For each={shown()}>
             {(t) => (
@@ -157,13 +155,13 @@ export const TaskQueueWidget: Component = () => {
                   onClick={() => toggleExpand(t.id)}
                 >
                   <span class={`h-2 w-2 shrink-0 rounded-full ${dotClass(t)}`} />
-                  <span class="min-w-0 flex-1 truncate text-xs text-zinc-200" title={t.title}>{t.title}</span>
+                  <span class="min-w-0 flex-1 truncate text-xs text-zinc-200" title={text(t.title)}>{text(t.title)}</span>
                   <span class={`shrink-0 truncate font-mono text-[11px] ${t.status === "error" || t.status === "interrupted" ? "text-red-400" : "text-zinc-500"}`} title={brief(t)}>
                     {brief(t)}
                   </span>
                   <button
                     class="shrink-0 p-0.5 text-zinc-600 hover:text-zinc-200"
-                    title={isActive(t.status) ? "取消" : "移除"}
+                    title={isActive(t.status) ? tr("common.action.cancel") : tr("common.action.remove")}
                     onClick={(e) => { e.stopPropagation(); isActive(t.status) ? cancel(t.id) : remove(t.id); }}
                   >✕</button>
                 </div>
@@ -215,7 +213,7 @@ export const TaskQueueWidget: Component = () => {
                     </div>
                     <For each={t.notes}>{(n) => <div class="mt-1 text-zinc-400">{n}</div>}</For>
                     <Show when={t.layers.length === 0 && t.notes.length === 0 && !t.error}>
-                      <p class="text-zinc-500">{t.status === "queued" ? "等待前序任务完成" : t.status === "done" ? "完成" : "连接中…"}</p>
+                      <p class="text-zinc-500">{t.status === "queued" ? tr("task.row.waiting") : t.status === "done" ? tr("common.state.done") : tr("common.state.connecting")}</p>
                     </Show>
                     <Show when={t.error}><p class="mt-1 text-red-400">{t.error}</p></Show>
                     <Show when={t.status === "done" && link(t)}>
@@ -234,13 +232,13 @@ export const TaskQueueWidget: Component = () => {
           </For>
           <Show when={sorted().length > DEFAULT_VISIBLE}>
             <button class="w-full px-4 py-2.5 text-center text-xs text-zinc-500 hover:text-zinc-200" onClick={() => setShowAll((v) => !v)}>
-              {showAll() ? "收起" : `显示全部 (${sorted().length})`}
+              {showAll() ? tr("common.action.collapse") : tr("task.panel.showAll", { n: sorted().length })}
             </button>
           </Show>
         </div>
         <label class="flex cursor-pointer items-center gap-2 border-t border-zinc-800 px-4 py-2.5 text-xs text-zinc-400">
           <input type="checkbox" class="accent-indigo-500" checked={autoOpenPanel()} onChange={(e) => setAutoOpenPanel(e.currentTarget.checked)} />
-          自动打开任务视图
+          {tr("task.panel.autoOpen")}
         </label>
       </div>
     </Show>

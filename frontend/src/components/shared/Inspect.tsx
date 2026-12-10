@@ -7,22 +7,19 @@ import { settled } from "../../stores/resource";
 import type { ContainerSummary, ImageSource } from "../../types";
 import { JsonView } from "./JsonView";
 import { Modal } from "./Modal";
+import { fmt } from "../../i18n";
 
 export const shortId = (id: string | undefined) => (id ?? "").replace(/^sha256:/, "").slice(0, 12);
 export const cname = (c: { Names?: string[] }) => (c.Names?.[0] ?? "").replace(/^\//, "");
 
-export function fmtBytes(b: number | undefined): string {
-  if (!b) return "—";
-  if (b >= 1e9) return `${(b / 1e9).toFixed(1)} GB`;
-  if (b >= 1e6) return `${(b / 1e6).toFixed(1)} MB`;
-  return b >= 1e3 ? `${(b / 1e3).toFixed(1)} kB` : `${b} B`;
-}
+/** Image/layer size with one decimal in KB; "—" when unknown or empty. */
+export const fmtBytes = (b: number | undefined): string => (b ? fmt.bytes(b, 1) : "—");
 
 /** Unix seconds or an ISO string → local "YYYY/MM/DD hh:mm". */
 export function fmtWhen(t: number | string | undefined): string {
   const d = typeof t === "number" ? new Date(t * 1000) : new Date(t ?? 0);
   if (!t || Number.isNaN(d.getTime()) || d.getFullYear() < 1971) return "—";
-  return d.toLocaleString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return fmt.dateTime(d.getTime(), "short");
 }
 
 // Compact key-info strip at the top of the Inspect / 文件 modals: `kind`

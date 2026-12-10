@@ -1,10 +1,10 @@
 import { Component, For, Show, createSignal } from "solid-js";
-import { fmtBytes } from "../../api/download";
 import { enqueue } from "../../stores/taskQueue";
 import type { DiskUsage, PruneCategory, PruneReport, PruneRequest } from "../../types";
 import { Button, fieldCls } from "../shared/Button";
 import { confirmAction } from "../shared/ConfirmModal";
 import { Modal } from "../shared/Modal";
+import { fmt } from "../../i18n";
 
 const LABELS: Record<PruneCategory, string> = {
   containers: "已停止的容器", networks: "未使用的网络", volumes: "存储卷", images: "镜像", build_cache: "构建缓存",
@@ -22,7 +22,7 @@ export const CleanupModal: Component<{ open: boolean; onClose: () => void; df?: 
   const [error, setError] = createSignal("");
 
   const hasBuildCache = () => props.df?.build_cache != null;
-  const size = (k: "containers" | "images" | "volumes") => props.df ? `可回收 ${fmtBytes(props.df[k].reclaimable)}` : "";
+  const size = (k: "containers" | "images" | "volumes") => props.df ? `可回收 ${fmt.bytes(props.df[k].reclaimable)}` : "";
   const nothing = () => !containers() && !networks() && !(buildCache() && hasBuildCache()) && images() === "none" && volumes() === "none";
   const close = () => { setReport(null); setError(""); props.onClose(); };
 
@@ -75,7 +75,7 @@ export const CleanupModal: Component<{ open: boolean; onClose: () => void; df?: 
           </select>
         </label>
         <Show when={hasBuildCache()}>
-          {check("构建缓存", buildCache, setBuildCache, `可回收 ${fmtBytes(props.df!.build_cache!.reclaimable)}`)}
+          {check("构建缓存", buildCache, setBuildCache, `可回收 ${fmt.bytes(props.df!.build_cache!.reclaimable)}`)}
         </Show>
         <p class="text-xs text-zinc-500">运行中的容器及其使用的镜像、卷和网络不会被清理。选择“所有未被容器使用的镜像”时构建缓存也会全部清理。</p>
 
@@ -90,7 +90,7 @@ export const CleanupModal: Component<{ open: boolean; onClose: () => void; df?: 
                     <li class="flex gap-2">
                       <span class="text-zinc-400">{LABELS[k]}</span>
                       <Show when={!res.error} fallback={<span class="ml-auto break-all text-red-400">{res.error}</span>}>
-                        <span class="ml-auto text-emerald-400">删除 {res.deleted} 个，释放 {fmtBytes(res.reclaimed)}</span>
+                        <span class="ml-auto text-emerald-400">删除 {res.deleted} 个，释放 {fmt.bytes(res.reclaimed)}</span>
                       </Show>
                     </li>
                   );

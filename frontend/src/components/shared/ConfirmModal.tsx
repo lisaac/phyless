@@ -1,6 +1,7 @@
 import { Component, createSignal } from "solid-js";
 import { Button } from "./Button";
 import { Modal } from "./Modal";
+import { t } from "../../i18n";
 
 type ConfirmOptions = {
   title?: string;
@@ -25,12 +26,12 @@ const resolve = (confirmed: boolean) => {
 };
 
 export const ConfirmModal: Component = () => (
-  <Modal open={!!pending()} onClose={() => resolve(false)} title={pending()?.title ?? "确认操作"} priority>
+  <Modal open={!!pending()} onClose={() => resolve(false)} title={pending()?.title ?? t("shared.confirm.title")} priority>
     <p class="mb-4 whitespace-pre-line break-all text-sm text-zinc-300">{pending()?.message}</p>
     <div class="flex justify-end gap-2">
-      <Button onClick={() => resolve(false)}>取消</Button>
+      <Button onClick={() => resolve(false)}>{t("common.action.cancel")}</Button>
       <Button variant={pending()?.danger ? "danger" : "primary"} onClick={() => resolve(true)}>
-        {pending()?.confirmText ?? "确认"}
+        {pending()?.confirmText ?? t("common.action.confirm")}
       </Button>
     </div>
   </Modal>
