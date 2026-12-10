@@ -1,4 +1,4 @@
-import { Component, createSignal, createResource, createEffect, Show, For, onMount, onCleanup } from "solid-js";
+import { Component, createSignal, createResource, createEffect, createMemo, Show, For, onMount, onCleanup } from "solid-js";
 import { ToggleTag } from "../shared/ActionButton";
 import { Modal } from "../shared/Modal";
 import { PullOptions, createPullOptions, pullModeLabel, isBrowserDownload, browserPullSpec, browserWorkerReady } from "../shared/PullOptions";
@@ -236,6 +236,10 @@ export const CreateContainerModal: Component<{
     }
   };
 
+  // Image the pull options narrow their accounts to. In the cmd tab form()
+  // is only synced on tab switch / submit, so read it from the live command.
+  const pullImage = createMemo(() => (tab() === "cmd" ? parseRunIntoForm(liveRun() || runCmd()).image ?? "" : form().image));
+
   const getCurrentRun = () =>
     tab() === "cmd" ? (liveRun() || runCmd()) : formToRunCmd(form());
 
@@ -419,7 +423,7 @@ export const CreateContainerModal: Component<{
           <summary class="cursor-pointer select-none py-1 text-xs text-zinc-500 hover:text-zinc-300">
             <T k="container.create.pullProxy" slots={{ mode: <span class="text-zinc-300">{pullModeLabel(pull.value)}</span> }} />
           </summary>
-          <PullOptions options={pull} showPlatform allowBrowser images={[form().image]} />
+          <PullOptions options={pull} showPlatform allowBrowser images={[pullImage()]} />
         </details>
       </Show>
 
