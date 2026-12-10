@@ -3,5 +3,5 @@
 export { t, text, setLocale, initLocale, locale, localePref, type Key, type Text } from "./core";
 export { LOCALES, type Locale, type LocalePref } from "./detect";
 export { fmt, type DateStyle } from "./format";
-export { errorText } from "./errors";
+export { errorText, codeText, type CodeParams } from "./errors";
 export { T } from "./rich";
