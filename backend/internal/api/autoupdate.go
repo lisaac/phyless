@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"phyless/backend/internal/apierr"
 	"phyless/backend/internal/autoupdate"
 	"phyless/backend/internal/docker"
 	dockercompose "phyless/backend/internal/docker/compose"
@@ -90,7 +91,8 @@ func (s *Server) markInterruptedAutoUpdates() {
 				continue
 			}
 			if q.LastStatus == autoRunning {
-				q.LastStatus, q.LastError = autoInterrupted, "phyless 在执行中停止（重启或切换了 Docker 服务器）"
+				q.LastStatus = autoInterrupted
+				setAutoUpdateError(q, ErrAutoUpdateInterrupted.New(nil))
 			}
 			if q.LastUpdateStatus == autoRunning {
 				q.LastUpdateStatus = autoInterrupted
@@ -156,7 +158,7 @@ func (s *Server) wakeAutoUpdater() {
 func (s *Server) handleListAutoUpdates(w http.ResponseWriter, r *http.Request) {
 	ps, err := s.autoUpdatePolicies()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, ps)
@@ -167,11 +169,11 @@ func (s *Server) handleListAutoUpdates(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handlePutAutoUpdate(w http.ResponseWriter, r *http.Request) {
 	var in models.AutoUpdatePolicy
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		writeErr(w, http.StatusBadRequest, ErrInvalidJSON.New(nil))
 		return
 	}
 	if err := s.validateAutoUpdate(r.Context(), in); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	var saved models.AutoUpdatePolicy
@@ -195,7 +197,7 @@ func (s *Server) handlePutAutoUpdate(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	s.wakeAutoUpdater()
@@ -206,11 +208,11 @@ func (s *Server) handlePutAutoUpdate(w http.ResponseWriter, r *http.Request) {
 func (s *Server) validateAutoUpdate(ctx context.Context, p models.AutoUpdatePolicy) error {
 	switch {
 	case p.Kind != "container" && p.Kind != "compose":
-		return errors.New("kind must be container or compose")
+		return ErrAutoUpdateKind.New(nil)
 	case p.Target == "":
-		return errors.New("target required")
+		return ErrAutoUpdateTarget.New(nil)
 	case p.Mode != "check" && p.Mode != "update":
-		return errors.New("mode must be check or update")
+		return ErrAutoUpdateMode.New(nil)
 	}
 	if err := autoupdate.Validate(p.Schedule); err != nil {
 		return err
@@ -235,7 +237,7 @@ func (s *Server) handleDeleteAutoUpdate(w http.ResponseWriter, r *http.Request) 
 		return nil
 	})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	s.wakeAutoUpdater()
@@ -247,12 +249,12 @@ func (s *Server) handleDeleteAutoUpdate(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleRunAutoUpdate(w http.ResponseWriter, r *http.Request) {
 	ps, err := s.autoUpdatePolicies()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	i := slices.IndexFunc(ps, func(p models.AutoUpdatePolicy) bool { return p.ID == chi.URLParam(r, "id") })
 	if i < 0 {
-		writeError(w, http.StatusNotFound, "not found")
+		writeErr(w, http.StatusNotFound, ErrAutoUpdateNotFound.New(nil))
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -265,7 +267,8 @@ func (s *Server) runAutoUpdate(ctx context.Context, p models.AutoUpdatePolicy, w
 	out := &autoUpdateLog{dst: w}
 	start := time.Now()
 	s.recordAutoUpdate(p.ID, func(q *models.AutoUpdatePolicy) {
-		q.LastRunAt, q.LastStatus, q.LastError, q.LastLog = &start, autoRunning, "", nil
+		q.LastRunAt, q.LastStatus, q.LastLog = &start, autoRunning, nil
+		setAutoUpdateError(q, nil)
 	})
 	ctx, cancel := context.WithTimeout(ctx, autoUpdateTimeout)
 	defer cancel()
@@ -294,11 +297,13 @@ func (s *Server) runAutoUpdate(ctx context.Context, p models.AutoUpdatePolicy, w
 		msg = err.Error()
 		dockercontainer.EmitError(out, err)
 	}
+	runErr := err
 	if err := s.audit.Log(autoUpdateUser, "autoupdate."+p.Kind, p.Target, status); err != nil {
 		log.Printf("audit: write failed: %v", err)
 	}
 	s.recordAutoUpdate(p.ID, func(q *models.AutoUpdatePolicy) {
-		q.LastStatus, q.LastError, q.LastLog = status, msg, out.lines
+		q.LastStatus, q.LastLog = status, out.lines
+		setAutoUpdateError(q, runErr)
 		if status != autoMissing {
 			q.MissingSince = nil
 		} else if q.MissingSince == nil {
@@ -318,6 +323,19 @@ func (s *Server) runAutoUpdate(ctx context.Context, p models.AutoUpdatePolicy, w
 	})
 }
 
+// setAutoUpdateError records a run's error text and, when phyless authored
+// it, its code/params (docs/i18n.md).
+func setAutoUpdateError(q *models.AutoUpdatePolicy, err error) {
+	q.LastError, q.LastErrorCode, q.LastErrorParams = "", "", nil
+	if err == nil {
+		return
+	}
+	q.LastError = err.Error()
+	if ae := apierr.Of(err); ae != nil {
+		q.LastErrorCode, q.LastErrorParams = ae.Code(), ae.Params()
+	}
+}
+
 func (s *Server) recordAutoUpdate(id string, fn func(*models.AutoUpdatePolicy)) {
 	err := s.store.Update(func(cfg *store.Config) error {
 		if i := slices.IndexFunc(cfg.AutoUpdates, func(p models.AutoUpdatePolicy) bool { return p.ID == id }); i >= 0 {
@@ -334,13 +352,13 @@ func (s *Server) recordAutoUpdate(id string, fn func(*models.AutoUpdatePolicy)) 
 func (s *Server) autoUpdateContainer(ctx context.Context, p models.AutoUpdatePolicy, w io.Writer, attempt func(string)) (string, error) {
 	info, err := s.docker.InspectContainer(ctx, p.Target)
 	if docker.IsNotFound(err) {
-		return autoMissing, fmt.Errorf("目标容器 %s 不存在", p.Target)
+		return autoMissing, ErrAutoUpdateNoContainer.New(apierr.P{"name": p.Target})
 	}
 	if err != nil {
-		return "", fmt.Errorf("目标容器 %s 不可用：%w", p.Target, err)
+		return "", ErrAutoUpdateUnavailable.Wrap(err, apierr.P{"name": p.Target})
 	}
 	if info.Config != nil && info.Config.Labels[labelProject] != "" {
-		return autoSkipped, fmt.Errorf("容器由 Compose 项目 %s 管理，请对项目设置自动升级", info.Config.Labels[labelProject])
+		return autoSkipped, ErrAutoUpdateComposeOwned.New(apierr.P{"project": info.Config.Labels[labelProject]})
 	}
 	ctx, err = s.pullContext(ctx, p.ProxyURL)
 	if err != nil {
@@ -353,17 +371,20 @@ func (s *Server) autoUpdateContainer(ctx context.Context, p models.AutoUpdatePol
 	res := results[0]
 	switch res.Status {
 	case updateLatest:
-		dockercontainer.EmitStream(w, "✓ %s 已是最新", res.Ref)
+		dockercontainer.EmitMsg(w, MsgAutoUpdateLatest.New(apierr.P{"image": res.Ref}))
 		return autoLatest, nil
 	case updateUnsupported, updateError:
+		if res.err != nil {
+			return "", res.err
+		}
 		return "", errors.New(res.Error)
 	}
-	dockercontainer.EmitStream(w, "%s 有新版本", res.Ref)
+	dockercontainer.EmitMsg(w, MsgAutoUpdateAvailable.New(apierr.P{"image": res.Ref}))
 	if p.Mode != "update" {
 		return autoAvailable, nil
 	}
 	if img, err := s.docker.InspectImage(ctx, info.Image); err == nil && dockercontainer.NeedsEnvReview(info, img) {
-		return autoSkipped, errors.New("容器带有旧版升级残留的环境变量，需手动升级一次以确认")
+		return autoSkipped, ErrAutoUpdateEnvReview.New(nil)
 	}
 	mayPull, source := s.upgradeMayPull(ctx, info)
 	skipPull := res.Status == updateLocalNewer || !mayPull
@@ -392,12 +413,12 @@ func (s *Server) autoUpdateContainer(ctx context.Context, p models.AutoUpdatePol
 func (s *Server) autoUpdateCompose(ctx context.Context, p models.AutoUpdatePolicy, w io.Writer, cancel context.CancelFunc, attempt func(string)) (string, error) {
 	resolved, err := s.resolveCompose(ctx, p.Target)
 	if lookupErr := (*composeLookupError)(nil); errors.As(err, &lookupErr) && lookupErr.status == http.StatusNotFound {
-		return autoMissing, fmt.Errorf("Compose 项目 %s 不存在", p.Target)
+		return autoMissing, ErrAutoUpdateNoProject.New(apierr.P{"name": p.Target})
 	}
 	if err != nil {
 		return "", err
 	}
-	notRunning := errors.New("项目未运行，没有可检查的容器")
+	notRunning := ErrAutoUpdateNotRunning.New(nil)
 	if !resolved.running {
 		return autoSkipped, notRunning
 	}
@@ -439,17 +460,17 @@ func (s *Server) autoUpdateCompose(ctx context.Context, p models.AutoUpdatePolic
 				behind = append(behind, svc)
 			}
 			oldImages = append(oldImages, r.LocalID)
-			dockercontainer.EmitStream(w, "服务 %s（%s）有新版本", svc, r.Ref)
+			dockercontainer.EmitMsg(w, MsgAutoUpdateServiceBehind.New(apierr.P{"service": svc, "image": r.Ref}))
 		case updateUnsupported, updateError:
 			failed++
-			dockercontainer.EmitStream(w, "服务 %s 未检查：%s", svc, r.Error)
+			dockercontainer.EmitMsg(w, MsgAutoUpdateServiceError.New(apierr.P{"service": svc, "detail": r.Error}))
 		}
 	}
 	if len(behind) == 0 {
 		if failed > 0 && failed == len(results) {
-			return "", errors.New("所有服务都无法检查")
+			return "", ErrAutoUpdateAllUnchecked.New(nil)
 		}
-		dockercontainer.EmitStream(w, "✓ 所有服务已是最新")
+		dockercontainer.EmitMsg(w, MsgAutoUpdateAllLatest.New(nil))
 		return autoLatest, nil
 	}
 	if p.Mode != "update" {

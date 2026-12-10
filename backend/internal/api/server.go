@@ -336,7 +336,7 @@ func limitJSONBody(next http.Handler) http.Handler {
 			return
 		}
 		if r.ContentLength > maxJSONBody {
-			writeError(w, http.StatusRequestEntityTooLarge, "request body too large")
+			writeErr(w, http.StatusRequestEntityTooLarge, ErrRequestBodyTooLarge.New(nil))
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxJSONBody)

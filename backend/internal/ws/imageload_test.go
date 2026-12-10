@@ -130,7 +130,7 @@ func TestImageLoadRedactsDaemonError(t *testing.T) {
 	if strings.Contains(joined, "signed.example") || strings.Contains(joined, "token=abc") || strings.Contains(joined, "boom") {
 		t.Fatalf("leaked daemon error detail: %q", joined)
 	}
-	if !strings.Contains(joined, safeLoadMessage) {
+	if !strings.Contains(joined, errImageLoad.Template()) {
 		t.Fatalf("missing redacted error in %q", joined)
 	}
 	if strings.Contains(joined, `"status":"done"`) {

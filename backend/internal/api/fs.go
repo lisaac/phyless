@@ -26,12 +26,12 @@ func (s *Server) handleFsList(w http.ResponseWriter, r *http.Request) {
 	}
 	dir = filepath.Clean(dir)
 	if !filepath.IsAbs(dir) || !isSubPath("/", dir) {
-		writeError(w, http.StatusForbidden, "invalid path")
+		writeErr(w, http.StatusForbidden, ErrInvalidPath.New(nil))
 		return
 	}
 	entries, err := config.ListDir("/", dir)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, entries)
@@ -40,11 +40,11 @@ func (s *Server) handleFsList(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleFsGetFile(w http.ResponseWriter, r *http.Request) {
 	fullPath := filepath.Clean(r.URL.Query().Get("path"))
 	if fullPath == "" || fullPath == "." {
-		writeError(w, http.StatusBadRequest, "path required")
+		writeErr(w, http.StatusBadRequest, ErrPathRequired.New(nil))
 		return
 	}
 	if !filepath.IsAbs(fullPath) || !isSubPath("/", fullPath) || fullPath == "/" {
-		writeError(w, http.StatusForbidden, "invalid path")
+		writeErr(w, http.StatusForbidden, ErrInvalidPath.New(nil))
 		return
 	}
 	serveFileContent(w, fullPath)
@@ -53,20 +53,20 @@ func (s *Server) handleFsGetFile(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleFsPutFile(w http.ResponseWriter, r *http.Request) {
 	fullPath := filepath.Clean(r.URL.Query().Get("path"))
 	if fullPath == "" || fullPath == "." {
-		writeError(w, http.StatusBadRequest, "path required")
+		writeErr(w, http.StatusBadRequest, ErrPathRequired.New(nil))
 		return
 	}
 	if !filepath.IsAbs(fullPath) || !isSubPath("/", fullPath) {
-		writeError(w, http.StatusForbidden, "invalid path")
+		writeErr(w, http.StatusForbidden, ErrInvalidPath.New(nil))
 		return
 	}
 	data, err := readBounded(r.Body, maxUploadSize)
 	if err != nil {
 		if errors.Is(err, errRequestBodyTooLarge) {
-			writeError(w, http.StatusRequestEntityTooLarge, err.Error())
+			writeErr(w, http.StatusRequestEntityTooLarge, err)
 			return
 		}
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	if !forceWrite(r) {
@@ -76,7 +76,7 @@ func (s *Server) handleFsPutFile(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := os.MkdirAll(filepath.Dir(fullPath), 0755); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	mode := os.FileMode(0644)
@@ -84,7 +84,7 @@ func (s *Server) handleFsPutFile(w http.ResponseWriter, r *http.Request) {
 		mode = 0600
 	}
 	if err := atomicWriteFile(fullPath, data, mode); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	s.auditFromCtx(r, "fs.file.write", fullPath, "ok")

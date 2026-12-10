@@ -26,7 +26,7 @@ func Start(ctx context.Context, cli client.APIClient, target string) (string, cl
 	}
 	t := res.Container
 	if t.State == nil || !t.State.Running || t.State.Paused {
-		return "", none, fmt.Errorf("容器未运行，无法进入调试模式")
+		return "", none, ErrDebugNotRunning.New(nil)
 	}
 	// chroot into the target without mounting anything: /proc/$K/root is a
 	// magic link that still leads back to this container's /bin after the
@@ -64,7 +64,7 @@ exec sh`
 	}
 	resp, err := createDebug(ctx, cli, name, cfg, hc)
 	if err != nil {
-		return "", none, fmt.Errorf("创建调试容器失败: %w", err)
+		return "", none, ErrDebugCreate.Wrap(err, nil)
 	}
 	cleanup := func() {
 		_, _ = cli.ContainerRemove(context.WithoutCancel(ctx), resp.ID, client.ContainerRemoveOptions{Force: true})
@@ -78,7 +78,7 @@ exec sh`
 	if _, err := cli.ContainerStart(ctx, resp.ID, client.ContainerStartOptions{}); err != nil {
 		hj.Close()
 		cleanup()
-		return "", none, fmt.Errorf("启动调试容器失败: %w", err)
+		return "", none, ErrDebugStart.Wrap(err, nil)
 	}
 	return resp.ID, hj.HijackedResponse, nil
 }

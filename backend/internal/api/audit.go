@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"time"
 
+	"phyless/backend/internal/apierr"
 	"phyless/backend/internal/audit"
 )
 
@@ -13,7 +14,7 @@ func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) {
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		parsed, err := strconv.Atoi(raw)
 		if err != nil || parsed <= 0 {
-			writeError(w, http.StatusBadRequest, "limit must be a positive integer")
+			writeErr(w, http.StatusBadRequest, ErrAuditLimit.New(nil))
 			return
 		}
 		limit = parsed
@@ -23,7 +24,7 @@ func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) {
 		if raw := r.URL.Query().Get(name); raw != "" {
 			unix, err := strconv.ParseInt(raw, 10, 64)
 			if err != nil {
-				writeError(w, http.StatusBadRequest, name+" must be unix seconds")
+				writeErr(w, http.StatusBadRequest, ErrAuditTime.New(apierr.P{"name": name}))
 				return
 			}
 			bounds[i] = time.Unix(unix, 0)
@@ -31,7 +32,7 @@ func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	entries, err := s.audit.ReadRange(limit, bounds[0], bounds[1])
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, entries)

@@ -2,10 +2,10 @@ package docker
 
 import (
 	"context"
-	"errors"
 
 	"github.com/moby/moby/client"
 	"github.com/moby/moby/client/pkg/versions"
+	"phyless/backend/internal/apierr"
 )
 
 // DiskUsageCategory is one row of `docker system df`, in bytes.
@@ -50,6 +50,9 @@ type PruneResult struct {
 	Deleted   int    `json:"deleted"`
 	Reclaimed uint64 `json:"reclaimed"`
 	Error     string `json:"error,omitempty"`
+	// Code/params of Error when phyless authored it (docs/i18n.md).
+	ErrorCode   string            `json:"error_code,omitempty"`
+	ErrorParams map[string]string `json:"error_params,omitempty"`
 }
 
 // notHelper keeps phyless's own helper objects (upgrade-helper result
@@ -69,7 +72,7 @@ func (c *Client) PruneNetworks(ctx context.Context) (PruneResult, error) {
 }
 
 // ErrAnonymousVolumePrune: the engine's volume prune would also delete named volumes.
-var ErrAnonymousVolumePrune = errors.New("该引擎的卷清理会同时删除未使用的具名卷，不支持仅清理匿名卷")
+var ErrAnonymousVolumePrune = apierr.Def("system.prune_anonymous_volumes_unsupported", "该引擎的卷清理会同时删除未使用的具名卷，不支持仅清理匿名卷").New(nil)
 
 // PruneVolumes removes unused volumes: anonymous only, or named ones too
 // when all. Docker prunes only anonymous volumes by default from API 1.42;

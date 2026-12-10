@@ -5,11 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"phyless/backend/internal/apierr"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v4"
@@ -28,9 +29,12 @@ import (
 // offer "仍要保存" instead of a plain error toast.
 const fileValidationPrefix = "格式校验失败："
 
-type fileValidationError struct{ detail string }
+// fileValidationError is a guard rejection; its apierr text always starts
+// with fileValidationPrefix (see the files.validation_* codes).
+type fileValidationError struct{ err *apierr.Error }
 
-func (e *fileValidationError) Error() string { return fileValidationPrefix + e.detail }
+func (e *fileValidationError) Error() string { return e.err.Error() }
+func (e *fileValidationError) Unwrap() error { return e.err }
 
 func forceWrite(r *http.Request) bool { return r.URL.Query().Get("force") == "1" }
 
@@ -39,10 +43,10 @@ func forceWrite(r *http.Request) bool { return r.URL.Query().Get("force") == "1"
 func writeValidationError(w http.ResponseWriter, err error) {
 	var verr *fileValidationError
 	if errors.As(err, &verr) {
-		writeError(w, http.StatusUnprocessableEntity, verr.Error())
+		writeErr(w, http.StatusUnprocessableEntity, verr)
 		return
 	}
-	writeError(w, http.StatusInternalServerError, err.Error())
+	writeErr(w, http.StatusInternalServerError, err)
 }
 
 // validateFileSyntax checks the formats whose breakage silently poisons later
@@ -70,9 +74,9 @@ func validateJSON(data []byte) error {
 	var syntaxErr *json.SyntaxError
 	if errors.As(err, &syntaxErr) {
 		line := 1 + bytes.Count(data[:min(int(syntaxErr.Offset), len(data))], []byte("\n"))
-		return &fileValidationError{detail: fmt.Sprintf("JSON 第 %d 行：%s", line, syntaxErr.Error())}
+		return &fileValidationError{ErrFileValidationJSONAt.New(apierr.P{"line": strconv.Itoa(line), "detail": syntaxErr.Error()})}
 	}
-	return &fileValidationError{detail: "JSON：" + err.Error()}
+	return &fileValidationError{ErrFileValidationJSON.Wrap(err, nil)}
 }
 
 func validateYAML(data []byte) error {
@@ -84,7 +88,7 @@ func validateYAML(data []byte) error {
 			return nil
 		}
 		if err != nil {
-			return &fileValidationError{detail: "YAML " + strings.TrimPrefix(err.Error(), "yaml: ")}
+			return &fileValidationError{ErrFileValidationYAML.New(apierr.P{"detail": strings.TrimPrefix(err.Error(), "yaml: ")})}
 		}
 	}
 }
@@ -132,7 +136,7 @@ func (s *Server) validateComposeWrite(ctx context.Context, p models.ComposeProje
 		options.EnvFiles = []string{tmpName}
 	}
 	if _, err := s.composeRuntime.LoadProject(ctx, options); err != nil {
-		return &fileValidationError{detail: "Compose " + strings.ReplaceAll(err.Error(), tmpName, target)}
+		return &fileValidationError{ErrFileValidationCompose.New(apierr.P{"detail": strings.ReplaceAll(err.Error(), tmpName, target)})}
 	}
 	return nil
 }

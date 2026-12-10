@@ -43,12 +43,12 @@ type dockerInfoResponse struct {
 func (s *Server) handleSystemInfo(w http.ResponseWriter, r *http.Request) {
 	version, err := s.docker.Version(r.Context())
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "无法获取 Docker 版本信息")
+		writeErr(w, http.StatusServiceUnavailable, ErrSystemVersion.New(nil))
 		return
 	}
 	info, err := s.docker.SystemInfo(r.Context())
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "无法获取 Docker 信息")
+		writeErr(w, http.StatusServiceUnavailable, ErrSystemInfo.New(nil))
 		return
 	}
 	serverVersion := version.Version
@@ -97,7 +97,7 @@ func driverStatusValue(status [][2]string, label string) string {
 func (s *Server) handleSystemPlatform(w http.ResponseWriter, r *http.Request) {
 	info, err := s.docker.SystemInfo(r.Context())
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "无法获取 Docker 平台信息")
+		writeErr(w, http.StatusServiceUnavailable, ErrSystemPlatform.New(nil))
 		return
 	}
 	p := docker.DaemonPlatform(info.OSType, info.Architecture)
@@ -108,28 +108,28 @@ func (s *Server) handleSystemPlatform(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSystemSummary(w http.ResponseWriter, r *http.Request) {
 	cfg, err := s.store.Read()
 	if err != nil {
-		writeError(w, 500, "failed to read projects")
+		writeErr(w, 500, ErrSystemProjects.New(nil))
 		return
 	}
 	ctx := r.Context()
 	containers, err := s.docker.ListContainers(ctx)
 	if err != nil {
-		writeError(w, 503, "cannot list containers")
+		writeErr(w, 503, ErrSystemContainers.New(nil))
 		return
 	}
 	images, err := s.docker.ListImages(ctx)
 	if err != nil {
-		writeError(w, 503, "cannot list images")
+		writeErr(w, 503, ErrSystemImages.New(nil))
 		return
 	}
 	volumes, err := s.docker.ListVolumes(ctx)
 	if err != nil {
-		writeError(w, 503, "cannot list volumes")
+		writeErr(w, 503, ErrSystemVolumes.New(nil))
 		return
 	}
 	networks, err := s.docker.ListNetworks(ctx)
 	if err != nil {
-		writeError(w, 503, "cannot list networks")
+		writeErr(w, 503, ErrSystemNetworks.New(nil))
 		return
 	}
 	total, running := 0, 0

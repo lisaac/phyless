@@ -96,7 +96,7 @@ func (s *Server) helperCompose(ctx context.Context, out io.Writer, operation, id
 	err = s.composeExec(ctx, operation, project, projectName, dockercompose.ServiceOptions{Output: output}, requestPullOptions{PullPolicy: "never"}, output)
 	output.Flush()
 	if err == nil {
-		dockercontainer.EmitStream(out, "✓ 完成")
+		dockercontainer.EmitMsg(out, MsgDone.New(nil))
 	}
 	return err
 }
@@ -116,7 +116,7 @@ func (s *Server) handleSelf(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleHelperResult(w http.ResponseWriter, r *http.Request) {
 	res, err := self.LastResult(r.Context(), s.docker, s.dataDir)
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, err.Error())
+		writeErr(w, http.StatusServiceUnavailable, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, res)

@@ -12,12 +12,12 @@ import (
 	"phyless/backend/internal/store"
 )
 
-var errInitialSetupComplete = errors.New("initial account is already configured")
+var errInitialSetupComplete = ErrInitialSetupComplete.New(nil)
 
 func (s *Server) handleSetupStatus(w http.ResponseWriter, r *http.Request) {
 	cfg, err := s.store.Read()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "store error")
+		writeErr(w, http.StatusInternalServerError, ErrStore.New(nil))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"configured": len(cfg.Users) > 0})
@@ -28,16 +28,16 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		writeErr(w, http.StatusBadRequest, ErrInvalidJSON.New(nil))
 		return
 	}
 	if body.Password == "" {
-		writeError(w, http.StatusBadRequest, "password is required")
+		writeErr(w, http.StatusBadRequest, ErrPasswordRequired.New(nil))
 		return
 	}
 	hash, err := passwordHash(body.Password)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid password")
+		writeErr(w, http.StatusBadRequest, ErrInvalidPassword.New(nil))
 		return
 	}
 	var user models.User
@@ -55,10 +55,10 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		if errors.Is(err, errInitialSetupComplete) {
-			writeError(w, http.StatusConflict, err.Error())
+			writeErr(w, http.StatusConflict, err)
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "store error")
+		writeErr(w, http.StatusInternalServerError, ErrStore.New(nil))
 		return
 	}
 	s.issueToken(w, user, false)
@@ -71,12 +71,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		Remember bool   `json:"remember"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		writeErr(w, http.StatusBadRequest, ErrInvalidJSON.New(nil))
 		return
 	}
 	cfg, err := s.store.Read()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "store error")
+		writeErr(w, http.StatusInternalServerError, ErrStore.New(nil))
 		return
 	}
 	for _, u := range cfg.Users {
@@ -88,7 +88,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeError(w, http.StatusUnauthorized, "invalid credentials")
+	writeErr(w, http.StatusUnauthorized, ErrInvalidCredentials.New(nil))
 }
 
 func (s *Server) issueToken(w http.ResponseWriter, user models.User, remember bool) {
@@ -98,7 +98,7 @@ func (s *Server) issueToken(w http.ResponseWriter, user models.User, remember bo
 	}
 	token, err := auth.GenerateTokenTTL(user.ID, user.Username, user.Role, user.TokenVersion, ttl, s.jwtSecret)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "token error")
+		writeErr(w, http.StatusInternalServerError, ErrTokenIssue.New(nil))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"token": token})

@@ -2,10 +2,10 @@ package api
 
 import (
 	"context"
-	"fmt"
 
 	composetypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/distribution/reference"
+	"phyless/backend/internal/apierr"
 	"phyless/backend/internal/docker"
 )
 
@@ -58,7 +58,7 @@ func (s *Server) composeRegistryAuth(ids []string) (map[string]docker.AuthConfig
 	}
 	cfg, err := s.store.Read()
 	if err != nil {
-		return nil, fmt.Errorf("cannot read registry configuration")
+		return nil, ErrRegistryRead.New(nil)
 	}
 	seen := make(map[string]bool, len(ids))
 	for _, id := range ids {
@@ -77,17 +77,17 @@ func (s *Server) composeRegistryAuth(ids []string) (map[string]docker.AuthConfig
 				return nil, err
 			}
 			if _, exists := result[host]; exists {
-				return nil, fmt.Errorf("multiple registry accounts selected for %s", host)
+				return nil, ErrRegistryMultiple.New(apierr.P{"host": host})
 			}
 			password, err := s.decrypt(reg.PasswordEnc)
 			if err != nil {
-				return nil, fmt.Errorf("cannot decrypt stored password for %s; re-enter it", host)
+				return nil, ErrRegistryDecryptHost.New(apierr.P{"host": host})
 			}
 			result[host] = docker.AuthConfig{Username: reg.Username, Password: password, ServerAddress: host}
 			break
 		}
 		if !found {
-			return nil, fmt.Errorf("unknown registry ID")
+			return nil, ErrRegistryUnknownID.New(nil)
 		}
 	}
 	return result, nil
@@ -96,13 +96,13 @@ func (s *Server) composeRegistryAuth(ids []string) (map[string]docker.AuthConfig
 func (s *Server) registryAuthForImage(ref, id string) (string, error) {
 	if id == "" {
 		if _, err := reference.ParseAnyReference(ref); err != nil {
-			return "", fmt.Errorf("invalid image reference")
+			return "", ErrImageInvalidRef.New(nil)
 		}
 		return "", nil
 	}
 	named, err := reference.ParseNormalizedNamed(ref)
 	if err != nil {
-		return "", fmt.Errorf("invalid image reference")
+		return "", ErrImageInvalidRef.New(nil)
 	}
 	configs, err := s.composeRegistryAuth([]string{id})
 	if err != nil {
@@ -114,7 +114,7 @@ func (s *Server) registryAuthForImage(ref, id string) (string, error) {
 	}
 	config, ok := configs[host]
 	if !ok {
-		return "", fmt.Errorf("selected registry does not match image host")
+		return "", ErrRegistryHostMismatch.New(nil)
 	}
 	return docker.EncodeAuth(config)
 }
@@ -138,7 +138,7 @@ func (s *Server) registryAuthFromIDs(ref string, ids []string) (string, error) {
 	}
 	named, err := reference.ParseNormalizedNamed(ref)
 	if err != nil {
-		return "", fmt.Errorf("invalid image reference")
+		return "", ErrImageInvalidRef.New(nil)
 	}
 	configs, err := s.composeRegistryAuth(ids)
 	if err != nil {

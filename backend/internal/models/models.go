@@ -96,7 +96,10 @@ type AutoUpdatePolicy struct {
 	LastRunAt  *time.Time `json:"last_run_at,omitempty"`
 	LastStatus string     `json:"last_status,omitempty"`
 	LastError  string     `json:"last_error,omitempty"`
-	LastLog    []string   `json:"last_log,omitempty"`
+	// Code/params of LastError when phyless authored it (docs/i18n.md).
+	LastErrorCode   string            `json:"last_error_code,omitempty"`
+	LastErrorParams map[string]string `json:"last_error_params,omitempty"`
+	LastLog         []string          `json:"last_log,omitempty"`
 	// MissingSince is when a run first found the target gone. Policies are
 	// never deleted automatically: the same name may come back (docker rm +
 	// run, compose recreate), which clears it.

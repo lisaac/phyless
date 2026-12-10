@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"phyless/backend/internal/apierr"
 	"phyless/backend/internal/config"
 )
 
@@ -23,7 +24,7 @@ const maxFileContent = 2 << 20 // 2MB
 const maxUploadSize = 50 << 20
 const maxInt64 = int64(^uint64(0) >> 1)
 
-var errRequestBodyTooLarge = errors.New("request body exceeds size limit")
+var errRequestBodyTooLarge = ErrRequestBodyTooLarge.New(nil)
 
 func readBounded(src io.Reader, limit int64) ([]byte, error) {
 	if limit < 0 {
@@ -51,7 +52,7 @@ func atomicWriteFile(path string, data []byte, defaultMode os.FileMode) error {
 	uid, gid := -1, -1
 	if info, err := os.Lstat(path); err == nil {
 		if !info.Mode().IsRegular() {
-			return fmt.Errorf("target is not a regular file")
+			return ErrNotRegularFile.New(nil)
 		}
 		mode = info.Mode()
 		if u, g, ok := config.FileOwner(info); ok {
@@ -115,18 +116,18 @@ func atomicWriteFile(path string, data []byte, defaultMode os.FileMode) error {
 func serveFileContent(w http.ResponseWriter, fullPath string) {
 	f, err := os.Open(fullPath)
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeErr(w, http.StatusNotFound, err)
 		return
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxFileContent))
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	if info.Size() > maxFileContent {
@@ -184,11 +185,11 @@ func streamTar(w io.Writer, fullPath string) error {
 func serveTar(w http.ResponseWriter, fullPath string) {
 	info, err := os.Lstat(fullPath)
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeErr(w, http.StatusNotFound, err)
 		return
 	}
 	if !info.Mode().IsRegular() && !info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("unsupported special file %q", fullPath))
+		writeErr(w, http.StatusBadRequest, ErrUnsupportedSpecial.New(apierr.P{"path": fullPath}))
 		return
 	}
 	w.Header().Set("Content-Type", "application/x-tar")
@@ -200,7 +201,7 @@ func serveTar(w http.ResponseWriter, fullPath string) {
 
 func writeTarFile(tw *tar.Writer, fullPath, tarName string, info os.FileInfo) error {
 	if !info.Mode().IsRegular() && !info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
-		return fmt.Errorf("unsupported special file %q", fullPath)
+		return ErrUnsupportedSpecial.New(apierr.P{"path": fullPath})
 	}
 	linkname := ""
 	if info.Mode()&os.ModeSymlink != 0 {

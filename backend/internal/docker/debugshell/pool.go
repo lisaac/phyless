@@ -30,10 +30,6 @@ const (
 	writeTimeout = 2 * time.Minute
 )
 
-// ErrBoxStart wraps a browse container that could not be created or started
-// — e.g. a VolumesFrom target whose bind source vanished from the host.
-var ErrBoxStart = errors.New("浏览容器无法启动")
-
 // Spec describes a browse container. Image "" means the debug image.
 type Spec struct {
 	Name   string // what it browses, for the container name
@@ -275,11 +271,11 @@ func (p *Pool) start(ctx context.Context, spec Spec) (string, string, error) {
 		resp, err = p.cli.ContainerCreate(ctx, client.ContainerCreateOptions{Name: name, Config: cfg, HostConfig: &hc})
 	}
 	if err != nil {
-		return "", "", fmt.Errorf("%w（创建）: %w", ErrBoxStart, err)
+		return "", "", ErrBoxCreate.Wrap(err, nil)
 	}
 	if _, err := p.cli.ContainerStart(ctx, resp.ID, client.ContainerStartOptions{}); err != nil {
 		_, _ = p.cli.ContainerRemove(ctx, resp.ID, client.ContainerRemoveOptions{Force: true})
-		return "", "", fmt.Errorf("%w（启动）: %w", ErrBoxStart, err)
+		return "", "", ErrBoxStartFailed.Wrap(err, nil)
 	}
 	return resp.ID, name, nil
 }

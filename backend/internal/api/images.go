@@ -3,16 +3,17 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"net/url"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
+	"phyless/backend/internal/apierr"
 	"phyless/backend/internal/docker"
 	dockercontainer "phyless/backend/internal/docker/container"
 	"phyless/backend/internal/docker/debugshell"
@@ -67,12 +68,12 @@ func (s *Server) imagePlatform(ctx context.Context, id string) string {
 func (s *Server) handleListImages(w http.ResponseWriter, r *http.Request) {
 	imgs, err := s.docker.ListImages(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	containers, err := s.docker.ListContainers(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	usedBy := make(map[string][]containerRef)
@@ -105,7 +106,7 @@ func (s *Server) handleGetImage(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
 	info, err := s.docker.InspectImage(r.Context(), id)
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeErr(w, http.StatusNotFound, err)
 		return
 	}
 	sources := imagesource.TagSources(info.RepoTags, info.RepoDigests)
@@ -119,7 +120,7 @@ func (s *Server) handleDeleteImage(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
 	force := r.URL.Query().Get("force") == "true"
 	if err := s.removeImage(r.Context(), id, force); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	s.auditFromCtx(r, "image.delete", id, "ok")
@@ -133,7 +134,7 @@ func (s *Server) handleDeleteImage(w http.ResponseWriter, r *http.Request) {
 // by several repositories, and a marker would keep an untagged one alive.
 func (s *Server) removeImage(ctx context.Context, id string, force bool) error {
 	if err := s.fs.ReleaseImage(ctx, id); err != nil {
-		return fmt.Errorf("释放镜像文件浏览容器失败: %w", err)
+		return ErrImageReleaseBrowse.Wrap(err, nil)
 	}
 	return s.removeImageRef(ctx, id, force)
 }
@@ -171,27 +172,27 @@ func (s *Server) handleImageDeleteProgress(w http.ResponseWriter, r *http.Reques
 		Force bool     `json:"force"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.IDs) == 0 {
-		writeError(w, http.StatusBadRequest, "ids must not be empty")
+		writeErr(w, http.StatusBadRequest, ErrImageIDsEmpty.New(nil))
 		return
 	}
 	for i, id := range body.IDs {
 		body.IDs[i] = strings.TrimSpace(id)
 		if body.IDs[i] == "" {
-			writeError(w, http.StatusBadRequest, "ids must not contain empty values")
+			writeErr(w, http.StatusBadRequest, ErrImageIDsBlank.New(nil))
 			return
 		}
 	}
 	w.Header().Set("Content-Type", "text/plain")
 	w.Header().Set("X-Accel-Buffering", "no")
-	dockercontainer.EmitStream(w, "开始删除 %d 个镜像", len(body.IDs))
+	dockercontainer.EmitMsg(w, MsgImageDeleteStart.New(apierr.P{"count": strconv.Itoa(len(body.IDs))}))
 	flushImageProgress(w)
 	for _, id := range body.IDs {
 		if err := s.removeImage(r.Context(), id, body.Force); err != nil {
 			s.auditFromCtx(r, "image.delete", id, "failed")
-			dockercontainer.EmitError(w, fmt.Errorf("镜像 %s：%w", id, err))
+			dockercontainer.EmitError(w, ErrImageDelete.Wrap(err, apierr.P{"id": id}))
 		} else {
 			s.auditFromCtx(r, "image.delete", id, "ok")
-			dockercontainer.EmitStream(w, "已删除镜像 %s", id)
+			dockercontainer.EmitMsg(w, MsgImageDeleted.New(apierr.P{"id": id}))
 		}
 		flushImageProgress(w)
 	}
@@ -200,7 +201,7 @@ func (s *Server) handleImageDeleteProgress(w http.ResponseWriter, r *http.Reques
 func (s *Server) handleImageListFiles(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
 	if id == "" {
-		writeError(w, http.StatusBadRequest, "missing id")
+		writeErr(w, http.StatusBadRequest, ErrImageIDRequired.New(nil))
 		return
 	}
 	dirPath := r.URL.Query().Get("path")
@@ -210,7 +211,7 @@ func (s *Server) handleImageListFiles(w http.ResponseWriter, r *http.Request) {
 	ctx, helper := debugshell.Track(r.Context())
 	entries, err := s.fs.ListImage(ctx, id, dirPath)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	setHelperHeader(w, helper())
@@ -220,7 +221,7 @@ func (s *Server) handleImageListFiles(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleImageDownloadFile(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
 	if id == "" {
-		writeError(w, http.StatusBadRequest, "missing id")
+		writeErr(w, http.StatusBadRequest, ErrImageIDRequired.New(nil))
 		return
 	}
 	path := r.URL.Query().Get("path")
@@ -229,7 +230,7 @@ func (s *Server) handleImageDownloadFile(w http.ResponseWriter, r *http.Request)
 	}
 	rc, err := s.fs.OpenImage(r.Context(), id, path)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	defer rc.Close()
@@ -244,7 +245,7 @@ func (s *Server) handleImageHistory(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
 	hist, err := s.docker.ListImageHistory(r.Context(), id)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, hist)
@@ -256,7 +257,7 @@ func (s *Server) handleImagePull(w http.ResponseWriter, r *http.Request) {
 		Image string `json:"image"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		writeErr(w, http.StatusBadRequest, ErrInvalidJSON.New(nil))
 		return
 	}
 	result := "failed"
@@ -268,17 +269,17 @@ func (s *Server) handleImagePull(w http.ResponseWriter, r *http.Request) {
 	}()
 	ctx, err := s.pullContext(r.Context(), body.ProxyURL)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	encoded, err := s.requestRegistryAuth(body.Image, body.requestPullOptions)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	rc, err := s.docker.PullImage(ctx, body.Image, encoded, body.Platform)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain")
@@ -296,18 +297,18 @@ func (s *Server) handleImageTag(w http.ResponseWriter, r *http.Request) {
 		Tag string `json:"tag"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Tag) == "" {
-		writeError(w, http.StatusBadRequest, "tag required")
+		writeErr(w, http.StatusBadRequest, ErrImageTagRequired.New(nil))
 		return
 	}
 	body.Tag = strings.TrimSpace(body.Tag)
 	// The marker registry is phyless's own: a user tag there would forge an
 	// image's provenance and be hidden from every list.
 	if imagesource.IsMarker(body.Tag) {
-		writeError(w, http.StatusBadRequest, imagesource.Domain+" 为 phyless 保留，不能用作 tag")
+		writeErr(w, http.StatusBadRequest, ErrImageTagReserved.New(apierr.P{"domain": imagesource.Domain}))
 		return
 	}
 	if err := s.docker.TagImage(r.Context(), id, body.Tag); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -319,7 +320,7 @@ func (s *Server) handleImageTag(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleImageDeleteTag(w http.ResponseWriter, r *http.Request) {
 	ref := r.URL.Query().Get("ref")
 	if err := s.removeImageRef(r.Context(), ref, false); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -329,7 +330,7 @@ func (s *Server) handleImageSave(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
 	rc, err := s.docker.SaveImage(r.Context(), id)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	defer rc.Close()
@@ -342,7 +343,7 @@ func (s *Server) handleImageSave(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleImageLoad(w http.ResponseWriter, r *http.Request) {
 	resp, err := s.docker.LoadImage(r.Context(), r.Body)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	defer resp.Close()
@@ -361,13 +362,13 @@ func (s *Server) handleImageImport(w http.ResponseWriter, r *http.Request) {
 			Ref    string `json:"ref,omitempty"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON")
+			writeErr(w, http.StatusBadRequest, ErrInvalidJSON.New(nil))
 			return
 		}
 		remote := strings.TrimSpace(body.Source)
 		u, err := url.ParseRequestURI(remote)
 		if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") {
-			writeError(w, http.StatusBadRequest, "source must be an http(s) URL")
+			writeErr(w, http.StatusBadRequest, ErrImageSourceURL.New(nil))
 			return
 		}
 		resp, err = s.docker.ImportImageURL(r.Context(), remote, strings.TrimSpace(body.Ref))
@@ -376,7 +377,7 @@ func (s *Server) handleImageImport(w http.ResponseWriter, r *http.Request) {
 		resp, err = s.docker.ImportImage(r.Context(), r.Body, ref)
 	}
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	defer resp.Close()
@@ -390,7 +391,7 @@ func (s *Server) handleImagePrune(w http.ResponseWriter, r *http.Request) {
 	// is not referenced by a container, including tagged images.
 	w.Header().Set("Content-Type", "text/plain")
 	w.Header().Set("X-Accel-Buffering", "no")
-	dockercontainer.EmitStream(w, "开始清理未使用镜像")
+	dockercontainer.EmitMsg(w, MsgImagePruneStart.New(nil))
 	flushImageProgress(w)
 	s.gcSourceMarkers(r.Context())
 	report, err := s.docker.PruneImages(r.Context(), true)
@@ -400,7 +401,7 @@ func (s *Server) handleImagePrune(w http.ResponseWriter, r *http.Request) {
 		flushImageProgress(w)
 		return
 	}
-	dockercontainer.EmitStream(w, "已清理 %d 个未使用镜像", report.Deleted)
+	dockercontainer.EmitMsg(w, MsgImagePruned.New(apierr.P{"count": strconv.Itoa(report.Deleted)}))
 	flushImageProgress(w)
 }
 

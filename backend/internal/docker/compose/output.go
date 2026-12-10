@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"io"
 	"sync"
+
+	"phyless/backend/internal/apierr"
 )
 
 const maxPendingOutput = 1 << 20
@@ -115,10 +117,33 @@ func (w *NDJSONWriter) emitPending() error {
 	return w.emit(line)
 }
 
+// EmitMsg writes one phyless-authored line with its apierr code/params (see
+// docs/i18n.md), after any pending partial line.
+func (w *NDJSONWriter) EmitMsg(m *apierr.Error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.dst == nil || w.err != nil {
+		return
+	}
+	if len(w.pending) > 0 {
+		if err := w.emitPending(); err != nil {
+			return
+		}
+	}
+	_ = w.emitEvent(streamLine{Stream: m.Error(), Code: m.Code(), Params: m.Params()})
+}
+
+type streamLine struct {
+	Stream string            `json:"stream,omitempty"`
+	Code   string            `json:"code,omitempty"`
+	Params map[string]string `json:"params,omitempty"`
+}
+
 func (w *NDJSONWriter) emit(line []byte) error {
-	event := struct {
-		Stream string `json:"stream,omitempty"`
-	}{Stream: string(line)}
+	return w.emitEvent(streamLine{Stream: string(line)})
+}
+
+func (w *NDJSONWriter) emitEvent(event streamLine) error {
 	if err := json.NewEncoder(w.dst).Encode(event); err != nil {
 		return w.recordError(err)
 	}

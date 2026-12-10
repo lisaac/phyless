@@ -19,6 +19,7 @@ import (
 	"github.com/moby/moby/client"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 
+	"phyless/backend/internal/apierr"
 	"phyless/backend/internal/docker"
 )
 
@@ -94,7 +95,7 @@ func assetFor(ctx context.Context, cli client.APIClient) (asset, error) {
 	}
 	a := assets[v.Arch]
 	if a == nil {
-		return asset{}, fmt.Errorf("调试模式不支持 %s 架构", v.Arch)
+		return asset{}, ErrDebugArch.New(apierr.P{"arch": v.Arch})
 	}
 	archCache.Store(cli, a)
 	return a(), nil
@@ -142,13 +143,13 @@ func importImage(ctx context.Context, cli client.APIClient, a asset) error {
 	rc, err := cli.ImageImport(ctx, client.ImageImportSource{Source: bytes.NewReader(rootfs), SourceName: "-"}, a.image(),
 		client.ImageImportOptions{Platform: ocispec.Platform{OS: "linux", Architecture: a.arch}, Changes: []string{"LABEL " + docker.RoleLabel + "=" + Role}})
 	if err != nil {
-		return fmt.Errorf("导入调试镜像失败: %w", err)
+		return ErrDebugImageImport.Wrap(err, nil)
 	}
 	_, _ = io.Copy(io.Discard, rc)
 	rc.Close()
 	// Import reports failures inside the JSON stream; the tag is the truth.
 	if _, err := cli.ImageInspect(ctx, a.image()); err != nil {
-		return fmt.Errorf("导入调试镜像失败: %w", err)
+		return ErrDebugImageImport.Wrap(err, nil)
 	}
 	return nil
 }
@@ -177,7 +178,7 @@ func busyboxMount(ctx context.Context, cli client.APIClient) (mount.Mount, error
 		VolumeOptions: &mount.VolumeOptions{Labels: map[string]string{docker.RoleLabel: Role}},
 	}}})
 	if err != nil {
-		return mount.Mount{}, fmt.Errorf("创建 busybox 卷失败: %w", err)
+		return mount.Mount{}, ErrBusyboxVolume.Wrap(err, nil)
 	}
 	// Docker copies the image's /bin into the empty volume at create, Podman
 	// only on first mount (start), so run it once; then drop it, keep the volume.
@@ -193,7 +194,7 @@ func busyboxMount(ctx context.Context, cli client.APIClient) (mount.Mount, error
 	if fillErr != nil {
 		// Never leave an empty volume behind: the next try would reuse it.
 		_, _ = cli.VolumeRemove(context.WithoutCancel(ctx), a.volume(), client.VolumeRemoveOptions{Force: true})
-		return mount.Mount{}, fmt.Errorf("初始化 busybox 卷失败: %w", fillErr)
+		return mount.Mount{}, ErrBusyboxVolumeFill.Wrap(fillErr, nil)
 	}
 	if rmErr != nil {
 		return mount.Mount{}, rmErr

@@ -13,9 +13,9 @@ import (
 )
 
 var (
-	errUserNotFound      = errors.New("user not found")
-	errDuplicateUsername = errors.New("username already exists")
-	errLastAdmin         = errors.New("cannot remove the last administrator")
+	errUserNotFound      = ErrUserNotFound.New(nil)
+	errDuplicateUsername = ErrUserDuplicate.New(nil)
+	errLastAdmin         = ErrUserLastAdmin.New(nil)
 )
 
 func userMutationStatus(err error) int {
@@ -37,7 +37,7 @@ func passwordHash(password string) (string, error) {
 func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	cfg, err := s.store.Read()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	// Never expose password hashes
@@ -60,17 +60,17 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		Role     models.Role `json:"role"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		writeErr(w, http.StatusBadRequest, ErrInvalidJSON.New(nil))
 		return
 	}
 	body.Username = strings.TrimSpace(body.Username)
 	if body.Username == "" || body.Password == "" || !body.Role.Valid() {
-		writeError(w, http.StatusBadRequest, "username, password and a valid role are required")
+		writeErr(w, http.StatusBadRequest, ErrUserFieldsRequired.New(nil))
 		return
 	}
 	hash, err := passwordHash(body.Password)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid password")
+		writeErr(w, http.StatusBadRequest, ErrInvalidPassword.New(nil))
 		return
 	}
 	var id string
@@ -89,7 +89,7 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		writeError(w, userMutationStatus(err), err.Error())
+		writeErr(w, userMutationStatus(err), err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
@@ -99,7 +99,7 @@ func (s *Server) handleGetUser(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	cfg, err := s.store.Read()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	for _, u := range cfg.Users {
@@ -108,7 +108,7 @@ func (s *Server) handleGetUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeError(w, http.StatusNotFound, "user not found")
+	writeErr(w, http.StatusNotFound, ErrUserNotFound.New(nil))
 }
 
 func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
@@ -118,18 +118,18 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		Role     models.Role `json:"role,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		writeErr(w, http.StatusBadRequest, ErrInvalidJSON.New(nil))
 		return
 	}
 	if body.Role != "" && !body.Role.Valid() {
-		writeError(w, http.StatusBadRequest, "invalid role")
+		writeErr(w, http.StatusBadRequest, ErrUserInvalidRole.New(nil))
 		return
 	}
 	var hash string
 	if body.Password != "" {
 		generated, err := passwordHash(body.Password)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid password")
+			writeErr(w, http.StatusBadRequest, ErrInvalidPassword.New(nil))
 			return
 		}
 		hash = generated
@@ -160,7 +160,7 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return errUserNotFound
 	})
 	if err != nil {
-		writeError(w, userMutationStatus(err), err.Error())
+		writeErr(w, userMutationStatus(err), err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"id": id})
@@ -182,7 +182,7 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		return errUserNotFound
 	})
 	if err != nil {
-		writeError(w, userMutationStatus(err), err.Error())
+		writeErr(w, userMutationStatus(err), err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

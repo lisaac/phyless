@@ -12,7 +12,7 @@ import (
 	"phyless/backend/internal/store"
 )
 
-var errTemplateNotFound = errors.New("template not found")
+var errTemplateNotFound = ErrTemplateNotFound.New(nil)
 
 func (s *Server) mountTemplateRoutes(r chi.Router) {
 	r.Post("/api/templates", s.handleCreateTemplate)
@@ -22,7 +22,7 @@ func (s *Server) mountTemplateRoutes(r chi.Router) {
 func (s *Server) handleListTemplates(w http.ResponseWriter, r *http.Request) {
 	cfg, err := s.store.Read()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to read templates")
+		writeErr(w, http.StatusInternalServerError, ErrTemplateRead.New(nil))
 		return
 	}
 	writeJSON(w, http.StatusOK, cfg.Templates)
@@ -34,7 +34,7 @@ func (s *Server) handleCreateTemplate(w http.ResponseWriter, r *http.Request) {
 		Cmd  string `json:"cmd"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Name) == "" || strings.TrimSpace(body.Cmd) == "" {
-		writeError(w, http.StatusBadRequest, "name and cmd required")
+		writeErr(w, http.StatusBadRequest, ErrTemplateRequired.New(nil))
 		return
 	}
 	body.Name = strings.TrimSpace(body.Name)
@@ -50,7 +50,7 @@ func (s *Server) handleCreateTemplate(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to save template")
+		writeErr(w, http.StatusInternalServerError, ErrTemplateSave.New(nil))
 		return
 	}
 	s.auditFromCtx(r, "template.create", t.Name, "ok")
@@ -70,9 +70,9 @@ func (s *Server) handleDeleteTemplate(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		if errors.Is(err, errTemplateNotFound) {
-			writeError(w, http.StatusNotFound, "not found")
+			writeErr(w, http.StatusNotFound, ErrTemplateNotFound.New(nil))
 		} else {
-			writeError(w, http.StatusInternalServerError, "failed to save template")
+			writeErr(w, http.StatusInternalServerError, ErrTemplateSave.New(nil))
 		}
 		return
 	}

@@ -23,7 +23,7 @@ type networkWithUsage struct {
 func (s *Server) handleListNetworks(w http.ResponseWriter, r *http.Request) {
 	nets, err := s.docker.ListNetworks(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	// NetworkList's own order isn't guaranteed stable between calls — same
@@ -33,7 +33,7 @@ func (s *Server) handleListNetworks(w http.ResponseWriter, r *http.Request) {
 
 	containers, err := s.docker.ListContainers(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	usedBy := make(map[string][]containerRef)
@@ -69,7 +69,7 @@ func (s *Server) handleCreateNetwork(w http.ResponseWriter, r *http.Request) {
 		Labels  map[string]string   `json:"labels,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		writeErr(w, http.StatusBadRequest, ErrInvalidJSON.New(nil))
 		return
 	}
 	if body.Driver == "" {
@@ -82,7 +82,7 @@ func (s *Server) handleCreateNetwork(w http.ResponseWriter, r *http.Request) {
 		Labels:  body.Labels,
 	})
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	s.auditFromCtx(r, "network.create", body.Name, "ok")
@@ -93,7 +93,7 @@ func (s *Server) handleGetNetwork(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	info, err := s.docker.InspectNetwork(r.Context(), id)
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeErr(w, http.StatusNotFound, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, info)
@@ -102,7 +102,7 @@ func (s *Server) handleGetNetwork(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDeleteNetwork(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := s.docker.RemoveNetwork(r.Context(), id); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	s.auditFromCtx(r, "network.delete", id, "ok")
@@ -119,12 +119,12 @@ func (s *Server) handleNetworkConnect(w http.ResponseWriter, r *http.Request) {
 		ContainerID string `json:"container"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.ContainerID) == "" {
-		writeError(w, http.StatusBadRequest, "container required")
+		writeErr(w, http.StatusBadRequest, ErrNetworkContainerRequired.New(nil))
 		return
 	}
 	body.ContainerID = strings.TrimSpace(body.ContainerID)
 	if err := s.docker.ConnectNetwork(r.Context(), id, body.ContainerID); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -137,12 +137,12 @@ func (s *Server) handleNetworkDisconnect(w http.ResponseWriter, r *http.Request)
 		Force       bool   `json:"force"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.ContainerID) == "" {
-		writeError(w, http.StatusBadRequest, "container required")
+		writeErr(w, http.StatusBadRequest, ErrNetworkContainerRequired.New(nil))
 		return
 	}
 	body.ContainerID = strings.TrimSpace(body.ContainerID)
 	if err := s.docker.DisconnectNetwork(r.Context(), id, body.ContainerID, body.Force); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/moby/moby/client"
 	"github.com/moby/moby/client/pkg/versions"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
+	"phyless/backend/internal/apierr"
 	"phyless/backend/internal/docker"
 )
 
@@ -86,7 +88,7 @@ func upgrade(ctx context.Context, cli client.APIClient, containerID string, w io
 	for _, dep := range dependents {
 		depRelease, ok := tryUpgradeOperation(dep.ID)
 		if !ok {
-			return "", fmt.Errorf("共享本容器网络的 %s 正在升级，请稍后再试", strings.TrimPrefix(dep.Name, "/"))
+			return "", ErrUpgradeDependentBusy.New(apierr.P{"name": strings.TrimPrefix(dep.Name, "/")})
 		}
 		defer depRelease()
 	}
@@ -94,52 +96,52 @@ func upgrade(ctx context.Context, cli client.APIClient, containerID string, w io
 	oldImageRes, err := cli.ImageInspect(ctx, info.Image)
 	oldImage := oldImageRes.InspectResponse
 	if err != nil {
-		return "", fmt.Errorf("无法检查原镜像平台: %w", err)
+		return "", ErrUpgradeInspectOldImage.Wrap(err, nil)
 	}
 	if oldImage.Os == "" || oldImage.Architecture == "" {
-		return "", fmt.Errorf("原镜像平台信息缺失")
+		return "", ErrUpgradeOldImagePlatform.New(nil)
 	}
 	platform := ociPlatform(oldImage)
 	if skipPull {
-		EmitStream(w, "使用已下载镜像 %s …", imageRef)
+		EmitMsg(w, MsgUpgradeUseLocal.New(apierr.P{"image": imageRef}))
 	} else {
-		EmitStream(w, "正在拉取镜像 %s …", imageRef)
+		EmitMsg(w, MsgPullingImage.New(apierr.P{"image": imageRef}))
 		rc, err := cli.ImagePull(ctx, imageRef, client.ImagePullOptions{RegistryAuth: registryAuth, Platforms: []ocispec.Platform{platform}})
 		if err != nil {
-			return "", fmt.Errorf("pull 失败: %w", err)
+			return "", ErrUpgradePull.Wrap(err, nil)
 		}
 		if rc == nil {
-			return "", fmt.Errorf("pull 失败: Docker returned an empty progress stream")
+			return "", ErrUpgradePull.New(apierr.P{"detail": "Docker returned an empty progress stream"})
 		}
 		if err := docker.ConsumeProgress(ctx, w, rc); err != nil {
-			return "", fmt.Errorf("pull 失败: %w", err)
+			return "", ErrUpgradePull.Wrap(err, nil)
 		}
 	}
 
 	newImgRes, err := cli.ImageInspect(ctx, imageRef)
 	newImg := newImgRes.InspectResponse
 	if err != nil {
-		return "", fmt.Errorf("无法检查新镜像: %w", err)
+		return "", ErrUpgradeInspectNewImage.Wrap(err, nil)
 	}
 	if newImg.ID == "" || !platforms.OnlyStrict(platform).Match(ociPlatform(newImg)) {
-		return "", fmt.Errorf("新镜像 ID 或平台信息不匹配，保留原容器")
+		return "", ErrUpgradeImageMismatch.New(nil)
 	}
 
-	EmitStream(w, "当前镜像 ID: %s ｜ 新镜像 ID: %s", shortID(info.Image), shortID(newImg.ID))
+	EmitMsg(w, MsgUpgradeImageIDs.New(apierr.P{"current": shortID(info.Image), "new": shortID(newImg.ID)}))
 
 	if newImg.ID == info.Image {
 		if !slices.ContainsFunc(info.Config.Env, func(e string) bool {
 			key, _, _ := strings.Cut(e, "=")
 			return slices.Contains(uopts.EnvFromImage, key)
 		}) {
-			EmitStream(w, "✓ 已是最新版本，无需升级。")
+			EmitMsg(w, MsgUpgradeUpToDate.New(nil))
 			return "", nil
 		}
 		// Same image, but the user asked to drop stale variables: that still
 		// needs a recreate.
-		EmitStream(w, "镜像已是最新，按所选环境变量重建容器…")
+		EmitMsg(w, MsgUpgradeRecreateEnv.New(nil))
 	} else {
-		EmitStream(w, "检测到新版本，开始重建容器…")
+		EmitMsg(w, MsgUpgradeNewVersion.New(nil))
 	}
 	if uopts.Handoff != nil {
 		return "", uopts.Handoff()
@@ -159,12 +161,12 @@ func upgrade(ctx context.Context, cli client.APIClient, containerID string, w io
 	mainRunning := info.State != nil && info.State.Running
 	for _, dep := range dependents {
 		depName := strings.TrimPrefix(dep.Name, "/")
-		EmitStream(w, "重建共享本容器网络的 %s …", depName)
+		EmitMsg(w, MsgUpgradeRecreateDep.New(apierr.P{"name": depName}))
 		if err := recreateDependent(ctx, cli, w, dep.ID, originalName, newID, mainRunning); err != nil {
-			EmitStream(w, "⚠ %s 重建失败，请手动重建：%v", depName, err)
+			EmitMsg(w, MsgUpgradeRecreateDepErr.Wrap(err, apierr.P{"name": depName}))
 		}
 	}
-	EmitDone(w, newID, "✓ 升级完成，新容器 ID: %s", shortID(newID))
+	EmitDoneMsg(w, newID, MsgUpgradeDone.New(apierr.P{"id": shortID(newID)}))
 	return newID, nil
 }
 
@@ -227,16 +229,16 @@ func replaceContainer(ctx context.Context, cli client.APIClient, w io.Writer, r 
 	resp, err := cli.ContainerCreate(ctx, client.ContainerCreateOptions{Name: newName, Config: &cfg, HostConfig: hostCfg, NetworkingConfig: createNet, Platform: &r.platform})
 	if err != nil {
 		if resp.ID != "" {
-			return "", stopped, rollbackUpgrade(ctx, cli, oldID, resp.ID, oldRunning, nil, fmt.Errorf("创建容器失败: %w", err))
+			return "", stopped, rollbackUpgrade(ctx, cli, oldID, resp.ID, oldRunning, nil, ErrUpgradeCreate.Wrap(err, nil))
 		}
-		return "", stopped, fmt.Errorf("创建容器失败: %w", err)
+		return "", stopped, ErrUpgradeCreate.Wrap(err, nil)
 	}
 	if resp.ID == "" {
-		return "", stopped, fmt.Errorf("创建容器失败: Docker returned an empty container ID")
+		return "", stopped, ErrUpgradeCreate.New(apierr.P{"detail": "Docker returned an empty container ID"})
 	}
 	for _, name := range slices.Sorted(maps.Keys(extraNets)) {
 		if _, err := cli.NetworkConnect(ctx, name, client.NetworkConnectOptions{Container: resp.ID, EndpointConfig: extraNets[name]}); err != nil {
-			return "", stopped, rollbackUpgrade(ctx, cli, oldID, resp.ID, oldRunning, nil, fmt.Errorf("接入网络 %s 失败: %w", name, err))
+			return "", stopped, rollbackUpgrade(ctx, cli, oldID, resp.ID, oldRunning, nil, ErrUpgradeConnectNetwork.Wrap(err, apierr.P{"network": name}))
 		}
 	}
 	var restoreNetworking *network.NetworkingConfig
@@ -245,7 +247,7 @@ func replaceContainer(ctx context.Context, cli client.APIClient, w io.Writer, r 
 	}
 	if oldRunning {
 		if _, err := cli.ContainerStop(ctx, oldID, client.ContainerStopOptions{}); err != nil && !cerrdefs.IsNotModified(err) {
-			return "", stopped, rollbackUpgrade(ctx, cli, oldID, resp.ID, oldRunning, nil, fmt.Errorf("停止容器失败: %w", err))
+			return "", stopped, rollbackUpgrade(ctx, cli, oldID, resp.ID, oldRunning, nil, ErrUpgradeStop.Wrap(err, nil))
 		}
 		stopped = true
 		restoreNetworking = networking
@@ -253,7 +255,7 @@ func replaceContainer(ctx context.Context, cli client.APIClient, w io.Writer, r 
 			return "", stopped, rollbackUpgrade(ctx, cli, oldID, resp.ID, oldRunning, restoreNetworking, err)
 		}
 		if _, err := cli.ContainerStart(ctx, resp.ID, client.ContainerStartOptions{}); err != nil {
-			return "", stopped, rollbackUpgrade(ctx, cli, oldID, resp.ID, oldRunning, restoreNetworking, fmt.Errorf("启动容器失败: %w", err))
+			return "", stopped, rollbackUpgrade(ctx, cli, oldID, resp.ID, oldRunning, restoreNetworking, ErrUpgradeStart.Wrap(err, nil))
 		}
 	}
 	if err := settleReplacement(ctx, cli, w, resp.ID, r.imageID, oldRunning); err != nil {
@@ -261,7 +263,7 @@ func replaceContainer(ctx context.Context, cli client.APIClient, w io.Writer, r 
 	}
 	backupName := newName + "-old"
 	if _, err := cli.ContainerRename(ctx, oldID, client.ContainerRenameOptions{NewName: backupName}); err != nil {
-		return "", stopped, rollbackUpgrade(ctx, cli, oldID, resp.ID, oldRunning, restoreNetworking, fmt.Errorf("暂存原容器名称失败: %w", err))
+		return "", stopped, rollbackUpgrade(ctx, cli, oldID, resp.ID, oldRunning, restoreNetworking, ErrUpgradeStashName.Wrap(err, nil))
 	}
 	if err := ctx.Err(); err != nil {
 		nameErr := restoreUpgradeName(ctx, cli, oldID, r.name)
@@ -270,14 +272,14 @@ func replaceContainer(ctx context.Context, cli client.APIClient, w io.Writer, r 
 	}
 	if _, err := cli.ContainerRename(ctx, resp.ID, client.ContainerRenameOptions{NewName: r.name}); err != nil {
 		rollbackErr := restoreUpgradeName(ctx, cli, oldID, r.name)
-		cleanupErr := rollbackUpgrade(ctx, cli, oldID, resp.ID, oldRunning, restoreNetworking, fmt.Errorf("切换新容器名称失败: %w", err))
+		cleanupErr := rollbackUpgrade(ctx, cli, oldID, resp.ID, oldRunning, restoreNetworking, ErrUpgradeSwitchName.Wrap(err, nil))
 		return "", stopped, errors.Join(cleanupErr, rollbackErr)
 	}
 	cleanupCtx, cancel := upgradeCleanupContext(ctx)
 	_, removeErr := cli.ContainerRemove(cleanupCtx, oldID, client.ContainerRemoveOptions{Force: true})
 	cancel()
 	if removeErr != nil && !cerrdefs.IsNotFound(removeErr) {
-		EmitStream(w, "⚠ 升级已切换成功，但旧容器清理失败（备份名称: %s）：%v", backupName, removeErr)
+		EmitMsg(w, MsgUpgradeCleanupOld.Wrap(removeErr, apierr.P{"backup": backupName}))
 	}
 	return resp.ID, stopped, nil
 }
@@ -381,17 +383,17 @@ func settleReplacement(ctx context.Context, cli client.APIClient, w io.Writer, i
 		stRes, err := cli.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
 		st := stRes.Container
 		if err != nil {
-			return fmt.Errorf("无法检查新容器: %w", err)
+			return ErrUpgradeInspectNew.Wrap(err, nil)
 		}
 		if st.Image != "" && st.Image != imageID {
-			return fmt.Errorf("新容器镜像 %s 与预期 %s 不符", shortID(st.Image), shortID(imageID))
+			return ErrUpgradeNewImageUnexpected.New(apierr.P{"actual": shortID(st.Image), "expected": shortID(imageID)})
 		}
 		if !started {
 			return nil
 		}
 		if s := st.State; s != nil && (s.Restarting || s.OOMKilled || (!s.Running && s.ExitCode != 0)) {
 			emitTailLogs(ctx, cli, w, id)
-			return fmt.Errorf("新容器启动后异常退出（exit %d），已恢复原容器", s.ExitCode)
+			return ErrUpgradeNewExited.New(apierr.P{"code": strconv.Itoa(s.ExitCode)})
 		}
 		if !time.Now().Before(deadline) {
 			return nil
@@ -429,7 +431,7 @@ func emitTailLogs(ctx context.Context, cli client.APIClient, w io.Writer, id str
 func networkDependents(ctx context.Context, cli client.APIClient, info container.InspectResponse) ([]container.InspectResponse, error) {
 	res, err := cli.ContainerList(ctx, client.ContainerListOptions{All: true})
 	if err != nil {
-		return nil, fmt.Errorf("无法列出容器: %w", err)
+		return nil, ErrUpgradeListContainers.Wrap(err, nil)
 	}
 	list := res.Items
 	name := strings.TrimPrefix(info.Name, "/")
@@ -442,11 +444,11 @@ func networkDependents(ctx context.Context, cli client.APIClient, info container
 		depRes, err := cli.ContainerInspect(ctx, c.ID, client.ContainerInspectOptions{})
 		dep := depRes.Container
 		if err != nil {
-			return nil, fmt.Errorf("无法检查共享网络的容器: %w", err)
+			return nil, ErrUpgradeInspectDependent.Wrap(err, nil)
 		}
 		depName := strings.TrimPrefix(dep.Name, "/")
 		if dep.Config == nil || dep.HostConfig == nil || depName == "" || validateUpgradeState(dep) != nil || dep.HostConfig.AutoRemove {
-			return nil, fmt.Errorf("容器 %s 共享本容器的网络，但当前状态无法安全重建，请先处理它", depName)
+			return nil, ErrUpgradeDependentUnsafe.New(apierr.P{"name": depName})
 		}
 		deps = append(deps, dep)
 	}
@@ -461,7 +463,7 @@ func restartDependents(ctx context.Context, cli client.APIClient, w io.Writer, d
 			continue
 		}
 		if _, err := cli.ContainerRestart(cleanupCtx, dep.ID, client.ContainerRestartOptions{}); err != nil {
-			EmitStream(w, "⚠ 恢复 %s 的网络失败，请手动重启：%v", strings.TrimPrefix(dep.Name, "/"), err)
+			EmitMsg(w, MsgRestartDependentErr.Wrap(err, apierr.P{"name": strings.TrimPrefix(dep.Name, "/")}))
 		}
 	}
 }
@@ -475,12 +477,12 @@ func recreateDependent(ctx context.Context, cli client.APIClient, w io.Writer, d
 		return err
 	}
 	if dep.Config == nil || dep.HostConfig == nil || dep.State == nil {
-		return errors.New("容器信息不完整")
+		return ErrUpgradeDependentIncomplete.New(nil)
 	}
 	imgRes, err := cli.ImageInspect(ctx, dep.Image)
 	img := imgRes.InspectResponse
 	if err != nil {
-		return fmt.Errorf("无法检查镜像: %w", err)
+		return ErrUpgradeInspectImage.Wrap(err, nil)
 	}
 	mode := dep.HostConfig.NetworkMode
 	if strings.TrimPrefix(string(mode), "container:") != mainName {
@@ -493,9 +495,9 @@ func recreateDependent(ctx context.Context, cli client.APIClient, w io.Writer, d
 		state.Running = false
 		dep.State = &state
 		if _, err := cli.ContainerStop(ctx, dep.ID, client.ContainerStopOptions{}); err != nil && !cerrdefs.IsNotModified(err) {
-			return fmt.Errorf("停止容器失败: %w", err)
+			return ErrUpgradeStop.Wrap(err, nil)
 		}
-		EmitStream(w, "主容器未运行，%s 将重建为停止状态", strings.TrimPrefix(dep.Name, "/"))
+		EmitMsg(w, MsgDependentStopped.New(apierr.P{"name": strings.TrimPrefix(dep.Name, "/")}))
 	}
 	_, _, err = replaceContainer(ctx, cli, w, replacement{
 		info:        dep,

@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
+	"phyless/backend/internal/apierr"
 	"phyless/backend/internal/docker"
 )
 
@@ -38,24 +40,24 @@ func (s *Server) handleRemoteRegistry(w http.ResponseWriter, r *http.Request) {
 		requestPullOptions
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		writeErr(w, http.StatusBadRequest, ErrInvalidJSON.New(nil))
 		return
 	}
 	target, err := url.Parse(body.URL)
 	if err != nil || target.Scheme != "https" || target.User != nil || target.Fragment != "" {
-		writeError(w, http.StatusBadRequest, "invalid target")
+		writeErr(w, http.StatusBadRequest, ErrRemoteInvalidTarget.New(nil))
 		return
 	}
 	ctx, err := s.pullContext(r.Context(), body.ProxyURL)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	transport, err := docker.RequestTransport(ctx)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	defer transport.CloseIdleConnections()
@@ -67,19 +69,19 @@ func (s *Server) handleRemoteRegistry(w http.ResponseWriter, r *http.Request) {
 		repository := v2TagsPath.FindStringSubmatch(target.Path)[1]
 		host, err := docker.RegistryHost(target.Host)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid registry")
+			writeErr(w, http.StatusBadRequest, ErrRegistryInvalid.New(nil))
 			return
 		}
 		ref := host + "/" + repository
 		auth, err := s.requestRegistryAuth(ref, body.requestPullOptions)
-		if err != nil && err.Error() != "selected registry does not match image host" {
-			writeError(w, http.StatusBadRequest, err.Error())
+		if err != nil && !ErrRegistryHostMismatch.Matches(err) {
+			writeErr(w, http.StatusBadRequest, err)
 			return
 		}
 		// An account selected for another registry lists anonymously.
 		tags, err := docker.ListTags(ctx, transport, ref, auth)
 		if err != nil {
-			writeError(w, remoteStatus(err), err.Error())
+			writeErr(w, remoteStatus(err), err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"tags": tags})
@@ -87,17 +89,17 @@ func (s *Server) handleRemoteRegistry(w http.ResponseWriter, r *http.Request) {
 		repository := v2ObjectPath.FindStringSubmatch(target.Path)[1]
 		host, err := docker.RegistryHost(target.Host)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid registry")
+			writeErr(w, http.StatusBadRequest, ErrRegistryInvalid.New(nil))
 			return
 		}
 		auth, err := s.requestRegistryAuth(host+"/"+repository, body.requestPullOptions)
-		if err != nil && err.Error() != "selected registry does not match image host" {
-			writeError(w, http.StatusBadRequest, err.Error())
+		if err != nil && !ErrRegistryHostMismatch.Matches(err) {
+			writeErr(w, http.StatusBadRequest, err)
 			return
 		}
 		resp, err := docker.RegistryGet(ctx, transport, host, repository, target.Path, body.Accept, auth)
 		if err != nil {
-			writeError(w, remoteStatus(err), err.Error())
+			writeErr(w, remoteStatus(err), err)
 			return
 		}
 		defer resp.Body.Close()
@@ -107,11 +109,11 @@ func (s *Server) handleRemoteRegistry(w http.ResponseWriter, r *http.Request) {
 		}
 		data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 		if err != nil || int64(len(data)) > limit {
-			writeError(w, http.StatusBadGateway, "registry object is too large")
+			writeErr(w, http.StatusBadGateway, ErrRemoteTooLarge.New(nil))
 			return
 		}
 		if resp.StatusCode != http.StatusOK {
-			writeError(w, upstreamStatus(resp.StatusCode), fmt.Sprintf("registry returned HTTP %d", resp.StatusCode))
+			writeErr(w, upstreamStatus(resp.StatusCode), ErrRemoteHTTP.New(apierr.P{"status": strconv.Itoa(resp.StatusCode)}))
 			return
 		}
 		for _, h := range []string{"Content-Type", "Docker-Content-Digest"} {
@@ -122,14 +124,14 @@ func (s *Server) handleRemoteRegistry(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(data)
 	default:
-		writeError(w, http.StatusBadRequest, "unsupported remote target")
+		writeErr(w, http.StatusBadRequest, ErrRemoteUnsupported.New(nil))
 	}
 }
 
 func (s *Server) relayHub(ctx context.Context, w http.ResponseWriter, transport http.RoundTripper, target *url.URL) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, hubAPIBase+target.Path+"?"+target.RawQuery, nil)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid target")
+		writeErr(w, http.StatusBadRequest, ErrRemoteInvalidTarget.New(nil))
 		return
 	}
 	req.Header.Set("Accept", "application/json")
@@ -137,10 +139,10 @@ func (s *Server) relayHub(ctx context.Context, w http.ResponseWriter, transport 
 	resp, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			writeError(w, http.StatusGatewayTimeout, "Docker Hub request timed out")
+			writeErr(w, http.StatusGatewayTimeout, ErrHubTimeout.New(nil))
 		} else {
 			// Never echo the transport error: it can carry the proxy URL.
-			writeError(w, http.StatusBadGateway, "cannot reach Docker Hub")
+			writeErr(w, http.StatusBadGateway, ErrHubUnreachable.New(nil))
 		}
 		return
 	}
@@ -149,12 +151,12 @@ func (s *Server) relayHub(ctx context.Context, w http.ResponseWriter, transport 
 		if retry := resp.Header.Get("Retry-After"); retry != "" {
 			w.Header().Set("Retry-After", retry)
 		}
-		writeError(w, upstreamStatus(resp.StatusCode), fmt.Sprintf("Docker Hub returned HTTP %d", resp.StatusCode))
+		writeErr(w, upstreamStatus(resp.StatusCode), ErrHubHTTP.New(apierr.P{"status": strconv.Itoa(resp.StatusCode)}))
 		return
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxRemoteResponse+1))
 	if err != nil || len(data) > maxRemoteResponse || !json.Valid(data) {
-		writeError(w, http.StatusBadGateway, "invalid Docker Hub response")
+		writeErr(w, http.StatusBadGateway, ErrHubInvalidResponse.New(nil))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -195,33 +197,33 @@ func (s *Server) handleRegistryLogin(w http.ResponseWriter, r *http.Request) {
 		Body        string `json:"body"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		writeErr(w, http.StatusBadRequest, ErrInvalidJSON.New(nil))
 		return
 	}
 	target, err := url.Parse(body.URL)
 	if err != nil || target.Scheme != "https" || target.Host == "" || target.User != nil || target.Fragment != "" {
-		writeError(w, http.StatusBadRequest, "invalid target")
+		writeErr(w, http.StatusBadRequest, ErrRemoteInvalidTarget.New(nil))
 		return
 	}
 	if body.ContentType != "application/json" && body.ContentType != "application/x-www-form-urlencoded" {
-		writeError(w, http.StatusBadRequest, "unsupported content type")
+		writeErr(w, http.StatusBadRequest, ErrRemoteContentType.New(nil))
 		return
 	}
 	if len(body.Body) > 4096 {
-		writeError(w, http.StatusRequestEntityTooLarge, "request body is too large")
+		writeErr(w, http.StatusRequestEntityTooLarge, ErrRequestBodyTooLarge.New(nil))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	transport, err := docker.RequestTransport(ctx)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	defer transport.CloseIdleConnections()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), strings.NewReader(body.Body))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid target")
+		writeErr(w, http.StatusBadRequest, ErrRemoteInvalidTarget.New(nil))
 		return
 	}
 	req.Header.Set("Content-Type", body.ContentType)
@@ -230,7 +232,7 @@ func (s *Server) handleRegistryLogin(w http.ResponseWriter, r *http.Request) {
 	resp, err := client.Do(req)
 	if err != nil {
 		s.auditFromCtx(r, "registry.login", target.Host, "unreachable")
-		writeError(w, http.StatusBadGateway, "cannot reach "+target.Host)
+		writeErr(w, http.StatusBadGateway, ErrRemoteHostUnreachable.New(apierr.P{"host": target.Host}))
 		return
 	}
 	defer resp.Body.Close()
@@ -240,12 +242,12 @@ func (s *Server) handleRegistryLogin(w http.ResponseWriter, r *http.Request) {
 		if retry := resp.Header.Get("Retry-After"); retry != "" {
 			w.Header().Set("Retry-After", retry)
 		}
-		writeError(w, upstreamStatus(resp.StatusCode), fmt.Sprintf("%s returned HTTP %d", target.Host, resp.StatusCode))
+		writeErr(w, upstreamStatus(resp.StatusCode), ErrRemoteHostHTTP.New(apierr.P{"host": target.Host, "status": strconv.Itoa(resp.StatusCode)}))
 		return
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10+1))
 	if err != nil || len(data) > 64<<10 || !json.Valid(data) {
-		writeError(w, http.StatusBadGateway, "invalid login response")
+		writeErr(w, http.StatusBadGateway, ErrRemoteLoginResponse.New(nil))
 		return
 	}
 	s.auditFromCtx(r, "registry.login", target.Host, "ok")

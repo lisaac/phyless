@@ -81,7 +81,7 @@ func TestUpdateStatusDigestOnlyWithoutRepoDigests(t *testing.T) {
 	// Daemon answered, phyless could not fetch the config digest: an image
 	// without RepoDigests cannot be compared and must not show as upgradable.
 	st, msg := updateStatus(image.InspectResponse{ID: "sha256:x"}, image.InspectResponse{}, errors.New("none"), docker.RemoteImage{Digest: "sha256:idx"}, nil)
-	if st != updateError || msg == "" {
+	if st != updateError || msg == nil {
 		t.Fatalf("got %s %q", st, msg)
 	}
 }

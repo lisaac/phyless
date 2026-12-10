@@ -3,8 +3,6 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/netip"
@@ -18,6 +16,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"golang.org/x/sync/singleflight"
+	"phyless/backend/internal/apierr"
 	"phyless/backend/internal/docker"
 	dockercontainer "phyless/backend/internal/docker/container"
 	"phyless/backend/internal/docker/imagesource"
@@ -44,7 +43,7 @@ func sortPorts(ports []docker.PortSummary) {
 func (s *Server) handleListContainers(w http.ResponseWriter, r *http.Request) {
 	containers, err := s.docker.ListContainers(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	containers = slices.DeleteFunc(containers, func(c docker.ContainerSummary) bool { return docker.IsHelper(c.Labels) })
@@ -114,7 +113,7 @@ func (s *Server) handleCreateContainer(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		writeErr(w, http.StatusBadRequest, ErrInvalidJSON.New(nil))
 		return
 	}
 
@@ -127,29 +126,29 @@ func (s *Server) handleCreateContainer(w http.ResponseWriter, r *http.Request) {
 	}()
 	body.Image = strings.TrimSpace(body.Image)
 	if strings.TrimSpace(body.Image) == "" {
-		writeError(w, http.StatusBadRequest, "image required")
+		writeErr(w, http.StatusBadRequest, ErrContainerImageRequired.New(nil))
 		return
 	}
 	var baseCfg *docker.ContainerConfig
 	ctx, err := s.pullContext(r.Context(), body.ProxyURL)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	encoded, err := s.requestRegistryAuth(body.Image, body.requestPullOptions)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	var platform *docker.Platform
 	if body.Platform != "" {
 		if !strings.Contains(body.Platform, "/") {
-			writeError(w, http.StatusBadRequest, "platform must include OS and architecture")
+			writeErr(w, http.StatusBadRequest, ErrContainerPlatformParts.New(nil))
 			return
 		}
 		p, err := docker.ParsePlatform(body.Platform)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid platform")
+			writeErr(w, http.StatusBadRequest, ErrContainerInvalidPlatform.New(nil))
 			return
 		}
 		platform = &p
@@ -157,18 +156,18 @@ func (s *Server) handleCreateContainer(w http.ResponseWriter, r *http.Request) {
 	switch body.PullPolicy {
 	case "", "always", "missing", "never":
 	default:
-		writeError(w, http.StatusBadRequest, "invalid pull policy")
+		writeErr(w, http.StatusBadRequest, ErrContainerInvalidPull.New(nil))
 		return
 	}
 	var baseHostCfg *docker.HostConfig
 	if body.TemplateID != "" {
 		info, err := s.docker.InspectContainer(r.Context(), body.TemplateID)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "template inspect failed: "+err.Error())
+			writeErr(w, http.StatusBadRequest, ErrContainerTemplateInspect.Wrap(err, nil))
 			return
 		}
 		if info.Config == nil {
-			writeError(w, http.StatusBadRequest, "template has no config")
+			writeErr(w, http.StatusBadRequest, ErrContainerTemplateNoConfig.New(nil))
 			return
 		}
 		baseCfg = info.Config
@@ -259,7 +258,7 @@ func (s *Server) handleCreateContainer(w http.ResponseWriter, r *http.Request) {
 	if len(body.Ports) > 0 {
 		exposed, portBindings, err := docker.ParsePortSpecs(body.Ports)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid port spec: "+err.Error())
+			writeErr(w, http.StatusBadRequest, ErrContainerInvalidPort.Wrap(err, nil))
 			return
 		}
 		hostCfg.PortBindings = portBindings
@@ -270,7 +269,7 @@ func (s *Server) handleCreateContainer(w http.ResponseWriter, r *http.Request) {
 		for _, d := range body.DNS {
 			ip, err := netip.ParseAddr(strings.TrimSpace(d))
 			if err != nil {
-				writeError(w, http.StatusBadRequest, "invalid DNS server: "+d)
+				writeErr(w, http.StatusBadRequest, ErrContainerInvalidDNS.New(apierr.P{"server": d}))
 				return
 			}
 			hostCfg.DNS = append(hostCfg.DNS, ip)
@@ -335,10 +334,10 @@ func (s *Server) handleCreateContainer(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if pull {
-		dockercontainer.EmitStream(w, "正在拉取镜像 %s …", body.Image)
+		dockercontainer.EmitMsg(w, dockercontainer.MsgPullingImage.New(apierr.P{"image": body.Image}))
 		rc, err := s.docker.PullImage(ctx, body.Image, encoded, body.Platform)
 		if err != nil {
-			dockercontainer.EmitError(w, fmt.Errorf("pull failed: %w", err))
+			dockercontainer.EmitError(w, ErrContainerPull.Wrap(err, nil))
 			return
 		}
 		if err := docker.ConsumeProgress(ctx, w, rc); err != nil {
@@ -357,11 +356,11 @@ func (s *Server) handleCreateContainer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.TrimSpace(newID) == "" {
-		dockercontainer.EmitError(w, fmt.Errorf("Docker returned an empty container ID"))
+		dockercontainer.EmitError(w, ErrContainerEmptyID.New(nil))
 		return
 	}
 	result = "ok"
-	dockercontainer.EmitDone(w, newID, "✓ 创建完成，容器 ID: %s", newID)
+	dockercontainer.EmitDoneMsg(w, newID, MsgContainerCreated.New(apierr.P{"id": newID}))
 }
 
 func (s *Server) handleGetContainer(w http.ResponseWriter, r *http.Request) {
@@ -384,7 +383,7 @@ func (s *Server) handleGetContainer(w http.ResponseWriter, r *http.Request) {
 		info, err = s.docker.InspectContainer(r.Context(), id)
 	}
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeErr(w, http.StatusNotFound, err)
 		return
 	}
 	sortMounts(info.Mounts)
@@ -411,13 +410,13 @@ func (s *Server) handleDeleteContainer(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	force := r.URL.Query().Get("force") == "true"
 	if err := s.fs.ReleaseContainer(r.Context(), id); err != nil {
-		writeError(w, http.StatusBadRequest, "释放文件浏览容器失败: "+err.Error())
+		writeErr(w, http.StatusBadRequest, ErrContainerReleaseBrowse.Wrap(err, nil))
 		return
 	}
 	policyName := s.containerPolicyName(r.Context(), id)
 	err := s.docker.RemoveContainer(r.Context(), id, force)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	s.followAutoUpdate("container", policyName, "")
@@ -428,7 +427,7 @@ func (s *Server) handleDeleteContainer(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleContainerStart(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := s.docker.StartContainer(r.Context(), id); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	s.auditFromCtx(r, "container.start", id, "ok")
@@ -438,7 +437,7 @@ func (s *Server) handleContainerStart(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleContainerStop(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := s.docker.StopContainer(r.Context(), id); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	s.auditFromCtx(r, "container.stop", id, "ok")
@@ -448,7 +447,7 @@ func (s *Server) handleContainerStop(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleContainerRestart(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := s.docker.RestartContainer(r.Context(), id); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	s.auditFromCtx(r, "container.restart", id, "ok")
@@ -459,12 +458,12 @@ func (s *Server) handleContainerPause(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if sid := s.selfID(r.Context()); sid != "" {
 		if info, err := s.docker.InspectContainer(r.Context(), id); err == nil && info.ID == sid {
-			writeError(w, http.StatusBadRequest, "不能暂停 phyless 自身容器：暂停后 phyless 无法自行恢复")
+			writeErr(w, http.StatusBadRequest, ErrContainerPauseSelf.New(nil))
 			return
 		}
 	}
 	if err := s.docker.PauseContainer(r.Context(), id); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -473,7 +472,7 @@ func (s *Server) handleContainerPause(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleContainerUnpause(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := s.docker.UnpauseContainer(r.Context(), id); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -482,7 +481,7 @@ func (s *Server) handleContainerUnpause(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleContainerKill(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := s.docker.KillContainer(r.Context(), id, "SIGKILL"); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	s.auditFromCtx(r, "container.kill", id, "ok")
@@ -495,12 +494,12 @@ func (s *Server) handleContainerRename(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Name) == "" {
-		writeError(w, http.StatusBadRequest, "name required")
+		writeErr(w, http.StatusBadRequest, ErrContainerNameRequired.New(nil))
 		return
 	}
 	policyName := s.containerPolicyName(r.Context(), id)
 	if err := s.docker.RenameContainer(r.Context(), id, body.Name); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	s.followAutoUpdate("container", policyName, strings.TrimPrefix(strings.TrimSpace(body.Name), "/"))
@@ -518,12 +517,12 @@ func (s *Server) handleContainerDuplicate(w http.ResponseWriter, r *http.Request
 		Name string `json:"name"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Name) == "" {
-		writeError(w, http.StatusBadRequest, "name required")
+		writeErr(w, http.StatusBadRequest, ErrContainerNameRequired.New(nil))
 		return
 	}
 	newID, err := dockercontainer.Duplicate(r.Context(), s.docker, id, body.Name)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	s.auditFromCtx(r, "container.duplicate", id, "ok")
@@ -549,28 +548,28 @@ func (s *Server) handleContainerUpgrade(w http.ResponseWriter, r *http.Request) 
 		RemoveOldImage bool     `json:"remove_old_image,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil && err != io.EOF {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		writeErr(w, http.StatusBadRequest, ErrInvalidJSON.New(nil))
 		return
 	}
 	if body.PullPolicy != "" && body.PullPolicy != "never" {
-		writeError(w, http.StatusBadRequest, "invalid pull_policy: upgrade only accepts never")
+		writeErr(w, http.StatusBadRequest, ErrContainerUpgradePull.New(nil))
 		return
 	}
 	ctx, err := s.pullContext(r.Context(), body.ProxyURL)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	info, err := s.docker.InspectContainer(ctx, id)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	mayPull, source := s.upgradeMayPull(ctx, info)
 	skipPull := body.PullPolicy == "never" || !mayPull
 	auth, err := s.upgradeAuth(info, skipPull, body.requestPullOptions)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -600,7 +599,7 @@ type containerUpgrade struct {
 func (s *Server) upgradeAuth(info docker.ContainerInspect, skipPull bool, opts requestPullOptions) (string, error) {
 	imageRef := dockercontainer.UpgradeImageRef(info)
 	if imageRef == "" {
-		return "", errors.New("container has no image reference")
+		return "", ErrContainerNoImageRef.New(nil)
 	}
 	if skipPull {
 		return "", nil
@@ -622,7 +621,7 @@ func (s *Server) upgradeContainer(ctx context.Context, info docker.ContainerInsp
 	}
 	var newID string
 	if u.source != "" && u.source != imagesource.Registry {
-		dockercontainer.EmitStream(w, "%s：只使用本地镜像，不拉取", localSourceLabel(u.source))
+		dockercontainer.EmitMsg(w, localOnlyMsg(u.source))
 	}
 	if u.skipPull {
 		newID, err = dockercontainer.UpgradeWithoutPull(ctx, s.docker, info.ID, w, uopts)
@@ -641,7 +640,7 @@ func (s *Server) upgradeContainer(ctx context.Context, info docker.ContainerInsp
 func (s *Server) removeUnusedImages(ctx context.Context, ids []string, w io.Writer) {
 	list, err := s.docker.ListContainers(ctx)
 	if err != nil {
-		dockercontainer.EmitStream(w, "⚠ 未清理旧镜像：无法列出容器：%v", err)
+		dockercontainer.EmitMsg(w, MsgOldImageListFailed.Wrap(err, nil))
 		return
 	}
 	used, seen := make(map[string]bool, len(list)), map[string]bool{}
@@ -654,23 +653,23 @@ func (s *Server) removeUnusedImages(ctx context.Context, ids []string, w io.Writ
 		}
 		seen[id] = true
 		if used[id] {
-			dockercontainer.EmitStream(w, "旧镜像 %s 仍被其他容器使用，保留", shortImageID(id))
+			dockercontainer.EmitMsg(w, MsgOldImageInUse.New(apierr.P{"image": shortImageID(id)}))
 			continue
 		}
 		img, err := s.docker.InspectImage(ctx, id)
 		if err != nil {
-			dockercontainer.EmitStream(w, "旧镜像 %s 未删除：%v", shortImageID(id), err)
+			dockercontainer.EmitMsg(w, MsgOldImageRemoveFailed.Wrap(err, apierr.P{"image": shortImageID(id)}))
 			continue
 		}
 		if tags := imagesource.Visible(img.RepoTags); len(tags) > 0 {
-			dockercontainer.EmitStream(w, "旧镜像 %s 仍有 tag %s，保留", shortImageID(id), strings.Join(tags, ", "))
+			dockercontainer.EmitMsg(w, MsgOldImageTagged.New(apierr.P{"image": shortImageID(id), "tags": strings.Join(tags, ", ")}))
 			continue
 		}
 		if err := s.removeImage(ctx, id, false); err != nil {
-			dockercontainer.EmitStream(w, "旧镜像 %s 未删除：%v", shortImageID(id), err)
+			dockercontainer.EmitMsg(w, MsgOldImageRemoveFailed.Wrap(err, apierr.P{"image": shortImageID(id)}))
 			continue
 		}
-		dockercontainer.EmitStream(w, "✓ 已删除旧镜像 %s", shortImageID(id))
+		dockercontainer.EmitMsg(w, MsgOldImageRemoved.New(apierr.P{"image": shortImageID(id)}))
 	}
 }
 
@@ -686,17 +685,17 @@ func (s *Server) handleContainerUpdateResources(w http.ResponseWriter, r *http.R
 	id := chi.URLParam(r, "id")
 	var body docker.UpdateConfig
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		writeErr(w, http.StatusBadRequest, ErrInvalidJSON.New(nil))
 		return
 	}
 	clearMemory := body.Resources.Memory == -1
 	clearSwap := body.Resources.MemorySwap == -1
 	if clearMemory || clearSwap {
-		writeError(w, http.StatusBadRequest, "online memory limit clearing is unsupported; recreate the container")
+		writeErr(w, http.StatusBadRequest, ErrContainerMemoryClear.New(nil))
 		return
 	}
 	if err := s.docker.UpdateContainer(r.Context(), id, body); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "updated"})
@@ -706,7 +705,7 @@ func (s *Server) handleContainerTop(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	titles, processes, err := s.docker.ContainerProcesses(r.Context(), id)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"Titles": titles, "Processes": processes})
@@ -716,7 +715,7 @@ func (s *Server) handleContainerExport(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	rc, err := s.docker.ExportContainer(r.Context(), id)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	defer rc.Close()
@@ -729,7 +728,7 @@ func (s *Server) handleContainerImport(w http.ResponseWriter, r *http.Request) {
 	ref := r.URL.Query().Get("ref")
 	resp, err := s.docker.ImportImage(r.Context(), r.Body, ref)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	defer resp.Close()
@@ -755,11 +754,11 @@ func (s *Server) handleContainerListFiles(w http.ResponseWriter, r *http.Request
 	}
 	setHelperHeader(w, helper())
 	if docker.IsNotFound(err) {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeErr(w, http.StatusNotFound, err)
 		return
 	}
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, entries)
@@ -782,7 +781,7 @@ func (s *Server) handleContainerDownloadFile(w http.ResponseWriter, r *http.Requ
 	}
 	rc, err := dockercontainer.DownloadFile(r.Context(), s.docker, id, path)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	defer rc.Close()
@@ -805,7 +804,7 @@ func (s *Server) handleContainerCopyToContainer(w http.ResponseWriter, r *http.R
 	srcID := chi.URLParam(r, "id")
 	srcPath := r.URL.Query().Get("path")
 	if srcPath == "" {
-		writeError(w, http.StatusBadRequest, "missing path")
+		writeErr(w, http.StatusBadRequest, ErrPathRequired.New(nil))
 		return
 	}
 	var body struct {
@@ -813,18 +812,18 @@ func (s *Server) handleContainerCopyToContainer(w http.ResponseWriter, r *http.R
 		TargetPath string `json:"target_path"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.TargetID == "" || body.TargetPath == "" {
-		writeError(w, http.StatusBadRequest, "target_id and target_path required")
+		writeErr(w, http.StatusBadRequest, ErrContainerCopyTarget.New(nil))
 		return
 	}
 
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Accel-Buffering", "no")
-	dockercontainer.EmitStream(w, "正在复制 %s → %s:%s …", srcPath, body.TargetID[:min(12, len(body.TargetID))], body.TargetPath)
+	dockercontainer.EmitMsg(w, MsgCopying.New(apierr.P{"src": srcPath, "target": body.TargetID[:min(12, len(body.TargetID))], "dest": body.TargetPath}))
 	defer s.fs.Invalidate()
 	if err := dockercontainer.CopyBetweenContainers(r.Context(), s.docker, srcID, srcPath, body.TargetID, body.TargetPath); err != nil {
 		dockercontainer.EmitError(w, err)
 		return
 	}
 	s.auditFromCtx(r, "container.file.copy", srcID+" -> "+body.TargetID, "ok")
-	dockercontainer.EmitStream(w, "✓ 复制完成")
+	dockercontainer.EmitMsg(w, MsgCopied.New(nil))
 }

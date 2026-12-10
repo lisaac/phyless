@@ -41,7 +41,7 @@ func (s *Server) handleRenameFile(kind string) http.HandlerFunc {
 			NewPath string `json:"new_path"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			writeError(w, http.StatusBadRequest, "old_path and new_path required")
+			writeErr(w, http.StatusBadRequest, ErrRenamePathsRequired.New(nil))
 			return
 		}
 		s.fileOp(w, r, kind+".file.rename", chi.URLParam(r, "id")+":"+body.OldPath+" -> "+body.NewPath,
@@ -76,21 +76,21 @@ func (s *Server) handleUploadFile(kind string) http.HandlerFunc {
 			dir = "/"
 		}
 		if name == "" {
-			writeError(w, http.StatusBadRequest, "missing name")
+			writeErr(w, http.StatusBadRequest, ErrUploadNameRequired.New(nil))
 			return
 		}
 		if r.ContentLength > maxUploadSize {
-			writeError(w, http.StatusRequestEntityTooLarge, "upload exceeds size limit")
+			writeErr(w, http.StatusRequestEntityTooLarge, dockercontainer.ErrUploadTooLarge)
 			return
 		}
 		meta, err := uploadMeta(r.URL.Query())
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			writeErr(w, http.StatusBadRequest, err)
 			return
 		}
 		err = put(r.Context(), chi.URLParam(r, "id"), dir, name, r.Body, meta)
 		if errors.Is(err, dockercontainer.ErrUploadTooLarge) {
-			writeError(w, http.StatusRequestEntityTooLarge, err.Error())
+			writeErr(w, http.StatusRequestEntityTooLarge, err)
 			return
 		}
 		s.fileOp(w, r, kind+".file.upload", chi.URLParam(r, "id")+":"+dir+"/"+name, err)
@@ -107,7 +107,7 @@ func uploadMeta(q url.Values) (*tar.Header, error) {
 	uid, err2 := strconv.Atoi(q.Get("uid"))
 	gid, err3 := strconv.Atoi(q.Get("gid"))
 	if err1 != nil || err2 != nil || err3 != nil || mode < 0 || mode > 0o7777 || uid < 0 || gid < 0 {
-		return nil, errors.New("invalid mode/uid/gid")
+		return nil, ErrUploadMeta.New(nil)
 	}
 	return &tar.Header{Mode: mode, Uid: uid, Gid: gid}, nil
 }
@@ -116,7 +116,7 @@ func uploadMeta(q url.Values) (*tar.Header, error) {
 func (s *Server) fileOp(w http.ResponseWriter, r *http.Request, action, target string, err error) {
 	if err != nil {
 		s.auditFromCtx(r, action, target, "failed")
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	s.auditFromCtx(r, action, target, "ok")

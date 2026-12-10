@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"golang.org/x/sync/singleflight"
+	"phyless/backend/internal/apierr"
 	"phyless/backend/internal/docker"
 )
 
@@ -71,7 +71,7 @@ func (s *Server) handleSystemDF(w http.ResponseWriter, r *http.Request) {
 	case <-r.Context().Done():
 	case res := <-ch:
 		if res.Err != nil {
-			writeError(w, http.StatusServiceUnavailable, "无法获取磁盘占用: "+res.Err.Error())
+			writeErr(w, http.StatusServiceUnavailable, ErrSystemDiskUsage.Wrap(res.Err, nil))
 			return
 		}
 		writeJSON(w, http.StatusOK, res.Val)
@@ -94,15 +94,15 @@ func decodePruneRequest(body io.Reader) (pruneRequest, error) {
 		return in, err
 	}
 	if dec.Decode(&struct{}{}) != io.EOF {
-		return in, errors.New("请求体只能包含一个 JSON 对象")
+		return in, ErrPruneSingleObject.New(nil)
 	}
 	switch {
 	case in.Images != "none" && in.Images != "dangling" && in.Images != "unused":
-		return in, errors.New("images 须为 none、dangling 或 unused")
+		return in, ErrPruneImages.New(nil)
 	case in.Volumes != "none" && in.Volumes != "anonymous" && in.Volumes != "all":
-		return in, errors.New("volumes 须为 none、anonymous 或 all")
+		return in, ErrPruneVolumes.New(nil)
 	case !in.Containers && !in.Networks && !in.BuildCache && in.Images == "none" && in.Volumes == "none":
-		return in, errors.New("未选择清理项")
+		return in, ErrPruneNothing.New(nil)
 	}
 	return in, nil
 }
@@ -113,7 +113,7 @@ func decodePruneRequest(body io.Reader) (pruneRequest, error) {
 func (s *Server) handleSystemPrune(w http.ResponseWriter, r *http.Request) {
 	in, err := decodePruneRequest(r.Body)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "无效的清理请求: "+err.Error())
+		writeErr(w, http.StatusBadRequest, ErrPruneRequest.Wrap(err, nil))
 		return
 	}
 	ctx, d := r.Context(), s.docker
@@ -142,6 +142,9 @@ func (s *Server) handleSystemPrune(w http.ResponseWriter, r *http.Request) {
 		res, err := st.run()
 		if err != nil {
 			res.Error, failed = err.Error(), true
+			if ae := apierr.Of(err); ae != nil {
+				res.ErrorCode, res.ErrorParams = ae.Code(), ae.Params()
+			}
 		}
 		report[st.key] = res
 		done = append(done, st.key)

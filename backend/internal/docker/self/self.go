@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	cerrdefs "github.com/containerd/errdefs"
@@ -23,6 +24,7 @@ import (
 	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
 
+	"phyless/backend/internal/apierr"
 	"phyless/backend/internal/docker"
 )
 
@@ -109,11 +111,11 @@ func rank(id, host string) int {
 // tells it phyless will not come back (compose stop/down), so losing the
 // backend is the outcome rather than a restart to wait for.
 func handoffEvent(w io.Writer, stops bool) {
-	msg := "phyless 将由 helper 容器完成此操作并重启，页面会在重启后自动重连…"
+	msg := MsgHandoffRestart.New(nil)
 	if stops {
-		msg = "phyless 将由 helper 容器完成此操作，之后 phyless 停止运行，需在主机上手动启动"
+		msg = MsgHandoffStop.New(nil)
 	}
-	json.NewEncoder(w).Encode(map[string]any{"stream": msg, "helper": true, "stops": stops}) //nolint:errcheck
+	json.NewEncoder(w).Encode(map[string]any{"stream": msg.Error(), "code": msg.Code(), "helper": true, "stops": stops}) //nolint:errcheck
 	flush(w)
 }
 
@@ -132,10 +134,10 @@ func Launch(ctx context.Context, cli client.APIClient, selfID, dataDir string, w
 	if oldRes, err := cli.ContainerInspect(ctx, HelperName, client.ContainerInspectOptions{}); err == nil {
 		old := oldRes.Container
 		if old.State != nil && old.State.Running {
-			return fmt.Errorf("已有 phyless 自身操作正在进行，请稍后再试")
+			return ErrHelperBusy.New(nil)
 		}
 		if _, err := cli.ContainerRemove(ctx, old.ID, client.ContainerRemoveOptions{Force: true}); err != nil && !cerrdefs.IsNotFound(err) {
-			return fmt.Errorf("清理旧 helper 失败: %w", err)
+			return ErrHelperCleanup.Wrap(err, nil)
 		}
 	} else if !cerrdefs.IsNotFound(err) {
 		return err
@@ -181,11 +183,11 @@ func Launch(ctx context.Context, cli client.APIClient, selfID, dataDir string, w
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled},
 	}})
 	if err != nil {
-		return fmt.Errorf("创建 helper 失败: %w", err)
+		return ErrHelperCreate.Wrap(err, nil)
 	}
 	if _, err := cli.ContainerStart(ctx, resp.ID, client.ContainerStartOptions{}); err != nil {
 		_, _ = cli.ContainerRemove(context.WithoutCancel(ctx), resp.ID, client.ContainerRemoveOptions{Force: true})
-		return fmt.Errorf("启动 helper 失败: %w", err)
+		return ErrHelperStart.Wrap(err, nil)
 	}
 	handoffEvent(w, stops)
 	logs, err := cli.ContainerLogs(ctx, resp.ID, client.ContainerLogsOptions{ShowStdout: true, ShowStderr: true, Follow: true})
@@ -211,17 +213,24 @@ func Launch(ctx context.Context, cli client.APIClient, selfID, dataDir string, w
 	// nothing needed recreating).
 	stRes, err := cli.ContainerInspect(context.WithoutCancel(ctx), resp.ID, client.ContainerInspectOptions{})
 	if st := stRes.Container; err == nil && st.State != nil && !st.State.Running && st.State.ExitCode != 0 {
-		return fmt.Errorf("helper 退出码 %d", st.State.ExitCode)
+		return ErrHelperExit.New(apierr.P{"code": strconv.Itoa(st.State.ExitCode)})
 	}
 	return nil
 }
 
 // Result is the outcome of the most recent helper run.
+//
+// Error/Message are the zh fallback texts; the *Code/*Params fields carry the
+// apierr code when the line was phyless-authored (docs/i18n.md).
 type Result struct {
-	State    string `json:"state"` // none | running | ok | failed
-	Error    string `json:"error,omitempty"`
-	Message  string `json:"message,omitempty"`
-	Finished string `json:"finished_at,omitempty"`
+	State         string            `json:"state"` // none | running | ok | failed
+	Error         string            `json:"error,omitempty"`
+	ErrorCode     string            `json:"error_code,omitempty"`
+	ErrorParams   map[string]string `json:"error_params,omitempty"`
+	Message       string            `json:"message,omitempty"`
+	MessageCode   string            `json:"message_code,omitempty"`
+	MessageParams map[string]string `json:"message_params,omitempty"`
+	Finished      string            `json:"finished_at,omitempty"`
 }
 
 // LastResult reports the most recent helper run. A finished helper is read
@@ -264,7 +273,8 @@ func readResult(ctx context.Context, cli client.APIClient, info container.Inspec
 		res.Finished = info.State.FinishedAt
 		if info.State.ExitCode != 0 {
 			res.State = "failed"
-			res.Error = fmt.Sprintf("helper 退出码 %d", info.State.ExitCode)
+			e := ErrHelperExit.New(apierr.P{"code": strconv.Itoa(info.State.ExitCode)})
+			res.Error, res.ErrorCode, res.ErrorParams = e.Error(), e.Code(), e.Params()
 		}
 	}
 	rc, err := cli.ContainerLogs(ctx, info.ID, client.ContainerLogsOptions{ShowStdout: true, ShowStderr: true, Tail: "50"})
@@ -275,14 +285,17 @@ func readResult(ctx context.Context, cli client.APIClient, info container.Inspec
 	var out strings.Builder
 	_, _ = stdcopy.StdCopy(&out, &out, io.LimitReader(rc, 1<<20))
 	for line := range strings.SplitSeq(out.String(), "\n") {
-		var evt struct{ Stream, Error string }
+		var evt struct {
+			Stream, Error, Code string
+			Params              map[string]string
+		}
 		if json.Unmarshal([]byte(line), &evt) != nil {
 			continue
 		}
 		if evt.Error != "" {
-			res.State, res.Error = "failed", evt.Error
+			res.State, res.Error, res.ErrorCode, res.ErrorParams = "failed", evt.Error, evt.Code, evt.Params
 		} else if s := strings.TrimSpace(evt.Stream); s != "" {
-			res.Message = s
+			res.Message, res.MessageCode, res.MessageParams = s, evt.Code, evt.Params
 		}
 	}
 	return res

@@ -3,7 +3,6 @@ package fsbrowse
 import (
 	"context"
 	"errors"
-	"fmt"
 	"github.com/moby/moby/client"
 	"path"
 	"regexp"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/moby/moby/api/types/container"
 
+	"phyless/backend/internal/apierr"
 	ctr "phyless/backend/internal/docker/container"
 	"phyless/backend/internal/docker/debugshell"
 )
@@ -61,11 +61,11 @@ func (f *FS) SetPerm(ctx context.Context, t Target, p, mode, owner string, recur
 	var ws []write
 	switch {
 	case mode == "" && owner == "":
-		return errors.New("未指定权限或属主")
+		return ErrPermNothing.New(nil)
 	case mode != "" && !ValidMode(mode):
-		return fmt.Errorf("权限须为 3 或 4 位八进制数: %q", mode)
+		return ErrPermMode.New(apierr.P{"mode": mode})
 	case owner != "" && !ValidOwner(owner):
-		return fmt.Errorf("属主须为数字 uid 或 uid:gid: %q", owner)
+		return ErrPermOwner.New(apierr.P{"owner": owner})
 	}
 	if owner != "" {
 		ws = append(ws, write{cmd: "chown", flags: flags, arg: owner})
@@ -108,10 +108,10 @@ func (f *FS) write(ctx context.Context, target Target, paths []string, moves boo
 	o := op{paths: make([]string, len(paths)), moves: moves, ws: ws}
 	for i, p := range paths {
 		if p == "" || strings.ContainsRune(p, 0) || !path.IsAbs(p) {
-			return fmt.Errorf("路径须为绝对路径: %q", p)
+			return ErrPathNotAbsolute.New(apierr.P{"path": p})
 		}
 		if o.paths[i] = path.Clean(p); o.paths[i] == "/" {
-			return errors.New("不能修改根目录")
+			return ErrRootReadonly.New(nil)
 		}
 	}
 	if target.volume != "" {
@@ -126,7 +126,7 @@ func (f *FS) write(ctx context.Context, target Target, paths []string, moves boo
 		return err
 	}
 	if t.State == nil {
-		return fmt.Errorf("容器状态未知: %s", target.container)
+		return ErrContainerStateUnknown.New(apierr.P{"container": target.container})
 	}
 	if o.moves {
 		for _, p := range o.paths {
@@ -167,13 +167,13 @@ func (f *FS) writeStopped(ctx context.Context, t container.InspectResponse, o op
 		m, ok := mountOf(t.Mounts, p)
 		switch {
 		case !ok:
-			return fmt.Errorf("容器未运行，只能修改卷或挂载内的文件: %s", p)
+			return ErrStoppedOutsideMount.New(apierr.P{"path": p})
 		case m.Type == "tmpfs":
-			return fmt.Errorf("容器未运行，tmpfs 挂载没有内容: %s", p)
+			return ErrStoppedTmpfs.New(apierr.P{"path": p})
 		case !m.RW:
-			return fmt.Errorf("挂载为只读: %s", m.Destination)
+			return ErrMountReadonly.New(apierr.P{"path": m.Destination})
 		case mount != "" && m.Destination != mount:
-			return errors.New("容器未运行，不能跨挂载移动")
+			return ErrStoppedCrossMount.New(nil)
 		}
 		mount = m.Destination
 	}
@@ -191,7 +191,7 @@ func (f *FS) writeBox(ctx context.Context, key string, spec debugshell.Spec, roo
 			return boxErr(err, root)
 		}
 		if strings.TrimSpace(kind) == "symbolic link" {
-			return fmt.Errorf("%s 是符号链接，请修改它指向的文件", o.paths[0])
+			return ErrSymlink.New(apierr.P{"path": o.paths[0]})
 		}
 	}
 	for _, w := range o.ws {
@@ -207,7 +207,7 @@ func (f *FS) writeBox(ctx context.Context, key string, spec debugshell.Spec, roo
 func keepsMounts(mounts []container.MountPoint, p string) error {
 	for _, m := range mounts {
 		if d := path.Clean("/" + m.Destination); d == p || strings.HasPrefix(d, p+"/") {
-			return fmt.Errorf("%s 是挂载点或其下有挂载点（%s），不能删除或移动", p, d)
+			return ErrMountPoint.New(apierr.P{"path": p, "mount": d})
 		}
 	}
 	return nil

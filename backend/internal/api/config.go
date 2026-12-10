@@ -26,12 +26,12 @@ func (s *Server) mountConfigRoutes(r chi.Router) {
 func (s *Server) handleConfigListFiles(w http.ResponseWriter, r *http.Request) {
 	subPath := r.URL.Query().Get("path")
 	if !isSubPath(configRoot, filepath.Join(configRoot, subPath)) {
-		writeError(w, http.StatusForbidden, "invalid path")
+		writeErr(w, http.StatusForbidden, ErrInvalidPath.New(nil))
 		return
 	}
 	entries, err := config.ListDir(configRoot, subPath)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, entries)
@@ -41,7 +41,7 @@ func (s *Server) handleConfigGetFile(w http.ResponseWriter, r *http.Request) {
 	subPath := r.URL.Query().Get("path")
 	fullPath := filepath.Join(configRoot, subPath)
 	if !isSubPath(configRoot, fullPath) || filepath.Clean(fullPath) == filepath.Clean(configRoot) {
-		writeError(w, http.StatusForbidden, "invalid path")
+		writeErr(w, http.StatusForbidden, ErrInvalidPath.New(nil))
 		return
 	}
 	serveFileContent(w, fullPath)
@@ -51,16 +51,16 @@ func (s *Server) handleConfigPutFile(w http.ResponseWriter, r *http.Request) {
 	subPath := r.URL.Query().Get("path")
 	fullPath := filepath.Join(configRoot, subPath)
 	if !isSubPath(configRoot, fullPath) || filepath.Clean(fullPath) == filepath.Clean(configRoot) {
-		writeError(w, http.StatusForbidden, "invalid path")
+		writeErr(w, http.StatusForbidden, ErrInvalidPath.New(nil))
 		return
 	}
 	data, err := readBounded(r.Body, maxUploadSize)
 	if err != nil {
 		if errors.Is(err, errRequestBodyTooLarge) {
-			writeError(w, http.StatusRequestEntityTooLarge, err.Error())
+			writeErr(w, http.StatusRequestEntityTooLarge, err)
 			return
 		}
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	if !forceWrite(r) {
@@ -70,7 +70,7 @@ func (s *Server) handleConfigPutFile(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := atomicWriteFile(fullPath, data, 0644); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	s.auditFromCtx(r, "config.file.write", subPath, "ok")
@@ -81,11 +81,11 @@ func (s *Server) handleConfigDeleteFile(w http.ResponseWriter, r *http.Request) 
 	subPath := r.URL.Query().Get("path")
 	fullPath := filepath.Join(configRoot, subPath)
 	if !isSubPath(configRoot, fullPath) || fullPath == configRoot {
-		writeError(w, http.StatusForbidden, "invalid path")
+		writeErr(w, http.StatusForbidden, ErrInvalidPath.New(nil))
 		return
 	}
 	if err := os.RemoveAll(fullPath); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	s.auditFromCtx(r, "config.file.delete", subPath, "ok")
@@ -96,7 +96,7 @@ func (s *Server) handleConfigDownloadFile(w http.ResponseWriter, r *http.Request
 	subPath := r.URL.Query().Get("path")
 	fullPath := filepath.Join(configRoot, subPath)
 	if !isSubPath(configRoot, fullPath) {
-		writeError(w, http.StatusForbidden, "invalid path")
+		writeErr(w, http.StatusForbidden, ErrInvalidPath.New(nil))
 		return
 	}
 	serveTar(w, fullPath)
@@ -108,18 +108,18 @@ func (s *Server) handleConfigRenameFile(w http.ResponseWriter, r *http.Request) 
 		NewPath string `json:"new_path"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.OldPath == "" || body.NewPath == "" {
-		writeError(w, http.StatusBadRequest, "old_path and new_path required")
+		writeErr(w, http.StatusBadRequest, ErrRenamePathsRequired.New(nil))
 		return
 	}
 	oldFull := filepath.Join(configRoot, body.OldPath)
 	newFull := filepath.Join(configRoot, body.NewPath)
 	if !isSubPath(configRoot, oldFull) || !isSubPath(configRoot, newFull) ||
 		filepath.Clean(oldFull) == filepath.Clean(configRoot) || filepath.Clean(newFull) == filepath.Clean(configRoot) {
-		writeError(w, http.StatusForbidden, "invalid path")
+		writeErr(w, http.StatusForbidden, ErrInvalidPath.New(nil))
 		return
 	}
 	if err := os.Rename(oldFull, newFull); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	s.auditFromCtx(r, "config.file.rename", body.OldPath+" -> "+body.NewPath, "ok")
@@ -133,11 +133,11 @@ func (s *Server) handleConfigChmodFile(w http.ResponseWriter, r *http.Request) {
 	}
 	fullPath := filepath.Join(configRoot, body.Path)
 	if !isSubPath(configRoot, fullPath) || filepath.Clean(fullPath) == filepath.Clean(configRoot) {
-		writeError(w, http.StatusForbidden, "invalid path")
+		writeErr(w, http.StatusForbidden, ErrInvalidPath.New(nil))
 		return
 	}
 	if err := chmodHost(fullPath, body); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	s.auditFromCtx(r, "config.file.chmod", body.String(), "ok")

@@ -23,6 +23,7 @@ import (
 	"github.com/distribution/reference"
 	"github.com/go-chi/chi/v5"
 	"github.com/gorilla/websocket"
+	"phyless/backend/internal/apierr"
 	"phyless/backend/internal/config"
 	phyDocker "phyless/backend/internal/docker"
 	dockercompose "phyless/backend/internal/docker/compose"
@@ -62,13 +63,12 @@ const (
 )
 
 type composeLookupError struct {
-	status  int
-	message string
+	status int
+	err    *apierr.Error
 }
 
-var errComposeNotFound = errors.New("compose project not found")
-
-func (e *composeLookupError) Error() string { return e.message }
+func (e *composeLookupError) Error() string { return e.err.Error() }
+func (e *composeLookupError) Unwrap() error { return e.err }
 
 type composeResolution struct {
 	display     models.ComposeProject
@@ -207,12 +207,12 @@ func composeRunningCounts(cs []phyDocker.ContainerSummary) (running, total int) 
 func (s *Server) handleListCompose(w http.ResponseWriter, r *http.Request) {
 	cfg, err := s.store.Read()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to read compose projects")
+		writeErr(w, http.StatusInternalServerError, ErrComposeReadProjects.New(nil))
 		return
 	}
 	groups, err := s.discoverProjectsWithError(r.Context())
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "cannot inspect Docker Compose labels")
+		writeErr(w, http.StatusServiceUnavailable, ErrComposeInspectLabels.New(nil))
 		return
 	}
 
@@ -377,13 +377,13 @@ func (s *Server) handleCreateNewCompose(w http.ResponseWriter, r *http.Request) 
 		ParentDir      string `json:"parent_dir"` // optional; defaults to the server's Compose storage dir
 	}
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		writeErr(w, http.StatusBadRequest, ErrInvalidJSON.New(nil))
 		return
 	}
 	input.Name = strings.TrimSpace(input.Name)
 	input.ParentDir = strings.TrimSpace(input.ParentDir)
 	if !composeDirectoryName.MatchString(input.Name) || strings.TrimSpace(input.ComposeContent) == "" {
-		writeError(w, http.StatusBadRequest, "name must use lowercase letters, numbers, _ or -, and Compose content is required")
+		writeErr(w, http.StatusBadRequest, ErrComposeCreateInput.New(nil))
 		return
 	}
 	if !forceWrite(r) {
@@ -394,7 +394,7 @@ func (s *Server) handleCreateNewCompose(w http.ResponseWriter, r *http.Request) 
 	}
 	cfg, err := s.store.Read()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to read Compose storage directory")
+		writeErr(w, http.StatusInternalServerError, ErrComposeReadStorage.New(nil))
 		return
 	}
 	parent := cfg.ComposeDirs[0]
@@ -402,32 +402,32 @@ func (s *Server) handleCreateNewCompose(w http.ResponseWriter, r *http.Request) 
 		parent = input.ParentDir
 	}
 	if !filepath.IsAbs(parent) || filepath.Clean(parent) == "/" {
-		writeError(w, http.StatusBadRequest, "invalid Compose storage directory")
+		writeErr(w, http.StatusBadRequest, ErrComposeInvalidStorage.New(nil))
 		return
 	}
 	dir := filepath.Join(parent, input.Name)
 	if err := os.MkdirAll(parent, 0755); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	if err := os.Mkdir(dir, 0755); err != nil {
 		if errors.Is(err, os.ErrExist) {
-			writeError(w, http.StatusConflict, "Compose directory already exists; register its YAML file instead")
+			writeErr(w, http.StatusConflict, ErrComposeDirExists.New(nil))
 		} else {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeErr(w, http.StatusInternalServerError, err)
 		}
 		return
 	}
 	file := filepath.Join(dir, "compose.yaml")
 	if err := atomicWriteFile(file, []byte(input.ComposeContent), 0644); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	project := models.ComposeProject{Name: input.Name, BaseDir: dir, ComposeFile: file}
 	if input.EnvContent != "" {
 		project.EnvFile = filepath.Join(dir, ".env")
 		if err := atomicWriteFile(project.EnvFile, []byte(input.EnvContent), 0600); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}
 	}
@@ -448,7 +448,7 @@ func (s *Server) handleCreateNewCompose(w http.ResponseWriter, r *http.Request) 
 		}
 		return err
 	}); err != nil {
-		writeError(w, http.StatusInternalServerError, "Compose files were created but registration failed: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, ErrComposeRegister.Wrap(err, nil))
 		return
 	}
 	s.auditFromCtx(r, "compose.create", project.Name, "ok")
@@ -458,7 +458,7 @@ func (s *Server) handleCreateNewCompose(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleCreateCompose(w http.ResponseWriter, r *http.Request) {
 	var p models.ComposeProject
 	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		writeErr(w, http.StatusBadRequest, ErrInvalidJSON.New(nil))
 		return
 	}
 	err := s.store.Update(func(cfg *store.Config) error {
@@ -471,7 +471,7 @@ func (s *Server) handleCreateCompose(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to save compose project")
+		writeErr(w, http.StatusInternalServerError, ErrComposeSave.New(nil))
 		return
 	}
 	s.auditFromCtx(r, "compose.register", p.Name, "ok")
@@ -591,30 +591,30 @@ func (s *Server) resolveCompose(ctx context.Context, id string) (composeResoluti
 	if strings.HasPrefix(id, "disk:") {
 		cfg, err := s.store.Read()
 		if err != nil {
-			return composeResolution{}, &composeLookupError{status: http.StatusInternalServerError, message: "failed to read compose projects"}
+			return composeResolution{}, &composeLookupError{status: http.StatusInternalServerError, err: ErrComposeReadProjects.New(nil)}
 		}
 		for _, project := range scanComposeDirectories(cfg.ComposeDirs) {
 			if project.ID == id {
 				return composeResolution{display: project, effective: project}, nil
 			}
 		}
-		return composeResolution{}, &composeLookupError{status: http.StatusNotFound, message: "not found"}
+		return composeResolution{}, &composeLookupError{status: http.StatusNotFound, err: ErrComposeNotFound.New(nil)}
 	}
 	if name, ok := strings.CutPrefix(id, "auto:"); ok {
 		groups, err := s.discoverProjectsWithError(ctx)
 		if err != nil {
-			return composeResolution{}, &composeLookupError{status: http.StatusServiceUnavailable, message: "cannot inspect Docker Compose labels"}
+			return composeResolution{}, &composeLookupError{status: http.StatusServiceUnavailable, err: ErrComposeInspectLabels.New(nil)}
 		}
 		cs, found := groups[name]
 		if !found || len(cs) == 0 {
-			return composeResolution{}, &composeLookupError{status: http.StatusNotFound, message: "not found"}
+			return composeResolution{}, &composeLookupError{status: http.StatusNotFound, err: ErrComposeNotFound.New(nil)}
 		}
 		discovered := discoveredComposeProject(name, cs)
 		return composeResolution{display: discovered, effective: discovered, projectName: name, running: true}, nil
 	}
 	cfg, err := s.store.Read()
 	if err != nil {
-		return composeResolution{}, &composeLookupError{status: http.StatusInternalServerError, message: "failed to read compose projects"}
+		return composeResolution{}, &composeLookupError{status: http.StatusInternalServerError, err: ErrComposeReadProjects.New(nil)}
 	}
 	for _, registered := range cfg.ComposeProjects {
 		if registered.ID != id {
@@ -622,7 +622,7 @@ func (s *Server) resolveCompose(ctx context.Context, id string) (composeResoluti
 		}
 		groups, err := s.discoverProjectsWithError(ctx)
 		if err != nil {
-			return composeResolution{}, &composeLookupError{status: http.StatusServiceUnavailable, message: "cannot inspect Docker Compose labels"}
+			return composeResolution{}, &composeLookupError{status: http.StatusServiceUnavailable, err: ErrComposeInspectLabels.New(nil)}
 		}
 		var matches []models.ComposeProject
 		for projectName, cs := range groups {
@@ -638,8 +638,8 @@ func (s *Server) resolveCompose(ctx context.Context, id string) (composeResoluti
 			}
 			sort.Strings(names)
 			return composeResolution{}, &composeLookupError{
-				status:  http.StatusConflict,
-				message: fmt.Sprintf("compose project %q matches multiple running projects: %s", registered.ID, strings.Join(names, ", ")),
+				status: http.StatusConflict,
+				err:    ErrComposeAmbiguous.New(apierr.P{"id": registered.ID, "names": strings.Join(names, ", ")}),
 			}
 		}
 		if len(matches) == 1 {
@@ -652,16 +652,16 @@ func (s *Server) resolveCompose(ctx context.Context, id string) (composeResoluti
 		}
 		return composeResolution{display: registered, effective: registered}, nil
 	}
-	return composeResolution{}, &composeLookupError{status: http.StatusNotFound, message: "not found"}
+	return composeResolution{}, &composeLookupError{status: http.StatusNotFound, err: ErrComposeNotFound.New(nil)}
 }
 
 func writeComposeLookupError(w http.ResponseWriter, err error) {
 	var lookupErr *composeLookupError
 	if errors.As(err, &lookupErr) {
-		writeError(w, lookupErr.status, lookupErr.message)
+		writeErr(w, lookupErr.status, lookupErr.err)
 		return
 	}
-	writeError(w, http.StatusInternalServerError, err.Error())
+	writeErr(w, http.StatusInternalServerError, err)
 }
 
 func (s *Server) loadResolvedComposeProject(ctx context.Context, resolved composeResolution) (*composetypes.Project, error) {
@@ -686,6 +686,9 @@ func (s *Server) handleGetCompose(w http.ResponseWriter, r *http.Request) {
 		ProjectName string                `json:"project_name,omitempty"`
 		Services    composetypes.Services `json:"services"`
 		LoadError   string                `json:"load_error,omitempty"`
+		// Code/params of LoadError (docs/i18n.md).
+		LoadErrorCode   string            `json:"load_error_code,omitempty"`
+		LoadErrorParams map[string]string `json:"load_error_params,omitempty"`
 	}
 	project, err := s.loadResolvedComposeProject(r.Context(), resolved)
 	if err != nil {
@@ -698,15 +701,17 @@ func (s *Server) handleGetCompose(w http.ResponseWriter, r *http.Request) {
 		if resolved.projectName != "" {
 			projectName = resolved.projectName
 		}
-		loadError := "Compose 文件解析失败，可在「文件」中修正：" + err.Error()
+		loadError := ErrComposeLoad.Wrap(err, nil)
 		if resolved.running && errors.Is(err, os.ErrNotExist) {
-			loadError = "Compose 文件当前无法从服务容器访问；文件编辑和 Up/Pull 需要挂载源目录。"
+			loadError = ErrComposeUnreachable.New(nil)
 		}
 		writeJSON(w, http.StatusOK, composeDetailResponse{
-			ComposeProject: resolved.display,
-			ProjectName:    projectName,
-			Services:       composetypes.Services{},
-			LoadError:      loadError,
+			ComposeProject:  resolved.display,
+			ProjectName:     projectName,
+			Services:        composetypes.Services{},
+			LoadError:       loadError.Error(),
+			LoadErrorCode:   loadError.Code(),
+			LoadErrorParams: loadError.Params(),
 		})
 		return
 	}
@@ -737,7 +742,7 @@ func (s *Server) handleComposePullPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	project, err := s.loadResolvedComposeProject(r.Context(), resolved)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	type planImage struct {
@@ -800,7 +805,7 @@ func (s *Server) handleComposePullPlan(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDeleteCompose(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
 	if strings.HasPrefix(id, "auto:") || strings.HasPrefix(id, "disk:") {
-		writeError(w, http.StatusBadRequest, "自动发现的项目无法删除，使用「停止」将其下线")
+		writeErr(w, http.StatusBadRequest, ErrComposeAutoDelete.New(nil))
 		return
 	}
 	err := s.store.Update(func(cfg *store.Config) error {
@@ -810,13 +815,13 @@ func (s *Server) handleDeleteCompose(w http.ResponseWriter, r *http.Request) {
 				return nil
 			}
 		}
-		return errComposeNotFound
+		return ErrComposeNotFound.New(nil)
 	})
 	if err != nil {
-		if errors.Is(err, errComposeNotFound) {
-			writeError(w, http.StatusNotFound, "not found")
+		if ErrComposeNotFound.Matches(err) {
+			writeErr(w, http.StatusNotFound, ErrComposeNotFound.New(nil))
 		} else {
-			writeError(w, http.StatusInternalServerError, "failed to save compose project")
+			writeErr(w, http.StatusInternalServerError, ErrComposeSave.New(nil))
 		}
 		return
 	}
@@ -1048,7 +1053,7 @@ func (s *Server) runComposeOperation(w http.ResponseWriter, r *http.Request, ope
 	output := dockercompose.NewNDJSONWriter(w, cancel)
 	ctx, options, request, err := s.composeRequest(ctx, r, output)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		s.auditFromCtx(r, "compose."+operation, resolved.display.Name, "failed")
 		return
 	}
@@ -1062,8 +1067,8 @@ func (s *Server) runComposeOperation(w http.ResponseWriter, r *http.Request, ope
 	handedOff, err := s.composeRun(ctx, resolved, composeTask{
 		operation: operation, id: r.URL.Query().Get("id"), user: auditUser(r), options: options, request: request,
 	}, w, output)
-	if errors.Is(err, errComposeBusy) {
-		writeError(w, http.StatusConflict, err.Error())
+	if ErrComposeBusy.Matches(err) {
+		writeErr(w, http.StatusConflict, err)
 		s.auditFromCtx(r, "compose."+operation, resolved.effective.Name, "failed")
 		return
 	}
@@ -1078,8 +1083,6 @@ func (s *Server) runComposeOperation(w http.ResponseWriter, r *http.Request, ope
 	s.auditFromCtx(r, "compose."+operation, auditTarget, composeOperationResult(finalErr))
 }
 
-var errComposeBusy = errors.New("compose project already has an active operation")
-
 type composeTask struct {
 	operation, id, user string
 	options             requestPullOptions
@@ -1091,7 +1094,7 @@ type composeTask struct {
 
 // composeRun is one Compose operation shared by the HTTP handler and
 // scheduled auto-updates: load, lock, validate, then run here or hand
-// phyless's own project to the helper (handedOff). errComposeBusy is
+// phyless's own project to the helper (handedOff). ErrComposeBusy is
 // returned before anything is written.
 func (s *Server) composeRun(ctx context.Context, resolved composeResolution, c composeTask, w io.Writer, output *dockercompose.NDJSONWriter) (handedOff bool, err error) {
 	project, projectName, err := s.loadComposeForOperation(ctx, resolved, c.operation)
@@ -1100,7 +1103,7 @@ func (s *Server) composeRun(ctx context.Context, resolved composeResolution, c c
 	}
 	release, acquired := tryComposeOperation(projectName)
 	if !acquired {
-		return false, fmt.Errorf("%w: %q", errComposeBusy, projectName)
+		return false, ErrComposeBusy.New(apierr.P{"name": projectName})
 	}
 	defer release()
 	if err := validateComposeOperation(ctx, c.operation, project); err != nil {
@@ -1158,7 +1161,7 @@ func (s *Server) composeExec(ctx context.Context, operation string, project *com
 	switch operation {
 	case "up", "redeploy":
 		if project == nil {
-			return fmt.Errorf("compose %s requires a readable project file", operation)
+			return ErrComposeNeedsFile.New(apierr.P{"operation": operation})
 		}
 		if phyDocker.HasPullProxy(ctx) {
 			if err := s.prePullBuildBases(ctx, project, request.AuthConfigs, options.Platform, output); err != nil {
@@ -1180,7 +1183,7 @@ func (s *Server) composeExec(ctx context.Context, operation string, project *com
 		return service.Down(ctx, projectName, project)
 	case "build":
 		if project == nil {
-			return fmt.Errorf("compose build requires a readable project file")
+			return ErrComposeNeedsFile.New(apierr.P{"operation": "build"})
 		}
 		if phyDocker.HasPullProxy(ctx) {
 			if err := s.prePullBuildBases(ctx, project, request.AuthConfigs, options.Platform, output); err != nil {
@@ -1190,7 +1193,7 @@ func (s *Server) composeExec(ctx context.Context, operation string, project *com
 		return service.Build(ctx, project, output)
 	case "pull":
 		if project == nil {
-			return fmt.Errorf("compose pull requires a readable project file")
+			return ErrComposeNeedsFile.New(apierr.P{"operation": "pull"})
 		}
 		// Build services are handled by the follow-up build step (see
 		// runComposeUpdate); pulling their image tag here is meaningless
@@ -1228,7 +1231,7 @@ func (s *Server) composeSelf(ctx context.Context, projectName, operation string)
 func (s *Server) composeHandoff(ctx context.Context, w io.Writer, output *dockercompose.NDJSONWriter, selfID string, project *composetypes.Project, c composeTask) error {
 	operation, request, options := c.operation, c.request, c.options
 	if operation == "pause" {
-		return fmt.Errorf("不能暂停 phyless 自身所在的 Compose 项目：暂停后 phyless 无法自行恢复")
+		return ErrComposePauseSelf.New(nil)
 	}
 	if (operation == "up" || operation == "redeploy") && project != nil && options.PullPolicy != "never" {
 		service, err := s.composeRuntime.NewService(ctx, request)
@@ -1259,11 +1262,11 @@ func (s *Server) composeRequest(ctx context.Context, r *http.Request, output io.
 	var options requestPullOptions
 	if r.Body != nil {
 		if err := json.NewDecoder(r.Body).Decode(&options); err != nil && err != io.EOF {
-			return ctx, options, dockercompose.ServiceOptions{}, fmt.Errorf("invalid JSON")
+			return ctx, options, dockercompose.ServiceOptions{}, ErrInvalidJSON.New(nil)
 		}
 	}
 	if !options.validComposePullPolicy() {
-		return ctx, options, dockercompose.ServiceOptions{}, fmt.Errorf("invalid pull_policy %q: use missing, always or never", options.PullPolicy)
+		return ctx, options, dockercompose.ServiceOptions{}, ErrComposePullPolicy.New(apierr.P{"policy": options.PullPolicy})
 	}
 	ctx, err := s.pullContext(ctx, options.ProxyURL)
 	if err != nil {
@@ -1274,6 +1277,16 @@ func (s *Server) composeRequest(ctx context.Context, r *http.Request, output io.
 		return ctx, options, dockercompose.ServiceOptions{}, err
 	}
 	return ctx, options, dockercompose.ServiceOptions{Output: output, AuthConfigs: auths}, nil
+}
+
+// emitComposeMsg writes a phyless-authored progress line to a Compose output
+// stream, keeping its code when the stream is NDJSON.
+func emitComposeMsg(w io.Writer, m *apierr.Error) {
+	if nd, ok := w.(*dockercompose.NDJSONWriter); ok {
+		nd.EmitMsg(m)
+		return
+	}
+	fmt.Fprintln(w, m.Error())
 }
 
 func finishComposeOperation(w http.ResponseWriter, output *dockercompose.NDJSONWriter, ctx context.Context, err error) error {
@@ -1287,7 +1300,7 @@ func finishComposeOperation(w http.ResponseWriter, output *dockercompose.NDJSONW
 		err = ctxErr
 	}
 	if err == nil {
-		_, _ = output.Write([]byte("✓ 完成\n"))
+		output.EmitMsg(MsgDone.New(nil))
 		output.Flush()
 		err = output.Err()
 	}
@@ -1365,13 +1378,13 @@ func (s *Server) prePullBaseImage(ctx context.Context, ref string, auths map[str
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(output, "通过代理预拉取基础镜像 %s\n", safePullTarget(ref))
+	emitComposeMsg(output, MsgComposePrePull.New(apierr.P{"image": safePullTarget(ref)}))
 	rc, err := s.docker.PullImage(ctx, ref, encoded, platform)
 	if err != nil {
-		return fmt.Errorf("预拉取基础镜像 %s 失败: %w", safePullTarget(ref), err)
+		return ErrComposePrePull.Wrap(err, apierr.P{"image": safePullTarget(ref)})
 	}
 	if err := phyDocker.ConsumeProgress(ctx, io.Discard, rc); err != nil {
-		return fmt.Errorf("预拉取基础镜像 %s 失败: %w", safePullTarget(ref), err)
+		return ErrComposePrePull.Wrap(err, apierr.P{"image": safePullTarget(ref)})
 	}
 	return nil
 }
@@ -1381,7 +1394,7 @@ func (s *Server) prePullBaseImage(ctx context.Context, ref string, auths map[str
 func encodeRegistryAuthForImage(ref string, auths map[string]phyDocker.AuthConfig) (string, error) {
 	named, err := reference.ParseNormalizedNamed(ref)
 	if err != nil {
-		return "", fmt.Errorf("invalid base image reference %q", ref)
+		return "", ErrComposeBaseRef.New(apierr.P{"image": ref})
 	}
 	host, err := phyDocker.RegistryHost(reference.Domain(named))
 	if err != nil {
@@ -1404,7 +1417,7 @@ func validateComposeOperation(ctx context.Context, operation string, project *co
 			if provider == "" {
 				provider = "unknown"
 			}
-			return fmt.Errorf("compose service %q uses external provider %q, which is not supported by the embedded API", name, provider)
+			return ErrComposeProvider.New(apierr.P{"service": name, "provider": provider})
 		}
 		if operation != "up" && operation != "redeploy" && operation != "pull" && operation != "build" || service.Build == nil {
 			continue
@@ -1412,21 +1425,21 @@ func validateComposeOperation(ctx context.Context, operation string, project *co
 		// up/build pre-pull FROM base images through the proxy before an offline
 		// build (see prePullBuildBases); pull skips build services (IgnoreBuildable).
 		if remote := unsupportedComposeReference(service.Build.Context); remote != "" {
-			return fmt.Errorf("compose service %q uses unsupported remote build context %q", name, remote)
+			return ErrComposeRemoteContext.New(apierr.P{"service": name, "ref": remote})
 		}
 		if remote := unsupportedComposeReference(service.Build.Dockerfile); remote != "" {
-			return fmt.Errorf("compose service %q uses unsupported remote Dockerfile %q", name, remote)
+			return ErrComposeRemoteFile.New(apierr.P{"service": name, "ref": remote})
 		}
 		for contextName, contextValue := range service.Build.AdditionalContexts {
 			if remote := unsupportedComposeReference(contextValue); remote != "" {
-				return fmt.Errorf("compose service %q uses unsupported remote additional context %q=%q", name, contextName, remote)
+				return ErrComposeRemoteExtra.New(apierr.P{"service": name, "name": contextName, "ref": remote})
 			}
 		}
 	}
 	for name, service := range project.Services {
 		if service.Extends != nil {
 			if remote := unsupportedComposeReference(service.Extends.File); remote != "" {
-				return fmt.Errorf("compose service %q uses unsupported remote extends file %q", name, remote)
+				return ErrComposeRemoteExtends.New(apierr.P{"service": name, "ref": remote})
 			}
 		}
 	}
@@ -1456,12 +1469,12 @@ func (s *Server) handleComposeResolvedConfig(w http.ResponseWriter, r *http.Requ
 	}
 	project, err := s.loadResolvedComposeProject(r.Context(), resolved)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	out, err := project.MarshalYAML()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -1480,12 +1493,12 @@ func (s *Server) handleComposeListFiles(w http.ResponseWriter, r *http.Request) 
 	}
 	subPath := r.URL.Query().Get("path")
 	if !isSubPath(p.BaseDir, filepath.Join(p.BaseDir, subPath)) {
-		writeError(w, http.StatusForbidden, "invalid path")
+		writeErr(w, http.StatusForbidden, ErrInvalidPath.New(nil))
 		return
 	}
 	entries, err := config.ListDir(p.BaseDir, subPath)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, entries)
@@ -1499,7 +1512,7 @@ func (s *Server) handleComposeGetFileContent(w http.ResponseWriter, r *http.Requ
 	}
 	fullPath := filepath.Join(p.BaseDir, r.URL.Query().Get("path"))
 	if !isSubPath(p.BaseDir, fullPath) {
-		writeError(w, http.StatusForbidden, "invalid path")
+		writeErr(w, http.StatusForbidden, ErrInvalidPath.New(nil))
 		return
 	}
 	serveFileContent(w, fullPath)
@@ -1514,16 +1527,16 @@ func (s *Server) handleComposePutFileContent(w http.ResponseWriter, r *http.Requ
 	subPath := r.URL.Query().Get("path")
 	fullPath := filepath.Join(p.BaseDir, subPath)
 	if !isSubPath(p.BaseDir, fullPath) {
-		writeError(w, http.StatusForbidden, "invalid path")
+		writeErr(w, http.StatusForbidden, ErrInvalidPath.New(nil))
 		return
 	}
 	data, err := readBounded(r.Body, 10<<20)
 	if err != nil {
 		if errors.Is(err, errRequestBodyTooLarge) {
-			writeError(w, http.StatusRequestEntityTooLarge, err.Error())
+			writeErr(w, http.StatusRequestEntityTooLarge, err)
 			return
 		}
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	if !forceWrite(r) {
@@ -1541,7 +1554,7 @@ func (s *Server) handleComposePutFileContent(w http.ResponseWriter, r *http.Requ
 		mode = 0600
 	}
 	if err := atomicWriteFile(fullPath, data, mode); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	s.auditFromCtx(r, "compose.file.write", p.Name+":"+subPath, "ok")
@@ -1562,11 +1575,11 @@ func (s *Server) handleComposeDeleteFile(w http.ResponseWriter, r *http.Request)
 	subPath := r.URL.Query().Get("path")
 	fullPath := filepath.Join(p.BaseDir, subPath)
 	if !isSubPath(p.BaseDir, fullPath) || filepath.Clean(fullPath) == filepath.Clean(p.BaseDir) {
-		writeError(w, http.StatusForbidden, "invalid path")
+		writeErr(w, http.StatusForbidden, ErrInvalidPath.New(nil))
 		return
 	}
 	if err := os.RemoveAll(fullPath); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	s.auditFromCtx(r, "compose.file.delete", p.Name+":"+subPath, "ok")
@@ -1581,7 +1594,7 @@ func (s *Server) handleComposeDownloadFile(w http.ResponseWriter, r *http.Reques
 	}
 	fullPath := filepath.Join(p.BaseDir, r.URL.Query().Get("path"))
 	if !isSubPath(p.BaseDir, fullPath) {
-		writeError(w, http.StatusForbidden, "invalid path")
+		writeErr(w, http.StatusForbidden, ErrInvalidPath.New(nil))
 		return
 	}
 	serveTar(w, fullPath)
@@ -1598,18 +1611,18 @@ func (s *Server) handleComposeRenameFile(w http.ResponseWriter, r *http.Request)
 		NewPath string `json:"new_path"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.OldPath == "" || body.NewPath == "" {
-		writeError(w, http.StatusBadRequest, "old_path and new_path required")
+		writeErr(w, http.StatusBadRequest, ErrRenamePathsRequired.New(nil))
 		return
 	}
 	oldFull := filepath.Join(p.BaseDir, body.OldPath)
 	newFull := filepath.Join(p.BaseDir, body.NewPath)
 	if !isSubPath(p.BaseDir, oldFull) || !isSubPath(p.BaseDir, newFull) ||
 		filepath.Clean(oldFull) == filepath.Clean(p.BaseDir) || filepath.Clean(newFull) == filepath.Clean(p.BaseDir) {
-		writeError(w, http.StatusForbidden, "invalid path")
+		writeErr(w, http.StatusForbidden, ErrInvalidPath.New(nil))
 		return
 	}
 	if err := os.Rename(oldFull, newFull); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	s.auditFromCtx(r, "compose.file.rename", p.Name+":"+body.OldPath+" -> "+body.NewPath, "ok")
@@ -1628,11 +1641,11 @@ func (s *Server) handleComposeChmodFile(w http.ResponseWriter, r *http.Request) 
 	}
 	fullPath := filepath.Join(p.BaseDir, body.Path)
 	if !isSubPath(p.BaseDir, fullPath) || filepath.Clean(fullPath) == filepath.Clean(p.BaseDir) {
-		writeError(w, http.StatusForbidden, "invalid path")
+		writeErr(w, http.StatusForbidden, ErrInvalidPath.New(nil))
 		return
 	}
 	if err := chmodHost(fullPath, body); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	s.auditFromCtx(r, "compose.file.chmod", p.Name+":"+body.String(), "ok")
@@ -1644,7 +1657,7 @@ func (s *Server) handleComposeLogsWS(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var lookupErr *composeLookupError
 		if errors.As(err, &lookupErr) {
-			http.Error(w, lookupErr.message, lookupErr.status)
+			http.Error(w, lookupErr.Error(), lookupErr.status)
 		} else {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
@@ -1749,14 +1762,14 @@ func (s *Server) findCompose(ctx context.Context, id string) (models.ComposeProj
 	}
 	cfg, err := s.store.Read()
 	if err != nil {
-		return models.ComposeProject{}, &composeLookupError{status: http.StatusInternalServerError, message: "failed to read compose projects"}
+		return models.ComposeProject{}, &composeLookupError{status: http.StatusInternalServerError, err: ErrComposeReadProjects.New(nil)}
 	}
 	for _, project := range cfg.ComposeProjects {
 		if project.ID == id {
 			return project, nil
 		}
 	}
-	return models.ComposeProject{}, &composeLookupError{status: http.StatusNotFound, message: "not found"}
+	return models.ComposeProject{}, &composeLookupError{status: http.StatusNotFound, err: ErrComposeNotFound.New(nil)}
 }
 
 type composeSettings struct {
@@ -1766,7 +1779,7 @@ type composeSettings struct {
 func (s *Server) handleGetComposeSettings(w http.ResponseWriter, r *http.Request) {
 	cfg, err := s.store.Read()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to read Compose settings")
+		writeErr(w, http.StatusInternalServerError, ErrComposeReadSettings.New(nil))
 		return
 	}
 	writeJSON(w, http.StatusOK, composeSettings{Dirs: cfg.ComposeDirs})
@@ -1775,7 +1788,7 @@ func (s *Server) handleGetComposeSettings(w http.ResponseWriter, r *http.Request
 func (s *Server) handlePutComposeSettings(w http.ResponseWriter, r *http.Request) {
 	var input composeSettings
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		writeErr(w, http.StatusBadRequest, ErrInvalidJSON.New(nil))
 		return
 	}
 	var dirs []string
@@ -1785,7 +1798,7 @@ func (s *Server) handlePutComposeSettings(w http.ResponseWriter, r *http.Request
 			continue
 		}
 		if !filepath.IsAbs(dir) || filepath.Clean(dir) == "/" {
-			writeError(w, http.StatusBadRequest, "Compose directories must be absolute paths other than /: "+dir)
+			writeErr(w, http.StatusBadRequest, ErrComposeDirInvalid.New(apierr.P{"dir": dir}))
 			return
 		}
 		if dir = filepath.Clean(dir); !slices.Contains(dirs, dir) {
@@ -1793,14 +1806,14 @@ func (s *Server) handlePutComposeSettings(w http.ResponseWriter, r *http.Request
 		}
 	}
 	if len(dirs) == 0 {
-		writeError(w, http.StatusBadRequest, "at least one Compose directory is required")
+		writeErr(w, http.StatusBadRequest, ErrComposeDirRequired.New(nil))
 		return
 	}
 	if err := s.store.Update(func(cfg *store.Config) error {
 		cfg.ComposeDirs = dirs
 		return nil
 	}); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to save Compose settings")
+		writeErr(w, http.StatusInternalServerError, ErrComposeSaveSettings.New(nil))
 		return
 	}
 	s.auditFromCtx(r, "settings.compose", strings.Join(dirs, ","), "ok")

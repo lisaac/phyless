@@ -25,11 +25,12 @@ import (
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
+	"phyless/backend/internal/apierr"
 )
 
 // ErrUploadTooLarge is returned before any Docker API call when an upload
 // exceeds its caller-provided limit.
-var ErrUploadTooLarge = errors.New("upload exceeds size limit")
+var ErrUploadTooLarge = apierr.Def("common.upload_too_large", "上传文件超过大小限制").New(nil)
 
 const upgradeImageRefLabel = "io.phyless.upgrade-image-ref"
 const maxInt64 = int64(^uint64(0) >> 1)
@@ -63,10 +64,15 @@ func tryUpgradeOperation(containerID string) (func(), bool) {
 // streamEvent is one line of a newline-delimited JSON progress stream — the
 // same {stream}/{error} shape docker load already uses, so a single frontend
 // widget can render pull, load, create, and upgrade progress uniformly.
+//
+// Code/Params accompany a line phyless authored itself (apierr), so the
+// frontend can translate it; Stream/Error keep the rendered zh fallback.
 type streamEvent struct {
-	Stream      string `json:"stream,omitempty"`
-	Error       string `json:"error,omitempty"`
-	ContainerID string `json:"container_id,omitempty"`
+	Stream      string            `json:"stream,omitempty"`
+	Error       string            `json:"error,omitempty"`
+	Code        string            `json:"code,omitempty"`
+	Params      map[string]string `json:"params,omitempty"`
+	ContainerID string            `json:"container_id,omitempty"`
 }
 
 // EmitStream writes one formatted status line to a progress stream.
@@ -80,9 +86,25 @@ func EmitDone(w io.Writer, containerID, format string, a ...any) {
 	json.NewEncoder(w).Encode(streamEvent{Stream: fmt.Sprintf(format, a...), ContainerID: containerID}) //nolint:errcheck
 }
 
-// EmitError writes a terminal error line to a progress stream.
+// EmitMsg writes one phyless-authored status line (with its code/params).
+func EmitMsg(w io.Writer, m *apierr.Error) {
+	json.NewEncoder(w).Encode(streamEvent{Stream: m.Error(), Code: m.Code(), Params: m.Params()}) //nolint:errcheck
+}
+
+// EmitDoneMsg is EmitDone for a phyless-authored line.
+func EmitDoneMsg(w io.Writer, containerID string, m *apierr.Error) {
+	json.NewEncoder(w).Encode(streamEvent{Stream: m.Error(), Code: m.Code(), Params: m.Params(), ContainerID: containerID}) //nolint:errcheck
+}
+
+// EmitError writes a terminal error line to a progress stream. The text is
+// always err.Error(); an *apierr.Error in the chain adds its code/params.
 func EmitError(w io.Writer, err error) {
-	json.NewEncoder(w).Encode(streamEvent{Error: err.Error()}) //nolint:errcheck
+	ev := streamEvent{Error: err.Error()}
+	var ae *apierr.Error
+	if errors.As(err, &ae) {
+		ev.Code, ev.Params = ae.Code(), ae.Params()
+	}
+	json.NewEncoder(w).Encode(ev) //nolint:errcheck
 }
 
 // FileEntry is a directory listing entry returned by ExecLs.
@@ -144,7 +166,7 @@ func ExecLs(ctx context.Context, cli client.APIClient, containerID, path string,
 	if stdout.Len() == 0 {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
-			msg = "ls 无输出"
+			return nil, ErrLsNoOutput.New(nil)
 		}
 		return nil, fmt.Errorf("%s", msg)
 	}
@@ -189,7 +211,7 @@ func execCapture(ctx context.Context, cli client.APIClient, containerID, user st
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, nil, 0, ctxErr
 		}
-		return nil, nil, 0, fmt.Errorf("读取 exec 输出失败: %w", err)
+		return nil, nil, 0, ErrExecRead.Wrap(err, nil)
 	}
 	code, err = execExitCode(ctx, cli, exec.ID)
 	return stdout, stderr, code, err
@@ -204,7 +226,7 @@ type LsBuffer struct{ bytes.Buffer }
 
 func (b *LsBuffer) Write(p []byte) (int, error) {
 	if b.Len()+len(p) > maxLsOutput {
-		return 0, fmt.Errorf("目录条目过多（ls 输出超过 %d MB）", maxLsOutput>>20)
+		return 0, ErrLsTooLarge.New(apierr.P{"mb": strconv.Itoa(maxLsOutput >> 20)})
 	}
 	return b.Buffer.Write(p)
 }
@@ -219,7 +241,7 @@ func ParseLs(r io.Reader) ([]FileEntry, error) {
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("解析 ls 输出失败: %w", err)
+		return nil, ErrLsParse.Wrap(err, nil)
 	}
 	return out, nil
 }
@@ -697,7 +719,7 @@ func upgradeNetworkingConfig(ctx context.Context, cli client.APIClient, info con
 			networkRes, err := cli.NetworkInspect(ctx, name, client.NetworkInspectOptions{})
 			networkInfo := networkRes.Network
 			if err != nil {
-				return nil, fmt.Errorf("无法检查网络 %s: %w", name, err)
+				return nil, ErrInspectNetwork.Wrap(err, apierr.P{"network": name})
 			}
 			drivers[name] = networkInfo.Driver
 		}
@@ -834,7 +856,7 @@ func rollbackUpgrade(ctx context.Context, cli client.APIClient, oldID, replaceme
 	var rollbackErrs []error
 	if replacementID != "" {
 		if _, err := cli.ContainerRemove(cleanupCtx, replacementID, client.ContainerRemoveOptions{Force: true}); err != nil && !cerrdefs.IsNotFound(err) {
-			rollbackErrs = append(rollbackErrs, fmt.Errorf("清理替代容器失败: %w", err))
+			rollbackErrs = append(rollbackErrs, ErrRollbackRemoveReplacement.Wrap(err, nil))
 		}
 	}
 	if restoreRunning {
@@ -842,9 +864,11 @@ func rollbackUpgrade(ctx context.Context, cli client.APIClient, oldID, replaceme
 			rollbackErrs = append(rollbackErrs, err)
 		}
 		if _, err := cli.ContainerStart(cleanupCtx, oldID, client.ContainerStartOptions{}); err != nil && !cerrdefs.IsNotModified(err) {
-			rollbackErrs = append(rollbackErrs, fmt.Errorf("恢复原容器运行状态失败: %w", err))
+			rollbackErrs = append(rollbackErrs, ErrRollbackRestart.Wrap(err, nil))
 		}
 	}
+	// errors.Join keeps the cause first, so its apierr code is the one the
+	// client sees; the rollback failures ride along in the text.
 	return errors.Join(append([]error{cause}, rollbackErrs...)...)
 }
 
@@ -858,11 +882,11 @@ func restoreUpgradeNetworking(ctx context.Context, cli client.APIClient, contain
 			continue
 		}
 		if _, err := cli.NetworkDisconnect(ctx, name, client.NetworkDisconnectOptions{Container: containerID, Force: true}); err != nil && !cerrdefs.IsNotFound(err) {
-			restoreErrs = append(restoreErrs, fmt.Errorf("恢复网络 %s 前断开旧端点失败: %w", name, err))
+			restoreErrs = append(restoreErrs, ErrRestoreNetworkDisconnect.Wrap(err, apierr.P{"network": name}))
 			continue
 		}
 		if _, err := cli.NetworkConnect(ctx, name, client.NetworkConnectOptions{Container: containerID, EndpointConfig: endpoint}); err != nil {
-			restoreErrs = append(restoreErrs, fmt.Errorf("恢复网络 %s 端点失败: %w", name, err))
+			restoreErrs = append(restoreErrs, ErrRestoreNetworkConnect.Wrap(err, apierr.P{"network": name}))
 		}
 	}
 	return errors.Join(restoreErrs...)

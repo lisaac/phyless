@@ -7,7 +7,6 @@ package fsbrowse
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"path"
 	"slices"
@@ -19,6 +18,7 @@ import (
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
 
+	"phyless/backend/internal/apierr"
 	"phyless/backend/internal/docker"
 	ctr "phyless/backend/internal/docker/container"
 	"phyless/backend/internal/docker/debugshell"
@@ -129,7 +129,7 @@ func (f *FS) ListContainer(ctx context.Context, ref, p string) ([]ctr.FileEntry,
 		return nil, err
 	}
 	if t.State == nil {
-		return nil, fmt.Errorf("容器状态未知: %s", ref)
+		return nil, ErrContainerStateUnknown.New(apierr.P{"container": ref})
 	}
 	p = path.Clean("/" + p)
 	entries, err := f.listContainer(ctx, t, p)
@@ -180,7 +180,7 @@ func (f *FS) ListContainerDiff(ctx context.Context, ref, p string, stat bool) ([
 		return nil, err
 	}
 	if t.State == nil {
-		return nil, fmt.Errorf("容器状态未知: %s", ref)
+		return nil, ErrContainerStateUnknown.New(apierr.P{"container": ref})
 	}
 	p = path.Clean("/" + p)
 	key := t.State.FinishedAt
@@ -241,7 +241,7 @@ func (f *FS) listStopped(ctx context.Context, t container.InspectResponse, p str
 		return nil, err
 	}
 	if cs.deleted(p) {
-		return nil, fmt.Errorf("目录不存在: %s", p)
+		return nil, ErrDirNotFound.New(apierr.P{"path": p})
 	}
 	kids := cs.children(p)
 	base, err := imageView(p, func() ([]ctr.FileEntry, error) { return f.lsStopped(ctx, t, p) })
@@ -266,7 +266,7 @@ func (f *FS) listStopped(ctx context.Context, t container.InspectResponse, p str
 func (f *FS) lsStopped(ctx context.Context, t container.InspectResponse, p string) ([]ctr.FileEntry, error) {
 	spec := stoppedSpec(t)
 	entries, err := f.pool.Ls(ctx, stoppedKey(t.ID), spec, p)
-	if errors.Is(err, debugshell.ErrBoxStart) && !underMount(t.Mounts, p) {
+	if debugshell.IsBoxStart(err) && !underMount(t.Mounts, p) {
 		spec.Host.VolumesFrom = nil
 		return f.pool.Ls(ctx, stoppedBareKey(t.ID), spec, p)
 	}

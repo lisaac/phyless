@@ -15,7 +15,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -37,6 +36,7 @@ import (
 	"github.com/moby/moby/client"
 	"github.com/moby/moby/client/pkg/jsonmessage"
 
+	"phyless/backend/internal/apierr"
 	"phyless/backend/internal/docker"
 )
 
@@ -102,15 +102,15 @@ func buildahRequest(project *composetypes.Project, service composetypes.ServiceC
 	switch {
 	case isRemoteContext(b.Context):
 		// ponytail: compat /build ignores `remote`; /libpod/build supports it if needed.
-		return buildahReq{}, errors.New("Podman 构建暂不支持远程构建上下文，请先把仓库克隆到本地")
+		return buildahReq{}, ErrPodmanBuildRemoteContext.New(nil)
 	case len(b.SSH) > 0:
-		return buildahReq{}, errors.New("Podman 的构建 API 不支持 build.ssh")
+		return buildahReq{}, ErrPodmanBuildSSH.New(nil)
 	case b.Privileged:
-		return buildahReq{}, errors.New("Podman 的构建 API 不支持 build.privileged")
+		return buildahReq{}, ErrPodmanBuildPrivileged.New(nil)
 	case len(b.Entitlements) > 0:
-		return buildahReq{}, errors.New("Podman 的构建 API 不支持 build.entitlements")
+		return buildahReq{}, ErrPodmanBuildEntitlements.New(nil)
 	case len(b.Platforms) > 1:
-		return buildahReq{}, errors.New("Podman 构建暂不支持一次构建多个平台")
+		return buildahReq{}, ErrPodmanBuildMultiPlatform.New(nil)
 	}
 
 	main := buildahPart{field: "MainContext", extra: map[string][]byte{}}
@@ -164,7 +164,7 @@ func buildahRequest(project *composetypes.Project, service composetypes.ServiceC
 			// The spec is comma-separated and Podman renames every src= it
 			// finds, so a comma in a (target) id would inject a host path.
 			if strings.Contains(id, ",") {
-				return buildahReq{}, fmt.Errorf("build secret %q: id 不能包含逗号", id)
+				return buildahReq{}, ErrPodmanBuildSecretComma.New(apierr.P{"id": id})
 			}
 			v, err := store[id]()
 			if err != nil {
@@ -194,7 +194,7 @@ func buildahRequest(project *composetypes.Project, service composetypes.ServiceC
 		case isRemoteContext(v):
 			q.Add("additionalbuildcontexts", name+"=url:"+v)
 		case strings.HasPrefix(v, "target:"):
-			return buildahReq{}, fmt.Errorf("additional context %q: Podman 不支持 target: 上下文", name)
+			return buildahReq{}, ErrPodmanBuildTargetContext.New(apierr.P{"name": name})
 		default:
 			dir, err := localDir(v)
 			if err != nil {
@@ -234,7 +234,7 @@ func buildahRequest(project *composetypes.Project, service composetypes.ServiceC
 	case "none":
 		q.Set("networkmode", "NetworkDisabled")
 	default:
-		return buildahReq{}, fmt.Errorf("Podman 构建不支持 build.network %q", b.Network)
+		return buildahReq{}, ErrPodmanBuildNetwork.New(apierr.P{"network": b.Network})
 	}
 	if hosts := b.ExtraHosts.AsList(":"); len(hosts) > 0 {
 		setJSON(q, "extrahosts", hosts)

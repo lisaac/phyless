@@ -15,7 +15,7 @@ import (
 	"phyless/backend/internal/store"
 )
 
-var errRegistryNotFound = errors.New("registry not found")
+var errRegistryNotFound = ErrRegistryNotFound.New(nil)
 
 func (s *Server) mountRegistryRoutes(r chi.Router) {
 	r.Post("/api/registries", s.handleCreateRegistry)
@@ -29,7 +29,7 @@ func (s *Server) mountRegistryRoutes(r chi.Router) {
 func (s *Server) handleListRegistries(w http.ResponseWriter, r *http.Request) {
 	cfg, err := s.store.Read()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to read registries")
+		writeErr(w, http.StatusInternalServerError, ErrRegistryRead.New(nil))
 		return
 	}
 	type safeReg struct {
@@ -51,13 +51,13 @@ func (s *Server) handleCreateRegistry(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		writeErr(w, http.StatusBadRequest, ErrInvalidJSON.New(nil))
 		return
 	}
 	body.URL = strings.TrimSpace(body.URL)
 	body.Username = strings.TrimSpace(body.Username)
 	if body.URL == "" {
-		writeError(w, http.StatusBadRequest, "url required")
+		writeErr(w, http.StatusBadRequest, ErrRegistryURLRequired.New(nil))
 		return
 	}
 	var reg models.Registry
@@ -75,7 +75,7 @@ func (s *Server) handleCreateRegistry(w http.ResponseWriter, r *http.Request) {
 		return s.upgradeLegacyPasswords(cfg)
 	})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to save registry")
+		writeErr(w, http.StatusInternalServerError, ErrRegistrySave.New(nil))
 		return
 	}
 	s.auditFromCtx(r, "registry.create", reg.URL, "ok")
@@ -92,13 +92,13 @@ func (s *Server) handleUpdateRegistry(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		writeErr(w, http.StatusBadRequest, ErrInvalidJSON.New(nil))
 		return
 	}
 	body.URL = strings.TrimSpace(body.URL)
 	body.Username = strings.TrimSpace(body.Username)
 	if body.URL == "" {
-		writeError(w, http.StatusBadRequest, "url required")
+		writeErr(w, http.StatusBadRequest, ErrRegistryURLRequired.New(nil))
 		return
 	}
 	err := s.store.Update(func(cfg *store.Config) error {
@@ -121,9 +121,9 @@ func (s *Server) handleUpdateRegistry(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		if errors.Is(err, errRegistryNotFound) {
-			writeError(w, http.StatusNotFound, "not found")
+			writeErr(w, http.StatusNotFound, ErrRegistryNotFound.New(nil))
 		} else {
-			writeError(w, http.StatusInternalServerError, "failed to save registry")
+			writeErr(w, http.StatusInternalServerError, ErrRegistrySave.New(nil))
 		}
 		return
 	}
@@ -144,9 +144,9 @@ func (s *Server) handleDeleteRegistry(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		if errors.Is(err, errRegistryNotFound) {
-			writeError(w, http.StatusNotFound, "not found")
+			writeErr(w, http.StatusNotFound, ErrRegistryNotFound.New(nil))
 		} else {
-			writeError(w, http.StatusInternalServerError, "failed to save registry")
+			writeErr(w, http.StatusInternalServerError, ErrRegistrySave.New(nil))
 		}
 		return
 	}
@@ -160,12 +160,12 @@ func (s *Server) handleDeleteRegistry(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleTestRegistry(w http.ResponseWriter, r *http.Request) {
 	var body requestPullOptions
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil && err != io.EOF {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		writeErr(w, http.StatusBadRequest, ErrInvalidJSON.New(nil))
 		return
 	}
 	cfg, err := s.store.Read()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to read registries")
+		writeErr(w, http.StatusInternalServerError, ErrRegistryRead.New(nil))
 		return
 	}
 	var reg *models.Registry
@@ -175,34 +175,34 @@ func (s *Server) handleTestRegistry(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if reg == nil {
-		writeError(w, http.StatusNotFound, "not found")
+		writeErr(w, http.StatusNotFound, ErrRegistryNotFound.New(nil))
 		return
 	}
 	host, err := docker.RegistryHost(reg.URL)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid registry address")
+		writeErr(w, http.StatusBadRequest, ErrRegistryInvalidAddr.New(nil))
 		return
 	}
 	ctx, err := s.pullContext(r.Context(), body.ProxyURL)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	t, err := docker.RequestTransport(ctx)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	defer t.CloseIdleConnections()
 	password, err := s.decrypt(reg.PasswordEnc)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "cannot decrypt stored password; re-enter it")
+		writeErr(w, http.StatusBadRequest, ErrRegistryDecrypt.New(nil))
 		return
 	}
 	if err := docker.CheckRegistryLogin(ctx, t, host, reg.Username, password); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -216,7 +216,7 @@ func (s *Server) handleRegistryCredentials(w http.ResponseWriter, r *http.Reques
 	id := chi.URLParam(r, "id")
 	cfg, err := s.store.Read()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to read registries")
+		writeErr(w, http.StatusInternalServerError, ErrRegistryRead.New(nil))
 		return
 	}
 	for _, reg := range cfg.Registries {
@@ -225,7 +225,7 @@ func (s *Server) handleRegistryCredentials(w http.ResponseWriter, r *http.Reques
 		}
 		password, err := s.decrypt(reg.PasswordEnc)
 		if err != nil {
-			writeError(w, http.StatusConflict, err.Error())
+			writeErr(w, http.StatusConflict, err)
 			return
 		}
 		s.auditFromCtx(r, "registry.credentials", reg.URL, "ok")
@@ -233,5 +233,5 @@ func (s *Server) handleRegistryCredentials(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, http.StatusOK, map[string]string{"url": reg.URL, "username": reg.Username, "password": password})
 		return
 	}
-	writeError(w, http.StatusNotFound, "not found")
+	writeErr(w, http.StatusNotFound, ErrRegistryNotFound.New(nil))
 }

@@ -3,9 +3,9 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
+	"phyless/backend/internal/apierr"
 	"strings"
 	"sync"
 	"time"
@@ -38,31 +38,47 @@ type updateCheckResult struct {
 	LocalID  string `json:"local_id"`
 	RemoteID string `json:"remote_id,omitempty"`
 	Error    string `json:"error,omitempty"`
+	// Code/params of Error when phyless authored it (docs/i18n.md).
+	ErrorCode   string            `json:"error_code,omitempty"`
+	ErrorParams map[string]string `json:"error_params,omitempty"`
+	err         error
 }
 
-func updateStatus(current, tag docker.ImageInspect, tagErr error, remote docker.RemoteImage, remoteErr error) (string, string) {
+// setError records err as the result's error text, with its apierr code.
+func (r *updateCheckResult) setError(err error) {
+	r.Error, r.ErrorCode, r.ErrorParams, r.err = "", "", nil, err
+	if err == nil {
+		return
+	}
+	r.Error = err.Error()
+	if ae := apierr.Of(err); ae != nil {
+		r.ErrorCode, r.ErrorParams = ae.Code(), ae.Params()
+	}
+}
+
+func updateStatus(current, tag docker.ImageInspect, tagErr error, remote docker.RemoteImage, remoteErr error) (string, error) {
 	tagMoved := tagErr == nil && tag.ID != "" && tag.ID != current.ID
 	if remoteErr != nil {
 		if tagMoved {
-			return updateLocalNewer, ""
+			return updateLocalNewer, nil
 		}
-		return updateError, remoteErr.Error()
+		return updateError, remoteErr
 	}
 	if remote.Matches(current.ID, current.RepoDigests) {
-		return updateLatest, ""
+		return updateLatest, nil
 	}
 	// Only the registry digest is known (phyless itself could not reach the
 	// registry) and this image carries no digest record to compare it with.
 	if remote.ConfigDigest == "" && len(current.RepoDigests) == 0 {
 		if tagMoved {
-			return updateLocalNewer, ""
+			return updateLocalNewer, nil
 		}
-		return updateError, "cannot compare: image has no registry digest and the registry is unreachable from phyless"
+		return updateError, ErrUpdateCannotCompare.New(nil)
 	}
 	if tagMoved && remote.Matches(tag.ID, tag.RepoDigests) {
-		return updateLocalNewer, ""
+		return updateLocalNewer, nil
 	}
-	return updateAvailable, ""
+	return updateAvailable, nil
 }
 
 func upgradableRef(ref string) bool {
@@ -106,19 +122,19 @@ func (s *Server) handleCheckUpdates(w http.ResponseWriter, r *http.Request) {
 		requestPullOptions
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil && err != io.EOF {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		writeErr(w, http.StatusBadRequest, ErrInvalidJSON.New(nil))
 		return
 	}
 	ctx, err := s.pullContext(r.Context(), body.ProxyURL)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	ids := body.IDs
 	if len(ids) == 0 {
 		list, err := s.docker.ListContainers(ctx)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}
 		for _, c := range list {
@@ -130,7 +146,7 @@ func (s *Server) handleCheckUpdates(w http.ResponseWriter, r *http.Request) {
 	out, err := s.checkUpdates(ctx, ids, body.RegistryIDs)
 	if err != nil {
 		if ctx.Err() == nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			writeErr(w, http.StatusBadRequest, err)
 		}
 		return
 	}
@@ -158,7 +174,7 @@ func (s *Server) checkUpdates(ctx context.Context, ids, registryIDs []string) ([
 		targets = append(targets, t)
 		info, err := s.docker.InspectContainer(ctx, id)
 		if err != nil {
-			t.result.Error = err.Error()
+			t.result.setError(err)
 			continue
 		}
 		t.result.ID = info.ID
@@ -166,12 +182,12 @@ func (s *Server) checkUpdates(ctx context.Context, ids, registryIDs []string) ([
 		t.result.Ref = dockercontainer.UpgradeImageRef(info)
 		if t.result.Ref == info.Image || !upgradableRef(t.result.Ref) {
 			t.result.Status = updateUnsupported
-			t.result.Error = "image is not referenced by a registry tag"
+			t.result.setError(ErrUpdateNotTagRef.New(nil))
 			continue
 		}
 		t.current, err = inspectImage(info.Image)
 		if err != nil || t.current.ID == "" {
-			t.result.Error = "cannot inspect the container image"
+			t.result.setError(ErrUpdateInspect.New(nil))
 			continue
 		}
 		// Only a registry-sourced tag is compared with a registry: a local or
@@ -180,7 +196,8 @@ func (s *Server) checkUpdates(ctx context.Context, ids, registryIDs []string) ([
 			if tag, tagErr := inspectImage(t.result.Ref); tagErr == nil && tag.ID != "" && tag.ID != t.current.ID {
 				t.result.Status = updateLocalNewer
 			} else {
-				t.result.Status, t.result.Error = updateUnsupported, localSourceReason(kind)
+				t.result.Status = updateUnsupported
+				t.result.setError(localSourceReason(kind))
 			}
 			continue
 		}
@@ -234,7 +251,9 @@ func (s *Server) checkUpdates(ctx context.Context, ids, registryIDs []string) ([
 	for _, t := range targets {
 		if g := groups[t.group]; t.group != "" && g != nil {
 			tag, tagErr := inspectImage(t.result.Ref)
-			t.result.Status, t.result.Error = updateStatus(t.current, tag, tagErr, g.remote, g.err)
+			var statusErr error
+			t.result.Status, statusErr = updateStatus(t.current, tag, tagErr, g.remote, g.err)
+			t.result.setError(statusErr)
 			t.result.RemoteID = g.remote.ConfigDigest
 			if t.result.RemoteID == "" {
 				t.result.RemoteID = g.remote.Digest
@@ -272,7 +291,7 @@ func (s *Server) resolveRemote(ctx context.Context, t *http.Transport, g *remote
 	}
 	if proxied {
 		if g.platform == "" {
-			return docker.RemoteImage{}, errors.New("cannot determine image platform")
+			return docker.RemoteImage{}, ErrUpdatePlatform.New(nil)
 		}
 		return docker.ResolveRemoteImage(ctx, t, g.ref, g.platform, auth)
 	}
@@ -288,7 +307,7 @@ func (s *Server) resolveRemote(ctx context.Context, t *http.Transport, g *remote
 		}
 	}
 	if diErr != nil {
-		return docker.RemoteImage{}, errors.New("registry request failed: " + diErr.Error())
+		return docker.RemoteImage{}, ErrUpdateRegistry.Wrap(diErr, nil)
 	}
 	return docker.RemoteImage{Digest: di.Descriptor.Digest.String()}, nil
 }

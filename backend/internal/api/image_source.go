@@ -3,16 +3,10 @@ package api
 import (
 	"context"
 
+	"phyless/backend/internal/apierr"
 	"phyless/backend/internal/docker"
 	dockercontainer "phyless/backend/internal/docker/container"
 	"phyless/backend/internal/docker/imagesource"
-)
-
-// Reasons a container's image is never checked against or pulled from a
-// registry.
-const (
-	reasonBuildSource = "本地构建的镜像（phyless build），不从 registry 检查"
-	reasonLocalSource = "本地镜像（无 registry 来源），不从 registry 检查"
 )
 
 func sourceImage(img docker.ImageInspect) imagesource.Image {
@@ -44,17 +38,20 @@ func (s *Server) upgradeMayPull(ctx context.Context, info docker.ContainerInspec
 	return kind == imagesource.Registry, kind
 }
 
-func localSourceReason(kind imagesource.Kind) string {
+// localSourceReason says why a container's image is never checked against or
+// pulled from a registry.
+func localSourceReason(kind imagesource.Kind) *apierr.Error {
 	if kind == imagesource.Build {
-		return reasonBuildSource
+		return ErrUpdateBuildSource.New(nil)
 	}
-	return reasonLocalSource
+	return ErrUpdateLocalSource.New(nil)
 }
 
-// localSourceLabel matches the frontend chips (「本地构建」「本地镜像」).
-func localSourceLabel(kind imagesource.Kind) string {
+// localOnlyMsg is the upgrade progress line for a local or phyless-built
+// image (matching the frontend chips 「本地构建」「本地镜像」).
+func localOnlyMsg(kind imagesource.Kind) *apierr.Error {
 	if kind == imagesource.Build {
-		return "本地构建的镜像"
+		return MsgUpgradeLocalBuildOnly.New(nil)
 	}
-	return "本地镜像"
+	return MsgUpgradeLocalOnly.New(nil)
 }

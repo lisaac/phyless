@@ -106,8 +106,8 @@ func TestResolveRegisteredComposeRejectsAmbiguousRunningNames(t *testing.T) {
 	if !errors.As(err, &lookupErr) || lookupErr.status != http.StatusConflict {
 		t.Fatalf("error = %v, want compose conflict", err)
 	}
-	if !strings.Contains(lookupErr.message, "first") || !strings.Contains(lookupErr.message, "second") {
-		t.Fatalf("ambiguous error = %q", lookupErr.message)
+	if !strings.Contains(lookupErr.Error(), "first") || !strings.Contains(lookupErr.Error(), "second") {
+		t.Fatalf("ambiguous error = %q", lookupErr.Error())
 	}
 }
 
@@ -350,12 +350,12 @@ func TestComposeOperationValidationBoundaries(t *testing.T) {
 	}
 	if err := validateComposeOperation(context.Background(), "up", &composetypes.Project{Services: map[string]composetypes.ServiceConfig{
 		"provider": {Name: "provider", Provider: &composetypes.ServiceProviderConfig{Type: "terraform"}},
-	}}); err == nil || !strings.Contains(err.Error(), "external provider") {
+	}}); err == nil || !ErrComposeProvider.Matches(err) {
 		t.Fatalf("provider validation = %v", err)
 	}
 	if err := validateComposeOperation(context.Background(), "up", &composetypes.Project{Services: map[string]composetypes.ServiceConfig{
 		"remote": {Name: "remote", WorkloadSpec: composetypes.WorkloadSpec{Build: &composetypes.BuildConfig{Context: ".", AdditionalContexts: map[string]string{"source": "git://example/repo"}}}},
-	}}); err == nil || !strings.Contains(err.Error(), "remote additional context") {
+	}}); err == nil || !ErrComposeRemoteExtra.Matches(err) {
 		t.Fatalf("remote context validation = %v", err)
 	}
 	if err := validateComposeOperation(context.Background(), "up", &composetypes.Project{
@@ -371,7 +371,7 @@ func TestComposeOperationValidationBoundaries(t *testing.T) {
 	}
 	if err := validateComposeOperation(context.Background(), "build", &composetypes.Project{Services: map[string]composetypes.ServiceConfig{
 		"remote": {Name: "remote", WorkloadSpec: composetypes.WorkloadSpec{Build: &composetypes.BuildConfig{Context: "git://example/repo"}}},
-	}}); err == nil || !strings.Contains(err.Error(), "remote build context") {
+	}}); err == nil || !ErrComposeRemoteContext.Matches(err) {
 		t.Fatalf("remote build context validation = %v", err)
 	}
 }

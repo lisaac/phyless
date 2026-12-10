@@ -16,6 +16,7 @@ import (
 	"phyless/backend/internal/docker/imagesource"
 
 	"github.com/gorilla/websocket"
+	"phyless/backend/internal/apierr"
 )
 
 const (
@@ -29,7 +30,6 @@ const (
 	// imageLoadIdleTimeout bounds the gap between client frames so an idle or
 	// stalled connection cannot pin the goroutine and its pending ImageLoad.
 	imageLoadIdleTimeout = 2 * time.Minute
-	safeLoadMessage      = "镜像导入失败"
 )
 
 // imageLoader is what this endpoint needs: the load itself, plus the plain
@@ -212,9 +212,14 @@ func (s *loadProgressSink) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// errImageLoad is the redacted error a failed load reports.
+var errImageLoad = apierr.Def("image.load_failed", "镜像导入失败")
+
 func redactedError() []byte {
+	e := errImageLoad.New(nil)
 	b, _ := json.Marshal(struct {
 		Error string `json:"error"`
-	}{Error: safeLoadMessage})
+		Code  string `json:"code"`
+	}{Error: e.Error(), Code: e.Code()})
 	return b
 }

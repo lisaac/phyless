@@ -2,7 +2,6 @@ package api
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -30,11 +29,11 @@ func decodeChmod(w http.ResponseWriter, r *http.Request) (chmodBody, bool) {
 	var b chmodBody
 	switch err := json.NewDecoder(r.Body).Decode(&b); {
 	case err != nil || b.Path == "" || b.Mode == "" && b.Owner == "":
-		writeError(w, http.StatusBadRequest, "path and mode or owner required")
+		writeErr(w, http.StatusBadRequest, ErrChmodRequired.New(nil))
 	case b.Mode != "" && !fsbrowse.ValidMode(b.Mode):
-		writeError(w, http.StatusBadRequest, "mode must be 3 or 4 octal digits")
+		writeErr(w, http.StatusBadRequest, ErrChmodMode.New(nil))
 	case b.Owner != "" && !fsbrowse.ValidOwner(b.Owner):
-		writeError(w, http.StatusBadRequest, "owner must be numeric uid or uid:gid")
+		writeErr(w, http.StatusBadRequest, ErrChmodOwner.New(nil))
 	default:
 		return b, true
 	}
@@ -47,7 +46,7 @@ func chmodHost(full string, b chmodBody) error {
 	if info, err := os.Lstat(full); err != nil {
 		return err
 	} else if info.Mode()&fs.ModeSymlink != 0 {
-		return errors.New("不能修改符号链接的权限")
+		return ErrChmodSymlink.New(nil)
 	}
 	mode, uid, gid := fileMode(b.Mode), -1, -1
 	if b.Owner != "" {

@@ -3,7 +3,6 @@ package api
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 
@@ -14,8 +13,8 @@ import (
 )
 
 var (
-	errDockerServerNotFound = errors.New("Docker server not found")
-	errActiveDockerServer   = errors.New("cannot delete the active Docker server")
+	errDockerServerNotFound = ErrDockerServerNotFound.New(nil)
+	errActiveDockerServer   = ErrDockerServerActive.New(nil)
 )
 
 func (s *Server) mountDockerSettingsRoutes(r chi.Router) {
@@ -31,7 +30,7 @@ func (s *Server) mountDockerSettingsRoutes(r chi.Router) {
 func (s *Server) handleGetDockerSettings(w http.ResponseWriter, r *http.Request) {
 	cfg, err := s.store.Read()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to read Docker settings")
+		writeErr(w, http.StatusInternalServerError, ErrDockerSettingsRead.New(nil))
 		return
 	}
 	servers := make([]dockerServerView, len(cfg.DockerServers))
@@ -76,7 +75,7 @@ func (s *Server) handleCreateDockerServer(w http.ResponseWriter, r *http.Request
 func (s *Server) handlePutActiveDockerSettings(w http.ResponseWriter, r *http.Request) {
 	cfg, err := s.store.Read()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to read Docker settings")
+		writeErr(w, http.StatusInternalServerError, ErrDockerSettingsRead.New(nil))
 		return
 	}
 	s.putDockerServer(w, r, cfg.ActiveDockerServerID)
@@ -117,7 +116,7 @@ func (s *Server) putDockerServer(w http.ResponseWriter, r *http.Request, id stri
 	if active && previous.DockerEndpoint != updated.DockerEndpoint {
 		if err := s.reloadDockerRuntime(); err != nil {
 			_ = s.restoreDockerServer(previous, updated)
-			writeError(w, http.StatusServiceUnavailable, "failed to switch Docker server: "+err.Error())
+			writeErr(w, http.StatusServiceUnavailable, ErrDockerSwitch.Wrap(err, nil))
 			return
 		}
 	}
@@ -173,7 +172,7 @@ func (s *Server) handleSelectDockerServer(w http.ResponseWriter, r *http.Request
 				}
 				return nil
 			})
-			writeError(w, http.StatusServiceUnavailable, "failed to switch Docker server: "+err.Error())
+			writeErr(w, http.StatusServiceUnavailable, ErrDockerSwitch.Wrap(err, nil))
 			return
 		}
 	}
@@ -214,11 +213,11 @@ type dockerServerInput struct {
 func decodeDockerServerInput(w http.ResponseWriter, r *http.Request) (dockerServerInput, bool) {
 	var input dockerServerInput
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		writeErr(w, http.StatusBadRequest, ErrInvalidJSON.New(nil))
 		return input, false
 	}
 	if input.TLS == nil {
-		writeError(w, http.StatusBadRequest, "tls is required")
+		writeErr(w, http.StatusBadRequest, ErrDockerTLSRequired.New(nil))
 		return input, false
 	}
 	return input, true
@@ -226,13 +225,13 @@ func decodeDockerServerInput(w http.ResponseWriter, r *http.Request) (dockerServ
 
 func applyDockerServerInput(server models.DockerServer, input dockerServerInput, creating bool) (models.DockerServer, error) {
 	if creating && input.Name == nil {
-		return server, fmt.Errorf("name is required")
+		return server, ErrDockerNameRequired.New(nil)
 	}
 	if input.Name != nil {
 		server.Name = strings.TrimSpace(*input.Name)
 	}
 	if server.Name == "" {
-		return server, fmt.Errorf("name is required")
+		return server, ErrDockerNameRequired.New(nil)
 	}
 	endpoint := server.DockerEndpoint
 	endpoint.Host, endpoint.TLS = input.Host, *input.TLS
@@ -265,13 +264,13 @@ func dockerServerIndex(servers []models.DockerServer, id string) int {
 func writeDockerServerError(w http.ResponseWriter, err, invalid error) {
 	switch {
 	case errors.Is(err, errDockerServerNotFound):
-		writeError(w, http.StatusNotFound, err.Error())
+		writeErr(w, http.StatusNotFound, err)
 	case errors.Is(err, errActiveDockerServer):
-		writeError(w, http.StatusConflict, err.Error())
+		writeErr(w, http.StatusConflict, err)
 	case invalid != nil:
-		writeError(w, http.StatusBadRequest, invalid.Error())
+		writeErr(w, http.StatusBadRequest, invalid)
 	default:
-		writeError(w, http.StatusInternalServerError, "failed to save Docker settings")
+		writeErr(w, http.StatusInternalServerError, ErrDockerSettingsSave.New(nil))
 	}
 }
 

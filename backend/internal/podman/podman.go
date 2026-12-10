@@ -15,11 +15,13 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/moby/moby/client"
 
+	"phyless/backend/internal/apierr"
 	"phyless/backend/internal/docker"
 )
 
@@ -72,9 +74,6 @@ func (c *Client) ListPods(ctx context.Context) ([]Pod, error) {
 	return pods, err
 }
 
-// PodActions are the verbs PodAction accepts (libpod routes) and their labels.
-var PodActions = map[string]string{"start": "启动", "stop": "停止", "restart": "重启", "pause": "暂停", "unpause": "恢复", "kill": "强制关闭"}
-
 func (c *Client) PodAction(ctx context.Context, name, verb string) error {
 	if _, ok := PodActions[verb]; !ok {
 		return fmt.Errorf("unknown pod action %q", verb)
@@ -87,7 +86,7 @@ func (c *Client) PodAction(ctx context.Context, name, verb string) error {
 		case se.Code == http.StatusConflict && strings.Contains(se.Message, `"Errs"`):
 			// A per-container report whose errors JSON-encode as {}; a plain
 			// 409 (kill with nothing running) keeps its message.
-			return fmt.Errorf("Pod 中部分容器%s失败，请查看各容器日志", PodActions[verb])
+			return PodActions[verb].New(nil)
 		}
 	}
 	return err
@@ -133,7 +132,7 @@ func (c *Client) QuadletFile(ctx context.Context, name string) (string, error) {
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxQuadletFile+1))
 	if err == nil && len(b) > maxQuadletFile {
 		// Never hand out a truncated file: saving it back would lose the rest.
-		return "", fmt.Errorf("quadlet %s 超过 %d MB，请在主机上编辑", name, maxQuadletFile>>20)
+		return "", ErrQuadletTooLarge.New(apierr.P{"name": name, "mb": strconv.Itoa(maxQuadletFile >> 20)})
 	}
 	return string(b), err
 }
@@ -147,7 +146,7 @@ func (c *Client) InstallQuadlet(ctx context.Context, name, content string, repla
 		return err
 	}
 	if len(content) > maxQuadletFile { // QuadletFile could never hand it back
-		return fmt.Errorf("quadlet 文件不能超过 %d MB", maxQuadletFile>>20)
+		return ErrQuadletContentSize.New(apierr.P{"mb": strconv.Itoa(maxQuadletFile >> 20)})
 	}
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
@@ -181,7 +180,7 @@ func (c *Client) RemoveQuadlet(ctx context.Context, name string, force bool) err
 		return err
 	}
 	if len(report.Errors) > 0 {
-		return fmt.Errorf("删除 quadlet %s 失败，请查看 Podman 服务日志", name)
+		return ErrQuadletRemove.New(apierr.P{"name": name})
 	}
 	return nil
 }
@@ -190,7 +189,7 @@ func (c *Client) RemoveQuadlet(ctx context.Context, name string, force bool) err
 // extension itself.
 func checkQuadletName(name string) error {
 	if name == "" || name != path.Base(name) || strings.ContainsAny(name, `\/`) || strings.HasPrefix(name, ".") {
-		return fmt.Errorf("无效的 quadlet 文件名 %q", name)
+		return ErrQuadletName.New(apierr.P{"name": name})
 	}
 	return nil
 }

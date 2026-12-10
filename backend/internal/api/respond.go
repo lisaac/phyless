@@ -2,9 +2,11 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 
+	"phyless/backend/internal/apierr"
 	"phyless/backend/internal/auth"
 )
 
@@ -14,8 +16,25 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
-func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
+// errorBody is the JSON error envelope. code/params are present only for
+// phyless-authored errors (*apierr.Error); see docs/i18n.md 「错误码协议」.
+type errorBody struct {
+	Error  string            `json:"error"`
+	Code   string            `json:"code,omitempty"`
+	Params map[string]string `json:"params,omitempty"`
+}
+
+// writeErr writes err as the error envelope. "error" is always err.Error()
+// (the zh fallback, unchanged from writeError(err.Error())); the first
+// *apierr.Error in the chain (errors.As) adds "code"/"params". Any other
+// error is passed through as {"error": err.Error()} with no code.
+func writeErr(w http.ResponseWriter, status int, err error) {
+	body := errorBody{Error: err.Error()}
+	var ae *apierr.Error
+	if errors.As(err, &ae) {
+		body.Code, body.Params = ae.Code(), ae.Params()
+	}
+	writeJSON(w, status, body)
 }
 
 func auditUser(r *http.Request) string {

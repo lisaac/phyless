@@ -215,10 +215,10 @@ func TestCheckUpdatesNeverQueriesRegistryForLocalSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out[0].Status != updateUnsupported || out[0].Error != reasonLocalSource {
+	if out[0].Status != updateUnsupported || out[0].Error != ErrUpdateLocalSource.Template() || out[0].ErrorCode != "image.update_local_source" {
 		t.Errorf("local: %+v", out[0])
 	}
-	if out[1].Status != updateUnsupported || out[1].Error != reasonBuildSource {
+	if out[1].Status != updateUnsupported || out[1].Error != ErrUpdateBuildSource.Template() || out[1].ErrorCode != "image.update_build_source" {
 		t.Errorf("build: %+v", out[1])
 	}
 	if out[2].Status != updateLocalNewer {
