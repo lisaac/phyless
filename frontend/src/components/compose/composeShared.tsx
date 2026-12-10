@@ -3,7 +3,7 @@ import { useNavigate } from "@solidjs/router";
 import { createResourceStore } from "../../stores/resource";
 import { Btn } from "../shared/ActionButton";
 import { InfoBar, Info, ContainerLinks, cname, fmtWhen } from "../shared/Inspect";
-import type { ComposeDetailService, ComposeProject, ContainerSummary } from "../../types";
+import type { ComposeProject, ContainerSummary } from "../../types";
 
 export const LABEL_PROJECT = "com.docker.compose.project";
 export const LABEL_CONFIG_FILES = "com.docker.compose.project.config_files";
@@ -57,8 +57,8 @@ export const VERB_LABEL: Record<ComposeVerb, string> = { up: "Up", stop: "Stop",
 // A project supports image updates with a build step when any service declares
 // a build section. The list uses the backend's can_build flag; the detail page
 // derives the same answer from its loaded services.
-export function servicesHaveBuild(services: Record<string, ComposeDetailService> | undefined | null): boolean {
-  return !!services && Object.values(services).some((s) => s?.build === true);
+export function servicesHaveBuild(services: Record<string, Record<string, unknown>> | undefined | null): boolean {
+  return !!services && Object.values(services).some((s) => s?.build != null);
 }
 
 // Stacked-service mark used wherever a compose project needs a visual marker.

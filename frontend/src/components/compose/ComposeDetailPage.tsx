@@ -28,7 +28,7 @@ import { containersOf, representative, ActBtn, ComposeIcon, servicesHaveBuild, t
 import { AutoUpdateBadge, AutoUpdateModal } from "../shared/AutoUpdate";
 import { ComposeActionModal, isComposeRunning, requestComposeAction, type ComposeAction } from "./ComposeActionModal";
 import { queued } from "../../stores/taskQueue";
-import type { ComposeDetailService, ComposeProject, ContainerSummary } from "../../types";
+import type { ComposeProject, ContainerSummary } from "../../types";
 import { JsonView } from "../shared/JsonView";
 
 type Tab = "info" | "inspect" | "files" | "logs";
@@ -333,7 +333,7 @@ export const ComposeDetailPage: Component = () => {
               <Show when={detail()?.services && Object.keys(detail()!.services).length > 0}>
                 <Sec>服务</Sec>
                 <div class="space-y-px pb-1 font-mono text-xs">
-                  <For each={Object.entries(detail()!.services as Record<string, ComposeDetailService>)}>
+                  <For each={Object.entries(detail()!.services as Record<string, { image?: string }>)}>
                     {([name, svc]) => (
                       <div class="flex flex-wrap gap-x-2 break-all">
                         <span class="text-zinc-200">{name}</span>

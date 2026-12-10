@@ -59,24 +59,6 @@ func (s *Server) projectHasBuild(ctx, p) bool // 加载 compose 文件，任一 
 > 注意：该判断在每次列表轮询（默认 5s）时对已注册项目逐个解析 compose 文件。
 > 注册项目数量少、文件在本地，成本可忽略；若日后成为热点，可按文件 mtime 缓存。
 
-详情页没有 `can_build`，改从 `GET /api/compose/detail` 的 `services` 推导（`servicesHaveBuild`）。
-
-### 详情接口不返回配置值
-
-compose-go 加载项目时会把 `.env` 代入 environment、labels、command、healthcheck、build args 等字段，
-而 `GET /api/compose/detail` 对 viewer 开放。因此它的 `services` 只是摘要，不含任何 compose 配置值：
-
-| 字段 | 含义 |
-|---|---|
-| `image` | 代入后的镜像引用（服务列表显示） |
-| `build` | 声明了 `build:` 时为 `true`（详情页的 Pull/Update 据此允许构建） |
-| `profiles` | 服务的 profiles |
-| `disabled` | profiles 未激活、默认不启动时为 `true` |
-
-需要新字段时只加 UI 用得到、且不会带出插值结果的字段（`composeDetailService`，`backend/internal/api/compose.go`）。
-`GET /api/compose/config` 返回完整的合并结果（含代入值），前端不使用，只对 admin 开放。
-原始 compose / `.env` 文件仍通过「文件」页查看和编辑，权限不变。
-
 ### 校验
 
 `validateComposeOperation` 中针对**含 `build:` 的 service**的既有限制现在同样覆盖

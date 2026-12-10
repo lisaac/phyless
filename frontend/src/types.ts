@@ -105,17 +105,6 @@ export interface ComposeProject {
   self?: boolean;
 }
 
-// One service of GET /api/compose/detail. A summary only: the backend never
-// returns compose-go config (environment, labels, build args…) because the
-// loaded project interpolates .env secrets into it.
-export interface ComposeDetailService {
-  image?: string;
-  build?: boolean;
-  profiles?: string[];
-  // Not started by default (its profiles are not active).
-  disabled?: boolean;
-}
-
 export interface Registry {
   id: string;
   url: string;

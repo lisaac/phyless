@@ -31,7 +31,7 @@ describe("Compose container matching", () => {
 
 describe("servicesHaveBuild", () => {
   it("is true only when some service declares build", () => {
-    expect(servicesHaveBuild({ app: { build: true }, db: { image: "pg" } })).toBe(true);
+    expect(servicesHaveBuild({ app: { build: { context: "." } }, db: { image: "pg" } })).toBe(true);
     expect(servicesHaveBuild({ app: { image: "busybox" } })).toBe(false);
     expect(servicesHaveBuild({})).toBe(false);
     expect(servicesHaveBuild(undefined)).toBe(false);

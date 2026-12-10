@@ -155,6 +155,7 @@ func TestViewerCanReadResourceDetailsThroughCompleteRouter(t *testing.T) {
 		{"/api/volumes/v1/inspect", http.StatusOK},
 		{"/api/volumes/v1/files?path=missing", http.StatusBadRequest},
 		{"/api/compose/detail?id=missing", http.StatusNotFound},
+		{"/api/compose/config?id=missing", http.StatusNotFound},
 		{"/api/compose/files?id=missing", http.StatusNotFound},
 		{"/api/compose/files/content?id=missing&path=compose.yaml", http.StatusNotFound},
 		{"/api/compose/files/download?id=missing&path=compose.yaml", http.StatusNotFound},
@@ -315,24 +316,5 @@ func TestStatsWebSocketRequiresViewer(t *testing.T) {
 	_, tick, err := conn.ReadMessage()
 	if err != nil || !strings.HasPrefix(string(tick), `{"type":"tick","t":`) || !strings.HasSuffix(string(tick), `"rows":[]}`) {
 		t.Fatalf("tick = %s, %v", tick, err)
-	}
-}
-
-// The resolved compose config interpolates .env values, so only admins may
-// read it; viewer/operator get 403 before the project lookup (404) runs.
-func TestComposeResolvedConfigIsAdminOnly(t *testing.T) {
-	_, handler, _, tokens := routeTestServer(t)
-	for role, want := range map[models.Role]int{
-		models.RoleViewer:   http.StatusForbidden,
-		models.RoleOperator: http.StatusForbidden,
-		models.RoleAdmin:    http.StatusNotFound,
-	} {
-		req := httptest.NewRequest(http.MethodGet, "/api/compose/config?id=missing", nil)
-		req.Header.Set("Authorization", "Bearer "+tokens[role])
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, req)
-		if response.Code != want {
-			t.Fatalf("%s: status = %d, want %d; body=%s", role, response.Code, want, response.Body.String())
-		}
 	}
 }
