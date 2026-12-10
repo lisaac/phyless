@@ -1,4 +1,5 @@
 import { Component } from "solid-js";
+import { t } from "../../i18n";
 
 // "Delete the replaced image" for manual upgrades and auto-update policies.
 // The last choice is this browser's default, like the pull mode.
@@ -16,8 +17,8 @@ export const RemoveOldImageCheckbox: Component<{ checked: boolean; onChange: (v:
   <label class="mt-3 flex items-start gap-2 text-xs text-zinc-300">
     <input type="checkbox" class="mt-0.5" checked={props.checked} onChange={(e) => props.onChange(e.currentTarget.checked)} />
     <span>
-      升级后删除旧镜像
-      <span class="block text-zinc-500">仅在升级成功、且没有其他容器使用时删除；被其他 tag 引用的镜像会保留。</span>
+      {t("shared.removeOldImage.label")}
+      <span class="block text-zinc-500">{t("shared.removeOldImage.hint")}</span>
     </span>
   </label>
 );

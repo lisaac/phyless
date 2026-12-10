@@ -11,7 +11,8 @@ import { Button } from "./Button";
 import { confirmAction } from "./ConfirmModal";
 import { browserAccount, type CredEntry, persistBrowserAccounts, type PullOptionsState } from "./PullOptions";
 import { settled } from "../../stores/resource";
-import { serviceUsageText } from "./composeImages";
+import { joinNames, serviceUsageText } from "./composeImages";
+import { t, text, errorText, type Text } from "../../i18n";
 
 const KNOWN: Record<string, { label: string; cls: string }> = {
   "docker.io": { label: "Docker Hub", cls: "bg-sky-500/15 text-sky-300" },
@@ -24,12 +25,13 @@ const ICON_EDIT = "M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4";
 const ICON_TRASH = "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3";
 const ICON_CHECK = "M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4";
 
-type Status = { state: "checking" | "ok" | "error"; message?: string };
+type Status = { state: "checking" | "ok" | "error"; message?: string | Text };
 type Draft = { host: string; username: string; secret: string };
 
 const inputCls = "w-full min-w-0 border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs outline-none transition-colors focus:border-indigo-500";
 const hostOf = (r: Registry) => registryCredsHost(r.url) || r.url;
-const errorText = (e: unknown, fallback: string) => e instanceof Error ? e.message : fallback;
+// An Error carries its own (possibly coded) message; anything else gets the fallback.
+const failText = (e: unknown, fallback: Text): string | Text => e instanceof Error ? errorText(e) : fallback;
 
 /** Inline add/edit form. Typing stays in local signals, so the list never re-renders mid-edit. */
 export const AccountEditor: Component<{
@@ -57,12 +59,12 @@ export const AccountEditor: Component<{
   };
   return (
     <div class="space-y-2 border-t border-indigo-500/30 bg-indigo-500/5 p-2.5" onKeyDown={onKeyDown}>
-      <span class="block text-[11px] text-zinc-400">{props.isNew ? "添加仓库账号" : "编辑仓库账号"}</span>
+      <span class="block text-[11px] text-zinc-400">{props.isNew ? t("pull.account.addTitle") : t("pull.account.editTitle")}</span>
       <input
         class={`${inputCls} font-mono ${host().trim() && !registryCredsHost(host()) ? "border-red-500/60" : ""}`}
         list={listId}
-        placeholder="Registry，如 docker.io / ghcr.io"
-        aria-label="Registry 地址"
+        placeholder={t("pull.account.hostPlaceholder")}
+        aria-label={t("pull.account.hostLabel")}
         autocomplete="off"
         spellcheck={false}
         value={host()}
@@ -72,8 +74,8 @@ export const AccountEditor: Component<{
       <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <input
           class={inputCls}
-          placeholder="用户名"
-          aria-label="私有镜像用户名"
+          placeholder={t("common.field.username")}
+          aria-label={t("pull.account.usernameLabel")}
           autocomplete="off"
           value={username()}
           ref={(el) => { if (props.initial.host) setTimeout(() => el.focus(), 0); }}
@@ -82,20 +84,20 @@ export const AccountEditor: Component<{
         <input
           type="password"
           class={inputCls}
-          placeholder={props.keepSecretHint ? "密码 / Token（留空不修改）" : "密码 / Access Token"}
-          aria-label="密码 / Token"
+          placeholder={props.keepSecretHint ? t("pull.account.secretPlaceholderKeep") : t("pull.account.secretPlaceholder")}
+          aria-label={t("pull.account.secretLabel")}
           autocomplete="new-password"
           value={secret()}
           onInput={(e) => setSecret(e.currentTarget.value)}
         />
       </div>
       <Show when={registryCredsHost(host()) === "docker.io"}>
-        <p class="text-[11px] text-zinc-500">推荐使用 Docker Hub Personal Access Token（只读权限即可）。</p>
+        <p class="text-[11px] text-zinc-500">{t("pull.account.hubTip")}</p>
       </Show>
       <Show when={error()}><p class="text-[11px] text-red-400">{error()}</p></Show>
       <div class="flex justify-end gap-2">
-        <Button onClick={props.onCancel}>取消</Button>
-        <Button variant="primary" disabled={saving()} onClick={save}>{saving() ? "保存中…" : "保存"}</Button>
+        <Button onClick={props.onCancel}>{t("common.action.cancel")}</Button>
+        <Button variant="primary" disabled={saving()} onClick={save}>{saving() ? t("common.state.saving") : t("common.action.save")}</Button>
       </div>
     </div>
   );
@@ -107,7 +109,7 @@ export interface PickerRow {
   host: string;
   username: string;
   /** Where it is saved, when a group mixes sources. */
-  source?: "浏览器" | "服务端";
+  source?: "browser" | "server";
   status?: Status;
   /** Replaces the row while it is being edited. */
   editor?: JSX.Element;
@@ -120,7 +122,7 @@ const StatusChip: Component<{ status?: Status }> = (props) => (
   <Show when={props.status}>
     <span class={`shrink-0 rounded px-1.5 text-[10px] leading-4 ${
       props.status?.state === "ok" ? "bg-emerald-500/10 text-emerald-300" : props.status?.state === "error" ? "bg-red-500/10 text-red-300" : "bg-zinc-800 text-zinc-400"
-    }`}>{props.status?.state === "ok" ? "✓ 可用" : props.status?.state === "error" ? "✗ 失败" : "验证中…"}</span>
+    }`}>{props.status?.state === "ok" ? t("pull.account.status.ok") : props.status?.state === "error" ? t("pull.account.status.error") : t("pull.account.status.checking")}</span>
   </Show>
 );
 
@@ -154,21 +156,21 @@ export const AccountPicker: Component<{
     <div class="space-y-2">
       <Show when={hiddenCount() > 0}>
         <div class="flex flex-wrap items-center gap-x-2 text-[11px] text-zinc-500">
-          <span>按镜像所在 registry 显示（{[...focus()!].join("、")}）</span>
+          <span>{t("pull.account.focusOnly", { hosts: joinNames([...focus()!]) })}</span>
           <button type="button" class="text-indigo-400 hover:text-indigo-300" onClick={() => setShowAll((v) => !v)}>
-            {showAll() ? "只看相关" : `显示其他 ${hiddenCount()} 个`}
+            {showAll() ? t("pull.account.showRelevant") : t("pull.account.showOthers", { n: hiddenCount() })}
           </button>
         </div>
       </Show>
       <Show when={(props.focus?.length ?? 0) > 1}>
-        <p class="text-[11px] text-zinc-500">涉及多个 registry：每个 registry 使用各自选中的账号。同一 registry 只能用一个账号（Docker 的规则），例如 ghcr.io 上两个组织需要不同 token 时无法分开。</p>
+        <p class="text-[11px] text-zinc-500">{t("pull.account.multiRegistry")}</p>
       </Show>
       <For each={hosts()}>{(host) => {
         const known = () => KNOWN[host];
         const rows = () => props.rows.filter((r) => r.host === host);
         const users = () => props.usage?.[host] ?? [];
         return (
-          <div class="overflow-hidden rounded-md border border-zinc-800" role="radiogroup" aria-label={`${known()?.label ?? host} 账号`}>
+          <div class="overflow-hidden rounded-md border border-zinc-800" role="radiogroup" aria-label={t("pull.account.group", { name: known()?.label ?? host })}>
             <div class="flex items-center gap-2 bg-zinc-950/40 px-2.5 py-1.5">
               <span class={`flex h-6 w-6 shrink-0 items-center justify-center rounded text-[10px] font-semibold uppercase ${known()?.cls ?? "bg-indigo-500/15 text-indigo-300"}`} aria-hidden="true">
                 {(known()?.label ?? host).slice(0, 2)}
@@ -179,14 +181,14 @@ export const AccountPicker: Component<{
                   <Show when={known()}><span class="truncate font-mono text-[10px] text-zinc-600">{host}</span></Show>
                 </span>
                 <Show when={users().length}>
-                  <span class="truncate text-[10px] text-zinc-500" title={users().join("、")}>用于 {serviceUsageText(users())}</span>
+                  <span class="truncate text-[10px] text-zinc-500" title={joinNames(users())}>{t("pull.account.usedBy", { services: serviceUsageText(users()) })}</span>
                 </Show>
               </span>
-              <button type="button" class="ml-auto shrink-0 text-[11px] text-indigo-400 hover:text-indigo-300" aria-label={`为 ${host} 添加账号`} onClick={() => props.onAdd(host)}>+ 账号</button>
+              <button type="button" class="ml-auto shrink-0 text-[11px] text-indigo-400 hover:text-indigo-300" aria-label={t("pull.account.addFor", { host })} onClick={() => props.onAdd(host)}>{t("pull.account.addShort")}</button>
             </div>
             <label class={`border-t border-zinc-800/60 ${rowCls(props.selected(host) === "")}`}>
-              <input type="radio" name={`${name}-${host}`} aria-label={`${host} 不使用账号`} checked={props.selected(host) === ""} onChange={() => props.onSelect(host, "")} />
-              <span class="text-xs text-zinc-400">不使用账号（匿名）</span>
+              <input type="radio" name={`${name}-${host}`} aria-label={t("pull.account.noneFor", { host })} checked={props.selected(host) === ""} onChange={() => props.onSelect(host, "")} />
+              <span class="text-xs text-zinc-400">{t("pull.account.none")}</span>
             </label>
             <For each={rows()}>{(row) => (
               <Show when={!row.editor} fallback={row.editor}>
@@ -195,27 +197,27 @@ export const AccountPicker: Component<{
                     <input
                       type="radio"
                       name={`${name}-${host}`}
-                      aria-label={`使用 ${row.username} @ ${host}${row.source ? `（${row.source}）` : ""}`}
+                      aria-label={row.source ? t("pull.account.useFrom", { user: row.username, host, source: t(`pull.account.source.${row.source}`) }) : t("pull.account.use", { user: row.username, host })}
                       checked={props.selected(host) === row.key}
                       onChange={() => props.onSelect(host, row.key)}
                     />
                     <span class="min-w-0 truncate font-mono text-xs text-zinc-200" title={`${row.username} @ ${host}`}>{row.username}</span>
                     <Show when={row.source}>
-                      <span class={`shrink-0 rounded px-1 text-[10px] leading-4 ${row.source === "服务端" ? "bg-indigo-500/10 text-indigo-300" : "bg-zinc-800 text-zinc-400"}`}>{row.source}</span>
+                      <span class={`shrink-0 rounded px-1 text-[10px] leading-4 ${row.source === "server" ? "bg-indigo-500/10 text-indigo-300" : "bg-zinc-800 text-zinc-400"}`}>{t(`pull.account.source.${row.source!}`)}</span>
                     </Show>
                     <StatusChip status={row.status} />
                     <span class="ml-auto flex shrink-0 text-zinc-500">
-                      <button type="button" class="p-1 transition-colors hover:text-zinc-200 disabled:opacity-40" title="验证账号" aria-label={`验证账号 ${row.username} @ ${host}`} disabled={row.status?.state === "checking"} onClick={(e) => { e.preventDefault(); row.onVerify(); }}><Ico path={ICON_CHECK} /></button>
+                      <button type="button" class="p-1 transition-colors hover:text-zinc-200 disabled:opacity-40" title={t("pull.account.verify")} aria-label={t("pull.account.verifyLabel", { user: row.username, host })} disabled={row.status?.state === "checking"} onClick={(e) => { e.preventDefault(); row.onVerify(); }}><Ico path={ICON_CHECK} /></button>
                       <Show when={row.onEdit}>
-                        <button type="button" class="p-1 transition-colors hover:text-zinc-200" title="编辑" aria-label={`编辑账号 ${row.username} @ ${host}`} onClick={(e) => { e.preventDefault(); row.onEdit!(); }}><Ico path={ICON_EDIT} /></button>
+                        <button type="button" class="p-1 transition-colors hover:text-zinc-200" title={t("common.action.edit")} aria-label={t("pull.account.editLabel", { user: row.username, host })} onClick={(e) => { e.preventDefault(); row.onEdit!(); }}><Ico path={ICON_EDIT} /></button>
                       </Show>
                       <Show when={row.onDelete}>
-                        <button type="button" class="p-1 transition-colors hover:text-red-400" title="删除" aria-label={`删除账号 ${row.username} @ ${host}`} onClick={(e) => { e.preventDefault(); row.onDelete!(); }}><Ico path={ICON_TRASH} /></button>
+                        <button type="button" class="p-1 transition-colors hover:text-red-400" title={t("common.action.delete")} aria-label={t("pull.account.deleteLabel", { user: row.username, host })} onClick={(e) => { e.preventDefault(); row.onDelete!(); }}><Ico path={ICON_TRASH} /></button>
                       </Show>
                     </span>
                   </label>
                   <Show when={row.status?.state === "error" && row.status?.message}>
-                    <p class="break-words px-2.5 pb-1.5 pl-8 text-[11px] text-red-400">{row.status?.message}</p>
+                    <p class="break-words px-2.5 pb-1.5 pl-8 text-[11px] text-red-400">{text(row.status!.message!)}</p>
                   </Show>
                 </div>
               </Show>
@@ -237,8 +239,8 @@ const EmptyAccounts: Component<{ text: string; onAdd: (host: string) => void; fo
   <div class="rounded-md border border-dashed border-zinc-700 px-3 py-3 text-center">
     <p class="text-[11px] text-zinc-500">{props.text}</p>
     <div class="mt-2 flex flex-wrap justify-center gap-3">
-      <button type="button" class="text-xs text-indigo-400 hover:text-indigo-300" onClick={() => props.onAdd(host())}>+ 添加 {KNOWN[host()]?.label ?? host()} 账号</button>
-      <button type="button" class="text-xs text-zinc-400 hover:text-zinc-200" onClick={() => props.onAdd("")}>+ 其他 registry</button>
+      <button type="button" class="text-xs text-indigo-400 hover:text-indigo-300" onClick={() => props.onAdd(host())}>{t("pull.account.addKnown", { name: KNOWN[host()]?.label ?? host() })}</button>
+      <button type="button" class="text-xs text-zinc-400 hover:text-zinc-200" onClick={() => props.onAdd("")}>{t("pull.account.addOther")}</button>
     </div>
   </div>
   );
@@ -280,7 +282,8 @@ export const FrontendAccounts: Component<{ options: PullOptionsState; focus?: st
     persistBrowserAccounts(value);
     if (key.startsWith("s:")) {
       reveal(key.slice(2)).catch((e) => {
-        setStatus(key, { state: "error", message: `无法取用服务端账号：${errorText(e, "请求失败")}` });
+        const reason = failText(e, () => t("pull.account.requestFailed"));
+        setStatus(key, { state: "error", message: () => t("pull.account.revealFailed", { error: text(reason) }) });
         set("browserUse", (keys) => keys.filter((k) => k !== key));
         persistBrowserAccounts(value);
       });
@@ -300,25 +303,25 @@ export const FrontendAccounts: Component<{ options: PullOptionsState; focus?: st
 
   const verify = async (key: string) => {
     const workerUrl = validWorkerUrl(value.workerUrl);
-    if (!workerUrl) { setStatus(key, { state: "error", message: "请先填写前端代理地址（CF worker）" }); return; }
+    if (!workerUrl) { setStatus(key, { state: "error", message: () => t("pull.worker.missing") }); return; }
     controllers.get(key)?.abort();
     const controller = new AbortController();
     controllers.set(key, controller);
     setStatus(key, { state: "checking" });
     try {
       const account = key.startsWith("s:") ? await reveal(key.slice(2)) : browserAccount(value, key);
-      if (!account) throw new Error("账号不存在");
+      if (!account) throw new Error(t("pull.account.notFound"));
       await verifyRegistryCreds(workerUrl, account.host, { username: account.username, secret: account.secret }, controller.signal);
       if (!controller.signal.aborted) setStatus(key, { state: "ok" });
     } catch (e) {
-      if (!controller.signal.aborted) setStatus(key, { state: "error", message: errorText(e, "验证失败") });
+      if (!controller.signal.aborted) setStatus(key, { state: "error", message: failText(e, () => t("pull.account.verifyFailed")) });
     }
   };
 
   const save = (id: string, draft: Draft): string => {
     const host = registryCredsHost(draft.host);
-    if (!host) return "请输入有效的 registry 地址，如 docker.io、ghcr.io、registry.example.com:5000";
-    if (!draft.username || !draft.secret) return "请填写用户名和密码 / Token";
+    if (!host) return t("pull.account.invalidHost");
+    if (!draft.username || !draft.secret) return t("pull.account.missingCreds");
     const entry: CredEntry = { id: id || newAccountId(), host, username: draft.username, secret: draft.secret };
     const key = `b:${entry.id}`;
     const wasUsed = value.browserUse.includes(key);
@@ -355,7 +358,7 @@ export const FrontendAccounts: Component<{ options: PullOptionsState; focus?: st
     ...value.creds.map((c): PickerRow => {
       const key = `b:${c.id}`;
       return {
-        key, host: c.host, username: c.username, source: "浏览器", status: status[key],
+        key, host: c.host, username: c.username, source: "browser", status: status[key],
         editor: editing() === key
           ? <AccountEditor initial={{ host: c.host, username: c.username, secret: c.secret }} isNew={false} onSave={(d) => save(c.id, d)} onCancel={() => setEditing("")} />
           : undefined,
@@ -366,20 +369,20 @@ export const FrontendAccounts: Component<{ options: PullOptionsState; focus?: st
     }),
     ...servers().map((r): PickerRow => {
       const key = `s:${r.id}`;
-      return { key, host: hostOf(r), username: r.username, source: "服务端", status: status[key], onVerify: () => verify(key) };
+      return { key, host: hostOf(r), username: r.username, source: "server", status: status[key], onVerify: () => verify(key) };
     }),
   ];
 
   return (
     <div ref={root}>
       <div class="mb-1.5 flex items-center justify-between">
-        <span class="text-xs text-zinc-500">前端代理仓库账号</span>
+        <span class="text-xs text-zinc-500">{t("pull.account.browserTitle")}</span>
         <Show when={rows().length && adding() === null}>
-          <button type="button" class="text-xs text-indigo-400 hover:text-indigo-300" onClick={() => startAdd("")}>+ 添加</button>
+          <button type="button" class="text-xs text-indigo-400 hover:text-indigo-300" onClick={() => startAdd("")}>{t("pull.account.add")}</button>
         </Show>
       </div>
       <Show when={rows().length || adding() !== null} fallback={
-        <EmptyAccounts text="未添加账号：Docker Hub 将匿名访问，共享 Worker 出口 IP 的限额，容易触发 429。" onAdd={startAdd} focus={props.focus} />
+        <EmptyAccounts text={t("pull.account.browserEmpty")} onAdd={startAdd} focus={props.focus} />
       }>
         <AccountPicker
           rows={rows()}
@@ -393,7 +396,7 @@ export const FrontendAccounts: Component<{ options: PullOptionsState; focus?: st
             editor: <AccountEditor initial={{ host: adding()!, username: "", secret: "" }} isNew onSave={(d) => save("", d)} onCancel={() => setAdding(null)} />,
           }}
         />
-        <p class="mt-1.5 text-[11px] text-zinc-600">每个 registry 选一个账号，未选则匿名。「浏览器」账号只保存在此浏览器；「服务端」账号由 phyless 保存，选用时临时取用（记入审计）、不写入浏览器，在「不使用代理 / 服务端代理」下管理。</p>
+        <p class="mt-1.5 text-[11px] text-zinc-600">{t("pull.account.browserHint")}</p>
       </Show>
     </div>
   );
@@ -424,20 +427,20 @@ export const ServerAccounts: Component<{ options: PullOptionsState; focus?: stri
       await request("POST", `/api/registries/${encodeURIComponent(id)}/test`, value.useProxy && value.proxyUrl.trim() ? { proxy_url: value.proxyUrl.trim() } : {});
       setStatus(id, { state: "ok" });
     } catch (e) {
-      setStatus(id, { state: "error", message: errorText(e, "验证失败") });
+      setStatus(id, { state: "error", message: failText(e, () => t("pull.account.verifyFailed")) });
     }
   };
 
   const save = async (original: Registry | null, draft: Draft): Promise<string> => {
     const host = registryCredsHost(draft.host);
-    if (!host) return "请输入有效的 registry 地址，如 docker.io、ghcr.io、registry.example.com:5000";
-    if (!draft.username || (!original && !draft.secret)) return "请填写用户名和密码 / Token";
+    if (!host) return t("pull.account.invalidHost");
+    if (!draft.username || (!original && !draft.secret)) return t("pull.account.missingCreds");
     const body = { url: host, username: draft.username, password: draft.secret };
     try {
-      if (original) await queued(`更新仓库账号 ${host}`, "PUT", `/api/registries/${encodeURIComponent(original.id)}`, body);
-      else await queued(`添加仓库账号 ${host}`, "POST", "/api/registries", body);
+      if (original) await queued(() => t("pull.account.taskUpdate", { host }), "PUT", `/api/registries/${encodeURIComponent(original.id)}`, body);
+      else await queued(() => t("pull.account.taskAdd", { host }), "POST", "/api/registries", body);
     } catch (e) {
-      return errorText(e, "保存失败");
+      return text(failText(e, () => t("pull.account.saveFailed")));
     }
     const before = new Set(list().map((r) => r.id));
     const next = (await refetch()) ?? [];
@@ -451,14 +454,15 @@ export const ServerAccounts: Component<{ options: PullOptionsState; focus?: stri
   };
 
   const remove = async (r: Registry) => {
-    if (!await confirmAction(`删除服务端保存的 ${hostOf(r)} 账号 ${r.username}？所有用户都将无法再使用它。`, { title: "删除仓库账号", confirmText: "删除", danger: true })) return;
+    if (!await confirmAction(t("pull.account.confirmDelete", { host: hostOf(r), user: r.username }), { title: t("pull.account.confirmDeleteTitle"), confirmText: t("common.action.delete"), danger: true })) return;
     try {
-      await queued(`删除仓库账号 ${hostOf(r)}`, "DELETE", `/api/registries/${encodeURIComponent(r.id)}`);
+      const host = hostOf(r);
+      await queued(() => t("pull.account.taskDelete", { host }), "DELETE", `/api/registries/${encodeURIComponent(r.id)}`);
       set("registryIds", (ids) => ids.filter((x) => x !== r.id));
       setStatus(r.id, undefined);
       await refetch();
     } catch (e) {
-      setStatus(r.id, { state: "error", message: errorText(e, "删除失败") });
+      setStatus(r.id, { state: "error", message: failText(e, () => t("pull.account.deleteFailed")) });
     }
   };
 
@@ -477,15 +481,15 @@ export const ServerAccounts: Component<{ options: PullOptionsState; focus?: stri
   return (
     <div>
       <div class="mb-1.5 flex items-center justify-between">
-        <span class="text-xs text-zinc-500" title="保存在 phyless 服务端，所有用户共享">服务端仓库账号</span>
+        <span class="text-xs text-zinc-500" title={t("pull.account.serverTitleHint")}>{t("pull.account.serverTitle")}</span>
         <Show when={list().length && adding() === null}>
-          <button type="button" class="text-xs text-indigo-400 hover:text-indigo-300" onClick={() => startAdd("")}>+ 添加</button>
+          <button type="button" class="text-xs text-indigo-400 hover:text-indigo-300" onClick={() => startAdd("")}>{t("pull.account.add")}</button>
         </Show>
       </div>
-      <Show when={registries.error}><p class="text-[11px] text-red-400">仓库账号加载失败</p></Show>
+      <Show when={registries.error}><p class="text-[11px] text-red-400">{t("pull.account.serverLoadFailed")}</p></Show>
       <Show when={list().length || adding() !== null} fallback={
         <Show when={!registries.loading && !registries.error}>
-          <EmptyAccounts text="未添加账号：拉取私有镜像，或避免 Docker Hub 匿名拉取限额时需要。" onAdd={startAdd} focus={props.focus} />
+          <EmptyAccounts text={t("pull.account.serverEmpty")} onAdd={startAdd} focus={props.focus} />
         </Show>
       }>
         <AccountPicker
@@ -500,7 +504,7 @@ export const ServerAccounts: Component<{ options: PullOptionsState; focus?: stri
             editor: <AccountEditor initial={{ host: adding()!, username: "", secret: "" }} isNew onSave={(d) => save(null, d)} onCancel={() => setAdding(null)} />,
           }}
         />
-        <p class="mt-1.5 text-[11px] text-zinc-600">每个 registry 选一个账号用于本次拉取，未选则匿名。账号保存在 phyless 服务端，所有用户共享。</p>
+        <p class="mt-1.5 text-[11px] text-zinc-600">{t("pull.account.serverHint")}</p>
       </Show>
     </div>
   );

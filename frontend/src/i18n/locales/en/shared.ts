@@ -1,8 +1,107 @@
 import type { Shape } from "../../core";
 import type zh from "../zh/shared";
 
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
 export default {
   confirm: {
     title: "Confirm",
+  },
+  list: {
+    sep: ", ",
+  },
+  imageSource: {
+    build: "Built locally",
+    buildTitle: "Built by phyless: never checked or pulled from a registry; upgrades use the local image only",
+    local: "Local image",
+    localTitle: "Local image with no registry source: never checked or pulled from a registry; upgrades use the local image only",
+  },
+  composeImages: {
+    kindBuild: "build",
+    kindBuildTitle: "Built from a Dockerfile; only its FROM base images are pulled",
+    kindDigest: "pinned digest",
+    kindDigestTitle: "Pinned by digest: always pulls the same image",
+    localGroup: "Built / local images",
+    untagged: "(untagged)",
+    untaggedImage: "(untagged image)",
+    usageMore: (p: { names: string; n: number; more: number }) => `${p.names} and ${p.more} more`,
+    summary: (p: { services: number; registries: number }) =>
+      `${plural(p.services, "service", "services")} · ${plural(p.registries, "registry", "registries")}`,
+  },
+  removeOldImage: {
+    label: "Remove the old image after upgrading",
+    hint: "Only after a successful upgrade, and only if no other container uses it; images referenced by other tags are kept.",
+  },
+  autoUpdate: {
+    badge: "Auto",
+    badgeMode: (p: { update: boolean; schedule: string; enabled: boolean }) =>
+      `Auto-${p.update ? "update" : "check"}: ${p.schedule}${p.enabled ? "" : " (disabled)"}`,
+    badgeLastRun: "Last run {{ time }}: {{ status }}",
+    badgeLastUpdate: "Last update {{ time }}: {{ status }}",
+    lastRun: "Last run",
+    neverRun: "Never run",
+    missingSince: "(target missing since {{ time }})",
+    lastUpdate: "Last update",
+    neverUpdated: "Never updated",
+    lastLog: "Last run log",
+    status: {
+      running: "Running",
+      latest: "Up to date",
+      available: "Update available",
+      updated: "Updated",
+      handedOff: "Handed off to helper",
+      skipped: "Skipped",
+      missing: "Target missing",
+      interrupted: "Interrupted",
+      error: "Failed",
+    },
+    updateStatus: {
+      running: "Updating",
+      updated: "Succeeded",
+      handedOff: "Handed off to helper",
+      failed: "Failed",
+      interrupted: "Interrupted",
+    },
+    schedule: {
+      hours: "Every {{ n }}h",
+      daily: "Daily {{ time }}",
+      weekly: "{{ day }} {{ time }}",
+      monthly: "Monthly, day {{ day }} {{ time }}",
+    },
+    weekday: {
+      sun: "Sun",
+      mon: "Mon",
+      tue: "Tue",
+      wed: "Wed",
+      thu: "Thu",
+      fri: "Fri",
+      sat: "Sat",
+    },
+    modalTitle: "Auto-update — {{ target }}",
+    confirmDelete: "Delete the auto-update settings of {{ target }}?",
+    confirmDeleteTitle: "Delete auto-update",
+    images: "Images",
+    runningImages: "Images (running services)",
+    runningImagesTitle: "Auto-update only checks running services",
+    noRunning: "The project has no running services",
+    enable: "Enabled",
+    onNewVersion: "When a new version is found",
+    modeCheck: "Check and mark only",
+    modeUpdate: "Update automatically",
+    time: "Time (server time zone)",
+    kind: {
+      hours: "Every N hours",
+      daily: "Daily",
+      weekly: "Weekly",
+      monthly: "Monthly",
+    },
+    hoursUnit: "hours",
+    dayUnit: "day",
+    monthEnd: "In months without this day, it runs on the last day.",
+    warnCompose: "Updating briefly stops and recreates the services with new versions (image services only; build services are not rebuilt). Best scheduled at night.",
+    warnContainer: "Updating briefly stops and recreates the container. Best scheduled at night.",
+    pullMethod: "Pull method (scheduled runs happen on the server; browser proxy is not supported)",
+    runNow: "Run now",
+    runNowTitle: "Run once now with the saved settings",
   },
 } satisfies Shape<typeof zh>;

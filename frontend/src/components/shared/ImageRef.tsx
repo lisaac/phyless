@@ -2,10 +2,11 @@ import { Component, Show } from "solid-js";
 import { fullImageRef } from "../../api/registryPull";
 import { isLocalSource } from "../../api/inspect";
 import type { ImageSource } from "../../types";
+import { t, type Key } from "../../i18n";
 
-const SOURCE_CHIP: Partial<Record<ImageSource, { text: string; title: string }>> = {
-  build: { text: "本地构建", title: "phyless 构建的镜像：不从 registry 检查或拉取，升级只使用本地镜像" },
-  local: { text: "本地镜像", title: "没有 registry 来源的本地镜像：不从 registry 检查或拉取，升级只使用本地镜像" },
+const SOURCE_CHIP: Partial<Record<ImageSource, { text: Key; title: Key }>> = {
+  build: { text: "shared.imageSource.build", title: "shared.imageSource.buildTitle" },
+  local: { text: "shared.imageSource.local", title: "shared.imageSource.localTitle" },
 };
 
 /** 「· 本地构建」/「· 本地镜像」 note for a local source; nothing otherwise.
@@ -15,8 +16,8 @@ const SOURCE_CHIP: Partial<Record<ImageSource, { text: string; title: string }>>
 export const ImageSourceChip: Component<{ source?: ImageSource | null; class?: string }> = (p) => (
   <Show when={p.source && SOURCE_CHIP[p.source]}>
     {(c) => (
-      <span class={`shrink-0 cursor-help whitespace-nowrap font-sans text-[10px] font-normal text-zinc-500 ${p.class ?? ""}`} title={c().title}>
-        <span aria-hidden="true">· </span><span>{c().text}</span>
+      <span class={`shrink-0 cursor-help whitespace-nowrap font-sans text-[10px] font-normal text-zinc-500 ${p.class ?? ""}`} title={t(c().title)}>
+        <span aria-hidden="true">· </span><span>{t(c().text)}</span>
       </span>
     )}
   </Show>

@@ -2,6 +2,7 @@ import { fullImageRef, imageRegistryHost } from "../../api/registryPull";
 import { containerImageRef, isLocalSource } from "../../api/inspect";
 import type { ComposePullPlan } from "../../stores/browserPull";
 import type { ContainerSummary, ImageSource } from "../../types";
+import { t } from "../../i18n";
 
 // Which images a Compose operation pulls, per service, from the same source the
 // operation itself uses: the loaded project (pull-plan) for Up/Pull/Update, the
@@ -153,15 +154,18 @@ export function groupComposeImages(entries: readonly ComposeImageEntry[]): Compo
   return out.sort((a, b) => (a.host === "" ? 1 : 0) - (b.host === "" ? 1 : 0) || b.services - a.services || a.host.localeCompare(b.host));
 }
 
+/** Short inline list of names (services, registries) in the current locale. */
+export const joinNames = (names: readonly string[]): string => names.join(t("shared.list.sep"));
+
 /** 「sonarr、radarr 等 5 个服务」 */
 export function serviceUsageText(services: readonly string[]): string {
-  if (services.length <= 3) return services.join("、");
-  return `${services.slice(0, 2).join("、")} 等 ${services.length} 个服务`;
+  if (services.length <= 3) return joinNames(services);
+  return t("shared.composeImages.usageMore", { names: joinNames(services.slice(0, 2)), n: services.length, more: services.length - 2 });
 }
 
 /** 「共 N 个服务 · M 个 registry」 */
 export function composeImageSummary(entries: readonly ComposeImageEntry[]): string {
   const services = new Set(entries.map((e) => e.service)).size;
   const registries = composeImageFocus(entries).focus.length;
-  return `共 ${services} 个服务 · ${registries} 个 registry`;
+  return t("shared.composeImages.summary", { services, registries });
 }

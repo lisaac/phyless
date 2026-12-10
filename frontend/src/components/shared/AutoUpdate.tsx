@@ -12,10 +12,10 @@ import { confirmAction } from "./ConfirmModal";
 import { toast } from "./Toast";
 import { hasRole } from "../../stores/auth";
 import {
-  AUTO_STATUS_LABEL, UPDATE_STATUS_LABEL, WEEKDAYS, autoUpdateFor, statusTone, deleteAutoUpdate, runAutoUpdate, saveAutoUpdate, scheduleLabel,
+  autoUpdateFor, statusTone, deleteAutoUpdate, runAutoUpdate, saveAutoUpdate,
   type AutoUpdateKind, type AutoUpdatePolicy, type Schedule, type ScheduleKind,
 } from "../../stores/autoUpdate";
-import { fmt } from "../../i18n";
+import { errorText, fmt, t, type Key } from "../../i18n";
 
 // The one auto-update UI for containers and Compose projects: a header badge,
 // the settings dialog and the run/update record shared with the global page.
@@ -28,11 +28,51 @@ export const fmtTime = (iso?: string) => (iso ? fmt.dateTime(Date.parse(iso), "f
 const TONE_CLS = { bad: "text-red-400", warn: "text-amber-400", ok: "text-emerald-400" };
 export const toneCls = (s?: string) => TONE_CLS[statusTone(s)];
 
+// Labels resolved at render time; the global auto-update page uses these too.
+const AUTO_STATUS_KEY: Record<NonNullable<AutoUpdatePolicy["last_status"]>, Key> = {
+  running: "shared.autoUpdate.status.running",
+  latest: "shared.autoUpdate.status.latest",
+  available: "shared.autoUpdate.status.available",
+  updated: "shared.autoUpdate.status.updated",
+  "handed-off": "shared.autoUpdate.status.handedOff",
+  skipped: "shared.autoUpdate.status.skipped",
+  missing: "shared.autoUpdate.status.missing",
+  interrupted: "shared.autoUpdate.status.interrupted",
+  error: "shared.autoUpdate.status.error",
+};
+const UPDATE_STATUS_KEY: Record<NonNullable<AutoUpdatePolicy["last_update_status"]>, Key> = {
+  running: "shared.autoUpdate.updateStatus.running",
+  updated: "shared.autoUpdate.updateStatus.updated",
+  "handed-off": "shared.autoUpdate.updateStatus.handedOff",
+  failed: "shared.autoUpdate.updateStatus.failed",
+  interrupted: "shared.autoUpdate.updateStatus.interrupted",
+};
+const WEEKDAY_KEYS: readonly Key[] = [
+  "shared.autoUpdate.weekday.sun", "shared.autoUpdate.weekday.mon", "shared.autoUpdate.weekday.tue", "shared.autoUpdate.weekday.wed",
+  "shared.autoUpdate.weekday.thu", "shared.autoUpdate.weekday.fri", "shared.autoUpdate.weekday.sat",
+];
+
+/** Last-run status label ("" when none). */
+export const autoStatusText = (s?: AutoUpdatePolicy["last_status"]) => (s ? t(AUTO_STATUS_KEY[s]) : "");
+/** Last-update status label ("" when none). */
+export const updateStatusText = (s?: AutoUpdatePolicy["last_update_status"]) => (s ? t(UPDATE_STATUS_KEY[s]) : "");
+const weekdayText = (i: number) => t(WEEKDAY_KEYS[i] ?? WEEKDAY_KEYS[0]);
+
+/** 「每天 04:00」, 「每周一 04:00」… */
+export function scheduleText(s: Schedule): string {
+  switch (s.kind) {
+    case "hours": return t("shared.autoUpdate.schedule.hours", { n: s.every ?? "" });
+    case "daily": return t("shared.autoUpdate.schedule.daily", { time: s.time ?? "" });
+    case "weekly": return t("shared.autoUpdate.schedule.weekly", { day: weekdayText(s.weekday ?? 0), time: s.time ?? "" });
+    case "monthly": return t("shared.autoUpdate.schedule.monthly", { day: s.day ?? "", time: s.time ?? "" });
+  }
+}
+
 function badgeTitle(p: AutoUpdatePolicy): string {
-  const lines = [`自动${p.mode === "update" ? "升级" : "检查"}：${scheduleLabel(p.schedule)}${p.enabled ? "" : "（已停用）"}`];
-  if (p.last_run_at) lines.push(`上次运行 ${fmtTime(p.last_run_at)}：${p.last_status ? AUTO_STATUS_LABEL[p.last_status] : ""}`);
+  const lines = [t("shared.autoUpdate.badgeMode", { update: p.mode === "update", schedule: scheduleText(p.schedule), enabled: p.enabled })];
+  if (p.last_run_at) lines.push(t("shared.autoUpdate.badgeLastRun", { time: fmtTime(p.last_run_at), status: autoStatusText(p.last_status) }));
   if (p.last_error) lines.push(p.last_error);
-  if (p.last_update_at) lines.push(`最近升级 ${fmtTime(p.last_update_at)}：${p.last_update_status ? UPDATE_STATUS_LABEL[p.last_update_status] : ""}`);
+  if (p.last_update_at) lines.push(t("shared.autoUpdate.badgeLastUpdate", { time: fmtTime(p.last_update_at), status: updateStatusText(p.last_update_status) }));
   return lines.join("\n");
 }
 
@@ -40,22 +80,22 @@ function badgeTitle(p: AutoUpdatePolicy): string {
 export const AutoUpdateRecord: Component<{ policy: AutoUpdatePolicy; log?: boolean }> = (props) => (
   <div class="space-y-1 text-xs">
     <div>
-      <span class="text-zinc-500">上次运行 </span>
-      <Show when={props.policy.last_run_at} fallback={<span class="text-zinc-500">尚未运行</span>}>
+      <span class="text-zinc-500">{t("shared.autoUpdate.lastRun")} </span>
+      <Show when={props.policy.last_run_at} fallback={<span class="text-zinc-500">{t("shared.autoUpdate.neverRun")}</span>}>
         <span class="text-zinc-400">{fmtTime(props.policy.last_run_at)} </span>
-        <span class={toneCls(props.policy.last_status)}>{props.policy.last_status ? AUTO_STATUS_LABEL[props.policy.last_status] : ""}</span>
+        <span class={toneCls(props.policy.last_status)}>{autoStatusText(props.policy.last_status)}</span>
       </Show>
       <Show when={props.policy.missing_since}>
-        <span class="text-zinc-500">（自 {fmtTime(props.policy.missing_since)} 起找不到目标）</span>
+        <span class="text-zinc-500">{t("shared.autoUpdate.missingSince", { time: fmtTime(props.policy.missing_since) })}</span>
       </Show>
       <Show when={props.policy.last_error}><div class="break-all text-red-400">{props.policy.last_error}</div></Show>
     </div>
     <div>
-      <span class="text-zinc-500">最近升级 </span>
-      <Show when={props.policy.last_update_at} fallback={<span class="text-zinc-500">从未升级</span>}>
+      <span class="text-zinc-500">{t("shared.autoUpdate.lastUpdate")} </span>
+      <Show when={props.policy.last_update_at} fallback={<span class="text-zinc-500">{t("shared.autoUpdate.neverUpdated")}</span>}>
         <span class="text-zinc-400">{fmtTime(props.policy.last_update_at)} </span>
         <span class={toneCls(props.policy.last_update_status)}>
-          {props.policy.last_update_status ? UPDATE_STATUS_LABEL[props.policy.last_update_status] : ""}
+          {updateStatusText(props.policy.last_update_status)}
         </span>
         <Show when={props.policy.last_update_message}>
           <div class={`break-all ${statusTone(props.policy.last_update_status) === "bad" ? "text-red-400" : "text-zinc-400"}`}>
@@ -66,7 +106,7 @@ export const AutoUpdateRecord: Component<{ policy: AutoUpdatePolicy; log?: boole
     </div>
     <Show when={props.log && props.policy.last_log?.length}>
       <details>
-        <summary class="cursor-pointer text-zinc-500">上次运行日志</summary>
+        <summary class="cursor-pointer text-zinc-500">{t("shared.autoUpdate.lastLog")}</summary>
         <pre class="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all bg-zinc-950 p-2 font-mono text-[11px] text-zinc-400">{props.policy.last_log!.join("\n")}</pre>
       </details>
     </Show>
@@ -83,10 +123,10 @@ export const AutoUpdateBadge: Component<{ kind: AutoUpdateKind; target?: string;
   return (
     <Show when={p()}>
       {(pol) => (
-        <Show when={hasRole("operator")} fallback={<span class={`${cls()} cursor-help`} title={badgeTitle(pol())}>↻ 自动</span>}>
+        <Show when={hasRole("operator")} fallback={<span class={`${cls()} cursor-help`} title={badgeTitle(pol())}>↻ {t("shared.autoUpdate.badge")}</span>}>
           {/* Rows toggle selection on click; keep badge and dialog clicks inside. */}
           <span class="contents" onClick={(e) => e.stopPropagation()}>
-            <button type="button" class={`${cls()} cursor-pointer hover:underline`} title={badgeTitle(pol())} onClick={() => setOpen(true)}>↻ 自动</button>
+            <button type="button" class={`${cls()} cursor-pointer hover:underline`} title={badgeTitle(pol())} onClick={() => setOpen(true)}>↻ {t("shared.autoUpdate.badge")}</button>
             <AutoUpdateModal kind={props.kind} target={open() ? props.target! : null} title={props.title ?? props.target!} images={props.images} composeImages={props.composeImages} onClose={() => setOpen(false)} />
           </span>
         </Show>
@@ -152,31 +192,31 @@ export const AutoUpdateModal: Component<{
         remove_old_image: mode() === "update" && removeOld(),
       });
       close();
-    } catch (e) { toast.error((e as Error).message); }
+    } catch (e) { toast.error(errorText(e)); }
     finally { setBusy(false); }
   };
 
   const remove = async () => {
     const p = policy();
-    if (!p || !await confirmAction(`删除 ${props.title} 的自动升级设置？`, { title: "删除自动升级", confirmText: "删除" })) return;
-    try { await deleteAutoUpdate(p); close(); } catch (e) { toast.error((e as Error).message); }
+    if (!p || !await confirmAction(t("shared.autoUpdate.confirmDelete", { target: props.title }), { title: t("shared.autoUpdate.confirmDeleteTitle"), confirmText: t("common.action.delete") })) return;
+    try { await deleteAutoUpdate(p); close(); } catch (e) { toast.error(errorText(e)); }
   };
 
   return (
-    <Modal open={!!props.target} onClose={close} title={`自动升级 — ${props.title}`}>
+    <Modal open={!!props.target} onClose={close} title={t("shared.autoUpdate.modalTitle", { target: props.title })}>
       <div class="space-y-3 text-xs text-zinc-300">
         <Show when={compose()} fallback={
           <Show when={targetImages().length}>
             <div>
-              <div class="mb-1 text-zinc-500">镜像</div>
+              <div class="mb-1 text-zinc-500">{t("shared.autoUpdate.images")}</div>
               <div class="space-y-0.5"><For each={targetImages()}>{(img) => <ImageRef image={img.ref} source={img.source} class="block" />}</For></div>
             </div>
           </Show>
         }>
           {(c) => (
             <div>
-              <div class="mb-1 text-zinc-500" title="自动升级只检查运行中的服务">镜像（运行中的服务）</div>
-              <Show when={c().length} fallback={<p class="text-zinc-500">项目没有运行中的服务</p>}>
+              <div class="mb-1 text-zinc-500" title={t("shared.autoUpdate.runningImagesTitle")}>{t("shared.autoUpdate.runningImages")}</div>
+              <Show when={c().length} fallback={<p class="text-zinc-500">{t("shared.autoUpdate.noRunning")}</p>}>
                 <ComposeImageList entries={c()} />
               </Show>
             </div>
@@ -184,47 +224,47 @@ export const AutoUpdateModal: Component<{
         </Show>
         <label class="flex items-center gap-2">
           <input type="checkbox" checked={enabled()} onChange={(e) => setEnabled(e.currentTarget.checked)} />
-          启用
+          {t("shared.autoUpdate.enable")}
         </label>
 
         <div>
-          <div class="mb-1 text-zinc-500">发现新版本时</div>
+          <div class="mb-1 text-zinc-500">{t("shared.autoUpdate.onNewVersion")}</div>
           <div class="flex flex-wrap gap-x-4 gap-y-1">
             <label class="flex items-center gap-1.5">
               <input type="radio" name="auto-update-mode" checked={mode() === "check"} onChange={() => setMode("check")} />
-              只检查并标记
+              {t("shared.autoUpdate.modeCheck")}
             </label>
             <label class="flex items-center gap-1.5">
               <input type="radio" name="auto-update-mode" checked={mode() === "update"} onChange={() => setMode("update")} />
-              自动升级
+              {t("shared.autoUpdate.modeUpdate")}
             </label>
           </div>
         </div>
 
         <div>
-          <div class="mb-1 text-zinc-500">时间（按服务端时区）</div>
+          <div class="mb-1 text-zinc-500">{t("shared.autoUpdate.time")}</div>
           <div class="flex flex-wrap items-center gap-2">
             <select class={inputCls} value={sched.kind} onChange={(e) => setSched("kind", e.currentTarget.value as ScheduleKind)}>
-              <option value="hours">每 N 小时</option>
-              <option value="daily">每天</option>
-              <option value="weekly">每周</option>
-              <option value="monthly">每月</option>
+              <option value="hours">{t("shared.autoUpdate.kind.hours")}</option>
+              <option value="daily">{t("shared.autoUpdate.kind.daily")}</option>
+              <option value="weekly">{t("shared.autoUpdate.kind.weekly")}</option>
+              <option value="monthly">{t("shared.autoUpdate.kind.monthly")}</option>
             </select>
             <Switch>
               <Match when={sched.kind === "hours"}>
                 <input type="number" min="1" max="168" class={`${inputCls} w-20`} value={sched.every}
                   onInput={(e) => setSched("every", e.currentTarget.valueAsNumber)} />
-                <span>小时</span>
+                <span>{t("shared.autoUpdate.hoursUnit")}</span>
               </Match>
               <Match when={sched.kind === "weekly"}>
                 <select class={inputCls} value={sched.weekday} onChange={(e) => setSched("weekday", Number(e.currentTarget.value))}>
-                  <For each={WEEKDAYS}>{(d, i) => <option value={i()}>{d}</option>}</For>
+                  <For each={WEEKDAY_KEYS}>{(d, i) => <option value={i()}>{t(d)}</option>}</For>
                 </select>
               </Match>
               <Match when={sched.kind === "monthly"}>
                 <input type="number" min="1" max="31" class={`${inputCls} w-16`} value={sched.day}
                   onInput={(e) => setSched("day", e.currentTarget.valueAsNumber)} />
-                <span>日</span>
+                <span>{t("shared.autoUpdate.dayUnit")}</span>
               </Match>
             </Switch>
             <Show when={sched.kind !== "hours"}>
@@ -232,18 +272,18 @@ export const AutoUpdateModal: Component<{
             </Show>
           </div>
           <Show when={sched.kind === "monthly" && (sched.day ?? 0) > 28}>
-            <p class="mt-1 text-zinc-500">当月没有这一天时，在当月最后一天执行。</p>
+            <p class="mt-1 text-zinc-500">{t("shared.autoUpdate.monthEnd")}</p>
           </Show>
         </div>
 
         <Show when={mode() === "update"}>
           <p class="border border-amber-500/30 bg-amber-500/5 p-2 text-amber-400">
-            升级会短暂停止并重建{props.kind === "compose" ? "有新版本的服务（只升级 image 服务，build 服务不重建）" : "容器"}，建议设在夜间。
+            {props.kind === "compose" ? t("shared.autoUpdate.warnCompose") : t("shared.autoUpdate.warnContainer")}
           </p>
         </Show>
 
         <div>
-          <div class="mb-1 text-zinc-500">拉取方式（定时任务在服务端执行，不支持浏览器代理）</div>
+          <div class="mb-1 text-zinc-500">{t("shared.autoUpdate.pullMethod")}</div>
           <PullOptions options={pull} images={focus()?.refs ?? registryRefs(targetImages())} usage={focus()?.usage} />
         </div>
 
@@ -258,11 +298,11 @@ export const AutoUpdateModal: Component<{
 
       <div class="mt-4 flex flex-wrap justify-end gap-2">
         <Show when={policy()}>
-          <Button variant="danger" class="mr-auto" onClick={() => void remove()}>删除</Button>
-          <Button title="按已保存的设置立即执行一次" onClick={() => { runAutoUpdate(policy()!); close(); }}>立即执行</Button>
+          <Button variant="danger" class="mr-auto" onClick={() => void remove()}>{t("common.action.delete")}</Button>
+          <Button title={t("shared.autoUpdate.runNowTitle")} onClick={() => { runAutoUpdate(policy()!); close(); }}>{t("shared.autoUpdate.runNow")}</Button>
         </Show>
-        <Button onClick={close}>取消</Button>
-        <Button variant="primary" disabled={busy()} onClick={() => void save()}>保存</Button>
+        <Button onClick={close}>{t("common.action.cancel")}</Button>
+        <Button variant="primary" disabled={busy()} onClick={() => void save()}>{t("common.action.save")}</Button>
       </div>
     </Modal>
   );

@@ -1,18 +1,19 @@
 import { Component, For, Show, createMemo, createSignal } from "solid-js";
 import { ImageRef, ImageSourceChip } from "./ImageRef";
-import { composeImageSummary, groupComposeImages, type ComposeImageEntry, type ComposeImageGroup, type ComposeImageKind } from "./composeImages";
+import { t, type Key } from "../../i18n";
+import { composeImageSummary, groupComposeImages, joinNames, type ComposeImageEntry, type ComposeImageGroup, type ComposeImageKind } from "./composeImages";
 
 // The images a Compose operation pulls, grouped by registry with the services
 // using each ref. One implementation for the auto-upgrade dialog/page and the
 // Up/Pull/Update dialog; the entries come from composeImages.ts.
 
 const chip = "shrink-0 border px-1 text-[10px] leading-4";
-const KIND_CHIP: Partial<Record<ComposeImageKind, { text: string; cls: string; title: string }>> = {
-  build: { text: "build", cls: "border-zinc-700 text-zinc-400", title: "由 Dockerfile 构建；只拉取其 FROM 基础镜像" },
-  digest: { text: "固定 digest", cls: "border-amber-500/40 text-amber-400", title: "按 digest 固定，拉到的始终是同一镜像" },
+const KIND_CHIP: Partial<Record<ComposeImageKind, { text: Key; cls: string; title: Key }>> = {
+  build: { text: "shared.composeImages.kindBuild", cls: "border-zinc-700 text-zinc-400", title: "shared.composeImages.kindBuildTitle" },
+  digest: { text: "shared.composeImages.kindDigest", cls: "border-amber-500/40 text-amber-400", title: "shared.composeImages.kindDigestTitle" },
 };
 
-const groupLabel = (g: ComposeImageGroup) => g.host || "构建 / 本地镜像";
+const groupLabel = (g: ComposeImageGroup) => g.host || t("shared.composeImages.localGroup");
 
 /** Registry chips on one line, e.g. 「lscr.io ×5 · ghcr.io ×1」. */
 export const ComposeImageChips: Component<{ groups: ComposeImageGroup[] }> = (props) => (
@@ -20,7 +21,7 @@ export const ComposeImageChips: Component<{ groups: ComposeImageGroup[] }> = (pr
     <For each={props.groups}>{(g, i) => (
       <>
         <Show when={i() > 0}><span class="text-zinc-600"> · </span></Show>
-        <span title={g.rows.map((r) => `${r.services.join("、")}: ${r.ref || "（无标签）"}`).join("\n")}>
+        <span title={g.rows.map((r) => `${joinNames(r.services)}: ${r.ref || t("shared.composeImages.untagged")}`).join("\n")}>
           {groupLabel(g)}<span class="text-zinc-500"> ×{g.services}</span>
         </span>
       </>
@@ -49,7 +50,7 @@ export const ComposeImageList: Component<{
               <ComposeImageChips groups={groups()} />
             </Show>
             <button type="button" class="shrink-0 text-[11px] text-indigo-400 hover:text-indigo-300" aria-expanded={open()} onClick={() => setOpen((v) => !v)}>
-              {open() ? "收起" : "展开"}
+              {open() ? t("common.action.collapse") : t("common.action.expand")}
             </button>
           </div>
         </Show>
@@ -62,9 +63,9 @@ export const ComposeImageList: Component<{
                   <For each={g.rows}>{(row) => (
                     <div class="min-w-0">
                       <div class="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                        <span class="break-all text-zinc-300">{row.services.join("、")}</span>
-                        <Show when={KIND_CHIP[row.kind]}>{(c) => <span class={`${chip} ${c().cls}`} title={c().title}>{c().text}</span>}</Show>
-                        <Show when={row.ref} fallback={<Show when={row.kind === "local"}><span class="text-[11px] text-zinc-500">（无标签镜像）</span><ImageSourceChip source={row.source ?? "build"} /></Show>}>
+                        <span class="break-all text-zinc-300">{joinNames(row.services)}</span>
+                        <Show when={KIND_CHIP[row.kind]}>{(c) => <span class={`${chip} ${c().cls}`} title={t(c().title)}>{t(c().text)}</span>}</Show>
+                        <Show when={row.ref} fallback={<Show when={row.kind === "local"}><span class="text-[11px] text-zinc-500">{t("shared.composeImages.untaggedImage")}</span><ImageSourceChip source={row.source ?? "build"} /></Show>}>
                           <ImageRef image={row.ref} source={row.kind === "local" ? row.source ?? "build" : undefined} class="min-w-0" />
                         </Show>
                       </div>

@@ -1,2 +1,106 @@
 // pull domain. Keys: pull.<block>.<item>; see docs/i18n.md.
-export default {} as const;
+// PullOptions (pull mode, proxies, platform) and RegistryAccounts.
+export default {
+  options: {
+    title: "拉取选项",
+  },
+  mode: {
+    none: "不使用代理",
+    server: "服务端代理",
+    browser: "浏览器代理导入",
+    noneTitle: "直接使用服务端现有网络连接",
+    serverTitle: "phyless 服务端经代理拉取镜像",
+    browserTitle: "浏览器经 CF worker 下载并导入镜像",
+  },
+  saved: {
+    show: "显示已保存地址",
+    delete: "删除地址 {{ url }}",
+  },
+  worker: {
+    label: "前端代理地址（CF worker）",
+    missing: "请先填写前端代理地址（CF worker）",
+    invalid: "请输入合法的 HTTPS Worker 地址",
+    hint: "浏览器经此 worker 访问 registry；地址列表仅保存在此浏览器，且不含用户名/密码。",
+  },
+  proxy: {
+    label: "服务端代理地址",
+    invalid: "请输入合法的代理地址（http/https/socks5）",
+    hint: "地址需从 phyless 容器可达；无认证地址会记住在此浏览器，含用户名/密码的地址不会保存。",
+  },
+  browser: {
+    remember: "记住凭据（仅此浏览器，明文存于 localStorage，XSS 可读取）",
+    accountsHint: "每个镜像只使用其所在 registry 选中的账号；Docker Hub 账号同时用于搜索。浏览器账号按前端代理地址保存在此浏览器，切换地址会载入对应账号。",
+    limits: "限制：仅支持 Linux 的 tag 镜像；digest、foreign layer 不支持。Compose Build 仅预拉可静态解析的 Dockerfile FROM。",
+  },
+  platform: {
+    label: "平台（可选）",
+    title: "留空即 Docker daemon 所在平台，与 docker pull 一致；格式 linux/amd64 或 linux/arm/v7",
+    placeholderDaemon: "{{ platform }}（当前 Docker daemon）",
+    placeholder: "留空使用 Docker daemon 平台",
+  },
+  account: {
+    // Inline add/edit form.
+    addTitle: "添加仓库账号",
+    editTitle: "编辑仓库账号",
+    hostPlaceholder: "Registry，如 docker.io / ghcr.io",
+    hostLabel: "Registry 地址",
+    usernameLabel: "私有镜像用户名",
+    secretPlaceholder: "密码 / Access Token",
+    secretPlaceholderKeep: "密码 / Token（留空不修改）",
+    secretLabel: "密码 / Token",
+    hubTip: "推荐使用 Docker Hub Personal Access Token（只读权限即可）。",
+    invalidHost: "请输入有效的 registry 地址，如 docker.io、ghcr.io、registry.example.com:5000",
+    missingCreds: "请填写用户名和密码 / Token",
+    // Where an account is saved.
+    source: {
+      browser: "浏览器",
+      server: "服务端",
+    },
+    status: {
+      ok: "✓ 可用",
+      error: "✗ 失败",
+      checking: "验证中…",
+    },
+    // Registry groups (AccountPicker).
+    focusOnly: "按镜像所在 registry 显示（{{ hosts }}）",
+    showRelevant: "只看相关",
+    showOthers: "显示其他 {{ n }} 个",
+    multiRegistry: "涉及多个 registry：每个 registry 使用各自选中的账号。同一 registry 只能用一个账号（Docker 的规则），例如 ghcr.io 上两个组织需要不同 token 时无法分开。",
+    group: "{{ name }} 账号",
+    usedBy: "用于 {{ services }}",
+    addFor: "为 {{ host }} 添加账号",
+    addShort: "+ 账号",
+    noneFor: "{{ host }} 不使用账号",
+    none: "不使用账号（匿名）",
+    use: "使用 {{ user }} @ {{ host }}",
+    useFrom: "使用 {{ user }} @ {{ host }}（{{ source }}）",
+    verify: "验证账号",
+    verifyLabel: "验证账号 {{ user }} @ {{ host }}",
+    editLabel: "编辑账号 {{ user }} @ {{ host }}",
+    deleteLabel: "删除账号 {{ user }} @ {{ host }}",
+    addKnown: "+ 添加 {{ name }} 账号",
+    addOther: "+ 其他 registry",
+    add: "+ 添加",
+    verifyFailed: "验证失败",
+    // Frontend-proxy accounts.
+    browserTitle: "前端代理仓库账号",
+    browserEmpty: "未添加账号：Docker Hub 将匿名访问，共享 Worker 出口 IP 的限额，容易触发 429。",
+    browserHint: "每个 registry 选一个账号，未选则匿名。「浏览器」账号只保存在此浏览器；「服务端」账号由 phyless 保存，选用时临时取用（记入审计）、不写入浏览器，在「不使用代理 / 服务端代理」下管理。",
+    revealFailed: "无法取用服务端账号：{{ error }}",
+    requestFailed: "请求失败",
+    notFound: "账号不存在",
+    // Server-side accounts.
+    serverTitle: "服务端仓库账号",
+    serverTitleHint: "保存在 phyless 服务端，所有用户共享",
+    serverLoadFailed: "仓库账号加载失败",
+    serverEmpty: "未添加账号：拉取私有镜像，或避免 Docker Hub 匿名拉取限额时需要。",
+    serverHint: "每个 registry 选一个账号用于本次拉取，未选则匿名。账号保存在 phyless 服务端，所有用户共享。",
+    saveFailed: "保存失败",
+    deleteFailed: "删除失败",
+    confirmDelete: "删除服务端保存的 {{ host }} 账号 {{ user }}？所有用户都将无法再使用它。",
+    confirmDeleteTitle: "删除仓库账号",
+    taskAdd: "添加仓库账号 {{ host }}",
+    taskUpdate: "更新仓库账号 {{ host }}",
+    taskDelete: "删除仓库账号 {{ host }}",
+  },
+} as const;

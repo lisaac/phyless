@@ -33,6 +33,8 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); localStorage.clear(); });
 
+// queued() titles are thunks (they follow the locale); evaluate the last one.
+const lastTitle = () => (queued.mock.lastCall![0] as () => string)();
 const group = (name: string) => screen.getByRole("radiogroup", { name: `${name} 账号` });
 
 describe("server registry accounts (server-side pulls)", () => {
@@ -89,7 +91,8 @@ describe("server registry accounts (server-side pulls)", () => {
     queued.mockImplementationOnce(async () => { registries.push({ id: "r4", url: "ghcr.io", username: "dave" }); });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
     expect(await within(group("GitHub")).findByText("dave")).toBeTruthy();
-    expect(queued).toHaveBeenLastCalledWith("添加仓库账号 ghcr.io", "POST", "/api/registries", { url: "ghcr.io", username: "dave", password: "pw" });
+    expect(queued).toHaveBeenLastCalledWith(expect.any(Function), "POST", "/api/registries", { url: "ghcr.io", username: "dave", password: "pw" });
+    expect(lastTitle()).toBe("添加仓库账号 ghcr.io");
     expect(pull.payload()).toEqual({ registry_ids: ["r4"] });
     expect(request).toHaveBeenLastCalledWith("POST", "/api/registries/r4/test", {});
 
@@ -97,14 +100,16 @@ describe("server registry accounts (server-side pulls)", () => {
     expect((screen.getByLabelText("密码 / Token") as HTMLInputElement).placeholder).toMatch(/留空不修改/);
     fireEvent.input(screen.getByLabelText("私有镜像用户名"), { target: { value: "bob2" } });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
-    await vi.waitFor(() => expect(queued).toHaveBeenLastCalledWith("更新仓库账号 ghcr.io", "PUT", "/api/registries/r2", { url: "ghcr.io", username: "bob2", password: "" }));
+    await vi.waitFor(() => expect(queued).toHaveBeenLastCalledWith(expect.any(Function), "PUT", "/api/registries/r2", { url: "ghcr.io", username: "bob2", password: "" }));
+    expect(lastTitle()).toBe("更新仓库账号 ghcr.io");
 
     confirm.mockResolvedValueOnce(false);
     fireEvent.click(screen.getByRole("button", { name: "删除账号 dave @ ghcr.io" }));
     await Promise.resolve();
     expect(queued).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByRole("button", { name: "删除账号 dave @ ghcr.io" }));
-    await vi.waitFor(() => expect(queued).toHaveBeenLastCalledWith("删除仓库账号 ghcr.io", "DELETE", "/api/registries/r4"));
+    await vi.waitFor(() => expect(queued).toHaveBeenLastCalledWith(expect.any(Function), "DELETE", "/api/registries/r4"));
+    expect(lastTitle()).toBe("删除仓库账号 ghcr.io");
     expect(pull.payload()).toEqual({});
   });
 

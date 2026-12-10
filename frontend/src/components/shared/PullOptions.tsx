@@ -20,6 +20,7 @@ import {
 import { imageRegistryHost, registryCredsHost, type RegistryCreds } from "../../api/registryPull";
 import { FrontendAccounts, ServerAccounts } from "./RegistryAccounts";
 import { settled } from "../../stores/resource";
+import { t, type Key, type Text } from "../../i18n";
 
 export interface PullOptionsValue {
   proxyUrl?: string;
@@ -75,11 +76,11 @@ export function browserSecret(value: PullOptionsValue): TaskSpec["secret"] {
   return creds ? { creds } : undefined;
 }
 
-const PULL_MODE_LABEL: Record<PullMode, string> = { none: "不使用代理", server: "服务端代理", browser: "浏览器代理导入" };
+const PULL_MODE_LABEL: Record<PullMode, Key> = { none: "pull.mode.none", server: "pull.mode.server", browser: "pull.mode.browser" };
 
 /** Human label of the form's current pull mode, e.g. for a collapsed summary. */
 export function pullModeLabel(value: PullOptionsValue): string {
-  return PULL_MODE_LABEL[value.downloadMode === "browser" ? "browser" : value.useProxy ? "server" : "none"];
+  return t(PULL_MODE_LABEL[value.downloadMode === "browser" ? "browser" : value.useProxy ? "server" : "none"]);
 }
 
 const PULL_PROXY_STORAGE_KEY = "phyless_pull_proxy_url";
@@ -213,13 +214,13 @@ export function isBrowserDownload(value: PullOptionsValue): boolean {
 // worker. Toasts and returns false when it is missing.
 export function browserWorkerReady(value: PullOptionsValue): boolean {
   if (!isBrowserDownload(value) || value.workerUrl?.trim()) return true;
-  toast.error("请先填写前端代理地址（CF worker）");
+  toast.error(() => t("pull.worker.missing"));
   return false;
 }
 
 // Build a browser-pull task spec. Credentials go in `secret` (never persisted
 // to task history); ref/platform/workerUrl are non-sensitive and ride in meta.
-export function browserPullSpec(title: string, ref: string, key: string, value: PullOptionsValue): TaskSpec {
+export function browserPullSpec(title: string | Text, ref: string, key: string, value: PullOptionsValue): TaskSpec {
   return {
     title,
     url: "",
@@ -271,7 +272,7 @@ const SavedAddressInput: Component<{
       <button
         type="button"
         class="shrink-0 border border-l-0 border-zinc-700 bg-zinc-800 px-2 text-zinc-500 transition-colors hover:text-zinc-200 disabled:opacity-40"
-        aria-label="显示已保存地址"
+        aria-label={t("pull.saved.show")}
         disabled={props.disabled}
         onMouseDown={(e) => { e.preventDefault(); setOpen((value) => !value); }}
         onKeyDown={(e) => {
@@ -295,8 +296,8 @@ const SavedAddressInput: Component<{
                 <button
                   type="button"
                   class="shrink-0 px-2 py-1.5 text-zinc-500 transition-colors hover:bg-red-950/40 hover:text-red-400"
-                  aria-label={`删除地址 ${url}`}
-                  title={`删除地址 ${url}`}
+                  aria-label={t("pull.saved.delete", { url })}
+                  title={t("pull.saved.delete", { url })}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={(e) => { e.stopPropagation(); props.onDelete(url); }}
                 ><Ico path="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></button>
@@ -357,7 +358,7 @@ export const PullOptions: Component<{
     const url = validWorkerUrl(value.workerUrl);
     if (!value.workerUrl.trim()) return;
     if (!url) {
-      toast.error("请输入合法的 HTTPS Worker 地址");
+      toast.error(() => t("pull.worker.invalid"));
       return;
     }
     setLocalWorkerUrls(saveWorkerUrl(url));
@@ -374,7 +375,7 @@ export const PullOptions: Component<{
     const url = rememberableProxyUrl(value.proxyUrl);
     if (!value.proxyUrl.trim()) return;
     if (!url) {
-      toast.error("请输入合法的代理地址（http/https/socks5）");
+      toast.error(() => t("pull.proxy.invalid"));
       return;
     }
     setLocalProxyUrls(savePullProxyUrl(url));
@@ -390,19 +391,19 @@ export const PullOptions: Component<{
   return (
     <div class="space-y-3 border-t border-zinc-800 pt-3">
       <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <span class="text-xs text-zinc-400">拉取选项</span>
-        <label class="flex items-center gap-1.5 text-xs text-zinc-400" title="直接使用服务端现有网络连接">
+        <span class="text-xs text-zinc-400">{t("pull.options.title")}</span>
+        <label class="flex items-center gap-1.5 text-xs text-zinc-400" title={t("pull.mode.noneTitle")}>
           <input type="radio" name={modeName} checked={pullMode() === "none"} onChange={() => setPullMode("none")} />
-          不使用代理
+          {t("pull.mode.none")}
         </label>
-        <label class="flex items-center gap-1.5 text-xs text-zinc-400" title="phyless 服务端经代理拉取镜像">
+        <label class="flex items-center gap-1.5 text-xs text-zinc-400" title={t("pull.mode.serverTitle")}>
           <input type="radio" name={modeName} checked={pullMode() === "server"} onChange={() => setPullMode("server")} />
-          服务端代理
+          {t("pull.mode.server")}
         </label>
         <Show when={props.allowBrowser}>
-          <label class="flex items-center gap-1.5 text-xs text-zinc-400" title="浏览器经 CF worker 下载并导入镜像">
+          <label class="flex items-center gap-1.5 text-xs text-zinc-400" title={t("pull.mode.browserTitle")}>
             <input type="radio" name={modeName} checked={pullMode() === "browser"} onChange={() => setPullMode("browser")} />
-            浏览器代理导入
+            {t("pull.mode.browser")}
           </label>
         </Show>
       </div>
@@ -410,7 +411,7 @@ export const PullOptions: Component<{
       <Show when={browserMode()}>
         <div class="space-y-3">
           <div>
-            <span class="mb-1 block text-xs text-zinc-500">前端代理地址（CF worker）</span>
+            <span class="mb-1 block text-xs text-zinc-500">{t("pull.worker.label")}</span>
             <SavedAddressInput
               value={value.workerUrl}
               urls={workerUrls()}
@@ -420,7 +421,7 @@ export const PullOptions: Component<{
               onSelect={setWorker}
               onDelete={deleteWorker}
             />
-            <p class="mt-1 text-[11px] text-zinc-600">浏览器经此 worker 访问 registry；地址列表仅保存在此浏览器，且不含用户名/密码。</p>
+            <p class="mt-1 text-[11px] text-zinc-600">{t("pull.worker.hint")}</p>
           </div>
           <FrontendAccounts options={props.options} focus={focus()} usage={props.usage} />
           <label class="flex items-center gap-1.5 text-xs text-zinc-500">
@@ -434,11 +435,11 @@ export const PullOptions: Component<{
                 else rememberAccounts(value.workerUrl, null);
               }}
             />
-            记住凭据（仅此浏览器，明文存于 localStorage，XSS 可读取）
+            {t("pull.browser.remember")}
           </label>
-          <p class="text-[11px] text-zinc-600">每个镜像只使用其所在 registry 选中的账号；Docker Hub 账号同时用于搜索。浏览器账号按前端代理地址保存在此浏览器，切换地址会载入对应账号。</p>
+          <p class="text-[11px] text-zinc-600">{t("pull.browser.accountsHint")}</p>
           <Show when={browserMode()}>
-            <p class="text-[11px] text-zinc-600">限制：仅支持 Linux 的 tag 镜像；digest、foreign layer 不支持。Compose Build 仅预拉可静态解析的 Dockerfile FROM。</p>
+            <p class="text-[11px] text-zinc-600">{t("pull.browser.limits")}</p>
           </Show>
         </div>
       </Show>
@@ -447,7 +448,7 @@ export const PullOptions: Component<{
         <div class="space-y-3">
           <Show when={serverProxyMode()}>
             <div>
-              <span class="mb-1 block text-xs text-zinc-500">服务端代理地址</span>
+              <span class="mb-1 block text-xs text-zinc-500">{t("pull.proxy.label")}</span>
               <SavedAddressInput
                 value={value.proxyUrl}
                 urls={proxyUrls()}
@@ -457,7 +458,7 @@ export const PullOptions: Component<{
                 onSelect={(url) => set("proxyUrl", url)}
                 onDelete={deleteProxy}
               />
-              <p class="mt-1 text-[11px] text-zinc-600">地址需从 phyless 容器可达；无认证地址会记住在此浏览器，含用户名/密码的地址不会保存。</p>
+              <p class="mt-1 text-[11px] text-zinc-600">{t("pull.proxy.hint")}</p>
             </div>
           </Show>
 
@@ -467,11 +468,11 @@ export const PullOptions: Component<{
 
       <Show when={props.showPlatform}>
         <label class="block">
-          <span class="mb-1 block text-xs text-zinc-500" title="留空即 Docker daemon 所在平台，与 docker pull 一致；格式 linux/amd64 或 linux/arm/v7">平台（可选）</span>
+          <span class="mb-1 block text-xs text-zinc-500" title={t("pull.platform.title")}>{t("pull.platform.label")}</span>
           <input
             list={platformListId}
             class="w-full border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 font-mono text-sm outline-none transition-colors focus:border-indigo-500"
-            placeholder={settled(daemon) ? `${settled(daemon)}（当前 Docker daemon）` : "留空使用 Docker daemon 平台"}
+            placeholder={settled(daemon) ? t("pull.platform.placeholderDaemon", { platform: settled(daemon)! }) : t("pull.platform.placeholder")}
             value={value.platform}
             onInput={(e) => set("platform", e.currentTarget.value)}
           />
