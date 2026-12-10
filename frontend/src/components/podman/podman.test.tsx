@@ -59,7 +59,8 @@ describe("QuadletListPage", () => {
     fireEvent.input(editor, { target: { value: "[Container]\nImage=caddy\n" } });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
     await Promise.resolve();
-    expect(queued).toHaveBeenCalledWith("更新 Quadlet web.container", "PUT", "/api/podman/quadlets/web.container",
+    expect(queued).toHaveBeenCalledWith(expect.any(Function), "PUT", "/api/podman/quadlets/web.container",
       { content: "[Container]\nImage=caddy\n", replace: true }, { key: "quadlet:web.container" });
+    expect((queued.mock.calls[0] as unknown as [() => string])[0]()).toBe("更新 Quadlet web.container");
   });
 });

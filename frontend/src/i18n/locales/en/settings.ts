@@ -1,4 +1,72 @@
 import type { Shape } from "../../core";
 import type zh from "../zh/settings";
 
-export default {} satisfies Shape<typeof zh>;
+export default {
+  docker: {
+    description: "Add local or remote Docker APIs; selecting one switches immediately, no restart needed.",
+    addServer: "Add server",
+    addTitle: "Add Docker server",
+    editTitle: "Edit Docker server",
+    task: {
+      add: "Add Docker server",
+      save: "Save Docker server",
+      select: "Switch Docker server",
+      delete: "Delete Docker server",
+    },
+    savedSwitched: "Saved and switched live",
+    switched: "Switched, no restart needed",
+    col: {
+      server: "Server",
+      connection: "Connection",
+    },
+    current: "current",
+    localHost: "Local Docker",
+    plain: "Plain",
+    use: "Use",
+    namePlaceholder: "Production",
+    hostLabel: "Docker API address",
+    hostPlaceholder: "Empty for local Docker, or tcp://docker.example.com:2375, unix:///var/run/docker.sock",
+    presets: "Presets:",
+    preset: {
+      docker: "Docker",
+      podmanRoot: "Podman (root)",
+      podmanRootless: "Podman (rootless)",
+    },
+    podmanHint: "Podman first needs systemctl [--user] enable --now podman.socket; replace 1000 in the rootless path with the actual UID",
+    tls: "Use TLS (usually tcp://host:2376)",
+    pemNote: "PEM text is stored in the server's config file and never sent back to the browser; leave empty to keep a saved one.",
+    caPem: "CA certificate",
+    certPem: "Client certificate",
+    keyPem: "Client private key",
+    pemSaved: "Saved; leave empty to keep",
+  },
+  users: {
+    create: "New user",
+    role: "Role",
+    changePassword: "Password",
+    newPassword: "New password",
+    passwordTitle: "Change password for {{ name }}",
+    task: {
+      create: "Create user {{ name }}",
+      delete: "Delete user",
+    },
+  },
+  autoUpdates: {
+    description: "Auto check / upgrade settings for every container and Compose project on the current Docker server. Settings are not removed when the target is deleted or renamed; clean them up here.",
+    col: {
+      schedule: "Schedule",
+      lastRun: "Last run / last upgrade",
+    },
+    kindContainer: "Container",
+    missing: "Target missing",
+    missingTip: "The target was deleted or renamed; settings are not removed automatically",
+    disabled: "Disabled",
+    runNow: "Run once now",
+    modeUpdate: "Auto-upgrade",
+    modeCheck: "Check only",
+    removeOldImage: "remove old image",
+    empty: "No auto-update settings yet. Add one with \"↻ Auto-update\" on a container or Compose page.",
+    deleteTitle: "Delete auto-update",
+    confirmDelete: "Delete the auto-update settings for {{ target }}?",
+  },
+} satisfies Shape<typeof zh>;

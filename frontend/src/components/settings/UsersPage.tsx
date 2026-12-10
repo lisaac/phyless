@@ -6,6 +6,7 @@ import { Modal } from "../shared/Modal";
 import { queued } from "../../stores/taskQueue";
 import { toast } from "../shared/Toast";
 import type { User, Role } from "../../types";
+import { errorText, t } from "../../i18n";
 
 export const UsersPage: Component = () => {
   const store = createResourceStore<User>("/api/users", "id");
@@ -22,55 +23,56 @@ export const UsersPage: Component = () => {
 
   const create = async () => {
     try {
-      await queued(`创建用户 ${form().username}`, "POST", "/api/users", form());
+      const username = form().username;
+      await queued(() => t("settings.users.task.create", { name: username }), "POST", "/api/users", form());
       setShow(false); setForm({ username: "", password: "", role: "viewer" });
       await store.refresh();
-    } catch (e) { toast.error((e as Error).message); }
+    } catch (e) { toast.error(errorText(e)); }
   };
   const remove = async (id: string) => {
-    try { await queued("删除用户", "DELETE", `/api/users/${id}`); await store.refresh(); }
-    catch (e) { toast.error((e as Error).message); }
+    try { await queued(() => t("settings.users.task.delete"), "DELETE", `/api/users/${id}`); await store.refresh(); }
+    catch (e) { toast.error(errorText(e)); }
   };
   const changePassword = async () => {
     const user = editing();
     if (!user) return;
     try {
-      await queued(`修改 ${user.username} 的密码`, "PUT", `/api/users/${user.id}`, { password: newPassword() });
+      await queued(() => t("settings.users.passwordTitle", { name: user.username }), "PUT", `/api/users/${user.id}`, { password: newPassword() });
       closeEditor();
-    } catch (e) { toast.error((e as Error).message); }
+    } catch (e) { toast.error(errorText(e)); }
   };
 
-  const columns: Column<User>[] = [
-    { header: "用户名", cell: (u) => <span class="font-medium">{u.username}</span> },
-    { header: "角色", cell: (u) => <span>{u.role}</span> },
-    { header: "操作", cell: (u) => <div class="flex gap-2"><Button onClick={() => setEditing(u)}>改密码</Button><Button variant="danger" onClick={() => remove(u.id)}>删除</Button></div> },
+  const columns = (): Column<User>[] => [
+    { header: t("common.field.username"), cell: (u) => <span class="font-medium">{u.username}</span> },
+    { header: t("settings.users.role"), cell: (u) => <span>{u.role}</span> },
+    { header: t("common.field.action"), cell: (u) => <div class="flex gap-2"><Button onClick={() => setEditing(u)}>{t("settings.users.changePassword")}</Button><Button variant="danger" onClick={() => remove(u.id)}>{t("common.action.delete")}</Button></div> },
   ];
 
   return (
     <div>
-      <PageHeader title="用户管理">
-        <Button variant="primary" onClick={() => setShow(true)}>新建用户</Button>
+      <PageHeader title={t("nav.link.users")}>
+        <Button variant="primary" onClick={() => setShow(true)}>{t("settings.users.create")}</Button>
       </PageHeader>
       <Show when={store.error()}><p class="mb-2 text-sm text-red-400">{store.error()}</p></Show>
-      <Table rows={store.items()} columns={columns} rowKey={(u) => u.id} />
+      <Table rows={store.items()} columns={columns()} rowKey={(u) => u.id} />
 
-      <Modal open={show()} onClose={() => setShow(false)} title="新建用户">
-        <input class={`mb-2 ${fieldCls}`} placeholder="用户名" value={form().username} onInput={(e) => set("username", e.currentTarget.value)} />
-        <input class={`mb-2 ${fieldCls}`} type="password" placeholder="密码" value={form().password} onInput={(e) => set("password", e.currentTarget.value)} />
+      <Modal open={show()} onClose={() => setShow(false)} title={t("settings.users.create")}>
+        <input class={`mb-2 ${fieldCls}`} placeholder={t("common.field.username")} value={form().username} onInput={(e) => set("username", e.currentTarget.value)} />
+        <input class={`mb-2 ${fieldCls}`} type="password" placeholder={t("common.field.password")} value={form().password} onInput={(e) => set("password", e.currentTarget.value)} />
         <select class={`mb-3 ${fieldCls}`} value={form().role} onChange={(e) => set("role", e.currentTarget.value)}>
           <option value="viewer">viewer</option>
           <option value="operator">operator</option>
           <option value="admin">admin</option>
         </select>
         <div class="flex justify-end gap-2">
-          <Button onClick={() => setShow(false)}>取消</Button>
-          <Button variant="primary" onClick={create}>创建</Button>
+          <Button onClick={() => setShow(false)}>{t("common.action.cancel")}</Button>
+          <Button variant="primary" onClick={create}>{t("common.action.create")}</Button>
         </div>
       </Modal>
 
-      <Modal open={!!editing()} onClose={closeEditor} title={`修改 ${editing()?.username ?? ""} 的密码`}>
-        <input class={`mb-3 ${fieldCls}`} type="password" placeholder="新密码" value={newPassword()} onInput={(e) => setNewPassword(e.currentTarget.value)} />
-        <div class="flex justify-end gap-2"><Button onClick={closeEditor}>取消</Button><Button variant="primary" disabled={!newPassword()} onClick={changePassword}>保存</Button></div>
+      <Modal open={!!editing()} onClose={closeEditor} title={t("settings.users.passwordTitle", { name: editing()?.username ?? "" })}>
+        <input class={`mb-3 ${fieldCls}`} type="password" placeholder={t("settings.users.newPassword")} value={newPassword()} onInput={(e) => setNewPassword(e.currentTarget.value)} />
+        <div class="flex justify-end gap-2"><Button onClick={closeEditor}>{t("common.action.cancel")}</Button><Button variant="primary" disabled={!newPassword()} onClick={changePassword}>{t("common.action.save")}</Button></div>
       </Modal>
     </div>
   );

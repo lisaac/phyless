@@ -1,2 +1,72 @@
-// settings domain. Keys: settings.<block>.<item>; see docs/i18n.md.
-export default {} as const;
+// Settings pages (components/settings/*): Docker servers, users, auto-updates.
+// Keys: settings.<block>.<item>; see docs/i18n.md.
+export default {
+  docker: {
+    description: "添加多个本机或远程 Docker API，选择后立即切换，无需重启。",
+    addServer: "添加服务器",
+    addTitle: "添加 Docker 服务器",
+    editTitle: "编辑 Docker 服务器",
+    task: {
+      add: "添加 Docker 服务器",
+      save: "保存 Docker 服务器",
+      select: "切换 Docker 服务器",
+      delete: "删除 Docker 服务器",
+    },
+    savedSwitched: "已保存并热切换",
+    switched: "已切换，无需重启",
+    col: {
+      server: "服务器",
+      connection: "连接",
+    },
+    current: "当前",
+    // Shown for an empty host; not the persisted default server name.
+    localHost: "本机 Docker",
+    plain: "明文",
+    use: "使用",
+    namePlaceholder: "生产环境",
+    hostLabel: "Docker API 地址",
+    hostPlaceholder: "留空使用本机 Docker，或 tcp://docker.example.com:2375、unix:///var/run/docker.sock",
+    presets: "常用：",
+    preset: {
+      docker: "Docker",
+      podmanRoot: "Podman（root）",
+      podmanRootless: "Podman（rootless）",
+    },
+    podmanHint: "Podman 需先执行 systemctl [--user] enable --now podman.socket；rootless 路径里的 1000 换成实际 UID",
+    tls: "使用 TLS（通常为 tcp://host:2376）",
+    pemNote: "PEM 文本保存在服务器配置文件中，不会回传浏览器；已保存时留空即可保留。",
+    caPem: "CA 证书",
+    certPem: "客户端证书",
+    keyPem: "客户端私钥",
+    pemSaved: "已保存，留空保持不变",
+  },
+  users: {
+    create: "新建用户",
+    role: "角色",
+    changePassword: "改密码",
+    newPassword: "新密码",
+    passwordTitle: "修改 {{ name }} 的密码",
+    task: {
+      create: "创建用户 {{ name }}",
+      delete: "删除用户",
+    },
+  },
+  autoUpdates: {
+    description: "当前 Docker 服务器上所有容器与 Compose 项目的自动检查 / 升级设置。目标被删除或改名后设置不会自动删除，在这里清理。",
+    col: {
+      schedule: "定时",
+      lastRun: "上次运行 / 最近升级",
+    },
+    kindContainer: "容器",
+    missing: "目标不存在",
+    missingTip: "目标已被删除或改名；设置不会自动删除",
+    disabled: "已停用",
+    runNow: "立即执行一次",
+    modeUpdate: "自动升级",
+    modeCheck: "只检查",
+    removeOldImage: "删除旧镜像",
+    empty: "还没有自动升级设置。在容器或 Compose 详情页点「↻ 自动升级」添加。",
+    deleteTitle: "删除自动升级",
+    confirmDelete: "删除 {{ target }} 的自动升级设置？",
+  },
+} as const;

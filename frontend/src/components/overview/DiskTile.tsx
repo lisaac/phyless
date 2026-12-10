@@ -5,7 +5,7 @@ import { settled } from "../../stores/resource";
 import type { DiskUsage } from "../../types";
 import { CleanupModal } from "./CleanupModal";
 import { SplitBar, Tile } from "./Tile";
-import { fmt } from "../../i18n";
+import { fmt, t } from "../../i18n";
 
 // `docker system df` is slow on big hosts: loaded once on mount (the server
 // caches it for a minute), 刷新 bypasses that cache. Not polled.
@@ -15,28 +15,29 @@ export const DiskTile: Component = () => {
   const [cleaning, setCleaning] = createSignal(false);
 
   const rows = (d: DiskUsage) => [
-    { label: "镜像", c: d.images, color: "bg-sky-500" },
-    { label: "容器", c: d.containers, color: "bg-emerald-500" },
-    { label: "存储卷", c: d.volumes, color: "bg-violet-500" },
-    ...(d.build_cache ? [{ label: "构建缓存", short: "缓存", c: d.build_cache, color: "bg-amber-500" }] : []),
+    { label: t("nav.link.images"), c: d.images, color: "bg-sky-500" },
+    { label: t("nav.link.containers"), c: d.containers, color: "bg-emerald-500" },
+    { label: t("nav.link.volumes"), c: d.volumes, color: "bg-violet-500" },
+    ...(d.build_cache ? [{ label: t("overview.disk.buildCache"), short: t("overview.disk.buildCacheShort"), c: d.build_cache, color: "bg-amber-500" }] : []),
   ];
   const sum = (d: DiskUsage, k: "size" | "reclaimable") => rows(d).reduce((n, r) => n + r.c[k], 0);
-  const tip = (r: ReturnType<typeof rows>[number]) => `${r.label} ${fmt.bytes(r.c.size)}：${r.c.count} 个，${r.c.active} 个使用中，可回收 ${fmt.bytes(r.c.reclaimable)}`;
+  const tip = (r: ReturnType<typeof rows>[number]) =>
+    t("overview.disk.tip", { label: r.label, size: fmt.bytes(r.c.size), count: r.c.count, active: r.c.active, reclaimable: fmt.bytes(r.c.reclaimable) });
 
   return (
     <Tile
-      label="磁盘"
+      label={t("overview.disk.title")}
       actions={
         <div class="flex gap-2">
-          <button type="button" class="text-zinc-500 hover:text-zinc-200 disabled:opacity-40" disabled={df.loading} onClick={() => void refetch(true)}>刷新</button>
+          <button type="button" class="text-zinc-500 hover:text-zinc-200 disabled:opacity-40" disabled={df.loading} onClick={() => void refetch(true)}>{t("common.action.refresh")}</button>
           <Show when={hasRole("operator")}>
-            <button type="button" class="text-zinc-500 hover:text-zinc-200" onClick={() => setCleaning(true)}>清理</button>
+            <button type="button" class="text-zinc-500 hover:text-zinc-200" onClick={() => setCleaning(true)}>{t("common.action.prune")}</button>
           </Show>
         </div>
       }
       value={
-        <Show when={settled(df)} fallback={<span class="text-sm text-zinc-500">{df.error ? <span class="text-red-400">无法获取磁盘占用</span> : "加载中…"}</span>}>
-          {(d) => <><span>{fmt.bytes(sum(d(), "size"))}</span><span class="text-xs text-zinc-500">可回收 {fmt.bytes(sum(d(), "reclaimable"))}</span></>}
+        <Show when={settled(df)} fallback={<span class="text-sm text-zinc-500">{df.error ? <span class="text-red-400">{t("overview.disk.loadFailed")}</span> : t("common.state.loading")}</span>}>
+          {(d) => <><span>{fmt.bytes(sum(d(), "size"))}</span><span class="text-xs text-zinc-500">{t("overview.disk.reclaimable", { size: fmt.bytes(sum(d(), "reclaimable")) })}</span></>}
         </Show>
       }
       bar={<Show when={settled(df)}>{(d) => <SplitBar parts={rows(d()).map((r) => ({ frac: r.c.size / (sum(d(), "size") || 1), class: r.color, title: tip(r) }))} />}</Show>}

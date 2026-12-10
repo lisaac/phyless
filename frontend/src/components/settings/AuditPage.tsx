@@ -5,13 +5,14 @@ import { createListView, SearchBox, LoadMore } from "../shared/ListView";
 import { TimeRangePicker, appendTimeRange, presetRange, type TimeRange } from "../shared/TimeRangePicker";
 import { createResourceStore } from "../../stores/resource";
 import type { AuditEntry } from "../../types";
-import { fmt } from "../../i18n";
+import { fmt, t, type Key } from "../../i18n";
 
 // Same look as EventsPage. Backend returns the newest ≤1000 entries
 // (audit.DefaultMaxEntries) within ?since/until.
 const TYPES = ["container", "compose", "image", "network", "volume", "registry", "other"] as const;
-const TYPE_LABEL: Record<string, string> = {
-  container: "容器", compose: "编排", image: "镜像", network: "网络", volume: "卷", registry: "仓库", other: "其他",
+const TYPE_LABEL: Record<string, Key> = {
+  container: "audit.type.container", compose: "audit.type.compose", image: "audit.type.image", network: "audit.type.network",
+  volume: "audit.type.volume", registry: "audit.type.registry", other: "audit.type.other",
 };
 const TYPE_COLOR: Record<string, string> = {
   container: "text-sky-400", compose: "text-indigo-400", image: "text-violet-400", network: "text-teal-400",
@@ -25,6 +26,30 @@ const typeOf = (e: AuditEntry) => {
 // "container.file.copy" → "file.copy"; non-grouped actions keep their full name.
 const verb = (e: AuditEntry) => (typeOf(e) === "other" ? e.action : e.action.slice(e.action.indexOf(".") + 1));
 const isOk = (e: AuditEntry) => e.result === "ok";
+
+// Translated action codes (audit.action.<code>); unknown codes show as sent.
+// The record must list exactly the dictionary's codes (checked by tsc).
+type ActionCode = Key extends infer K ? (K extends `audit.action.${infer C}` ? C : never) : never;
+const ACTION_CODES: Record<ActionCode, true> = {
+  "container.create": true, "container.delete": true, "container.duplicate": true, "container.rename": true,
+  "container.start": true, "container.stop": true, "container.restart": true, "container.kill": true, "container.upgrade": true,
+  "container.file.copy": true, "container.file.upload": true, "container.file.delete": true, "container.file.rename": true, "container.file.chmod": true,
+  "compose.create": true, "compose.register": true, "compose.delete": true, "compose.up": true, "compose.build": true,
+  "compose.stop": true, "compose.pause": true, "compose.down": true, "compose.pull": true, "compose.redeploy": true, "compose.restart": true,
+  "compose.file.write": true, "compose.file.delete": true, "compose.file.rename": true, "compose.file.chmod": true,
+  "image.pull": true, "image.delete": true, "network.create": true, "network.delete": true,
+  "volume.delete": true, "volume.file.upload": true, "volume.file.delete": true, "volume.file.rename": true, "volume.file.chmod": true,
+  "registry.create": true, "registry.update": true, "registry.delete": true, "registry.login": true, "registry.credentials": true,
+  "autoupdate.save": true, "autoupdate.delete": true, "autoupdate.container": true, "autoupdate.compose": true,
+  "config.file.write": true, "config.file.delete": true, "config.file.rename": true, "config.file.chmod": true, "fs.file.write": true,
+  "docker.server.create": true, "docker.server.update": true, "docker.server.delete": true, "docker.server.select": true,
+  "pod.start": true, "pod.stop": true, "pod.restart": true, "pod.pause": true, "pod.unpause": true, "pod.kill": true, "pod.delete": true,
+  "quadlet.install": true, "quadlet.delete": true, "settings.compose": true, "system.prune": true,
+  "template.create": true, "template.delete": true,
+};
+const isActionCode = (a: string): a is ActionCode => Object.hasOwn(ACTION_CODES, a);
+// Untranslated codes fall back to the raw verb ("container.file.copy" → "file.copy").
+const actionText = (e: AuditEntry) => (isActionCode(e.action) ? t(`audit.action.${e.action}`) : verb(e));
 
 const actionColor = (a: string) =>
   /(delete|kill|remove)/.test(a) ? "text-red-400"
@@ -57,7 +82,7 @@ export const AuditPage: Component = () => {
     const t = types();
     return entries().filter((e) => (t.size === 0 || t.has(typeOf(e))) && (!failedOnly() || !isOk(e)));
   });
-  const view = createListView(filtered, (e) => `${e.user} ${e.action} ${e.target} ${e.result}`, { rowHeight: 32 });
+  const view = createListView(filtered, (e) => `${e.user} ${e.action} ${actionText(e)} ${e.target} ${e.result}`, { rowHeight: 32 });
 
   const toggleType = (t: string) => setTypes((prev) => {
     const next = new Set(prev);
@@ -67,23 +92,23 @@ export const AuditPage: Component = () => {
 
   return (
     <div>
-      <PageHeader title="审计日志">
+      <PageHeader title={t("nav.link.audit")}>
         <TimeRangePicker initial="24h" onChange={setRange} />
       </PageHeader>
       <Show when={store().error()}><p class="mb-2 text-sm text-red-400">{store().error()}</p></Show>
 
       <div class="mb-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-        <SearchBox value={view.query()} onInput={view.setQuery} placeholder="搜索用户 / 动作 / 对象…" />
+        <SearchBox value={view.query()} onInput={view.setQuery} placeholder={t("audit.search")} />
         <div class="flex flex-wrap items-center gap-1.5">
-          <Chip active={types().size === 0} onClick={() => setTypes(new Set<string>())}>全部</Chip>
+          <Chip active={types().size === 0} onClick={() => setTypes(new Set<string>())}>{t("common.choice.all")}</Chip>
           <For each={TYPES}>
-            {(t) => <Chip active={types().has(t)} onClick={() => toggleType(t)}>{TYPE_LABEL[t]}</Chip>}
+            {(ty) => <Chip active={types().has(ty)} onClick={() => toggleType(ty)}>{t(TYPE_LABEL[ty])}</Chip>}
           </For>
           <span class="mx-1 h-4 w-px bg-zinc-700" />
-          <Chip active={failedOnly()} warn onClick={() => setFailedOnly((v) => !v)}>仅失败</Chip>
+          <Chip active={failedOnly()} warn onClick={() => setFailedOnly((v) => !v)}>{t("audit.failedOnly")}</Chip>
         </div>
         <span class="text-xs text-zinc-500 sm:ml-auto">
-          {view.filtered().length} / {entries().length} 条
+          {t("audit.count", { shown: view.filtered().length, total: entries().length })}
         </span>
       </div>
 
@@ -92,8 +117,8 @@ export const AuditPage: Component = () => {
           {(e) => (
             <div class="flex flex-wrap items-baseline gap-x-3 border-b border-zinc-900 px-3 py-1.5 hover:bg-white/[0.03] sm:flex-nowrap">
               <span class="shrink-0 text-zinc-500 sm:w-28" title={fmt.dateTime(Date.parse(e.time), "full")}>{fmtTime(Date.parse(e.time))}</span>
-              <span class={`w-10 shrink-0 ${TYPE_COLOR[typeOf(e)]}`}>{TYPE_LABEL[typeOf(e)]}</span>
-              <span class={`w-32 shrink-0 truncate ${actionColor(e.action)}`} title={e.action}>{verb(e)}</span>
+              <span class={`w-10 shrink-0 ${TYPE_COLOR[typeOf(e)]}`}>{t(TYPE_LABEL[typeOf(e)])}</span>
+              <span class={`w-32 shrink-0 truncate ${actionColor(e.action)}`} title={e.action}>{actionText(e)}</span>
               <span class="shrink-0 truncate text-zinc-400 sm:w-20" title={e.user}>{e.user}</span>
               <span class="min-w-0 max-w-full truncate text-zinc-200" title={e.target}>{e.target}</span>
               <Show when={!isOk(e)}>
@@ -105,7 +130,7 @@ export const AuditPage: Component = () => {
         <LoadMore when={view.hasMore()} onMore={view.loadMore} />
         <Show when={view.filtered().length === 0}>
           <div class="py-16 text-center font-sans text-sm text-zinc-500">
-            {entries().length === 0 ? "暂无审计记录" : "该条件下无记录"}
+            {entries().length === 0 ? t("audit.empty") : t("audit.noMatch")}
           </div>
         </Show>
       </div>

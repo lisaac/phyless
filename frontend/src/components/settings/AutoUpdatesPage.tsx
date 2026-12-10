@@ -14,6 +14,7 @@ import { ComposeImageList } from "../shared/ComposeImageList";
 import { entriesFromContainers, type ComposeImageEntry } from "../shared/composeImages";
 import { containersOf } from "../compose/composeShared";
 import type { ComposeProject, ContainerSummary } from "../../types";
+import { errorText, t } from "../../i18n";
 
 // Every auto-update policy of the active Docker server in one place, including
 // ones whose target is gone (deleted or renamed outside phyless): they are
@@ -46,18 +47,18 @@ export const AutoUpdatesPage: Component = () => {
     loaded() && !containers.error() && !projects.error() ? !href(p) : !!p.missing_since;
 
   const remove = async (p: AutoUpdatePolicy) => {
-    if (!await confirmAction(`删除 ${p.target} 的自动升级设置？`, { title: "删除自动升级", confirmText: "删除", danger: true })) return;
-    try { await deleteAutoUpdate(p); } catch (e) { toast.error((e as Error).message); }
+    if (!await confirmAction(t("settings.autoUpdates.confirmDelete", { target: p.target }), { title: t("settings.autoUpdates.deleteTitle"), confirmText: t("common.action.delete"), danger: true })) return;
+    try { await deleteAutoUpdate(p); } catch (e) { toast.error(errorText(e)); }
   };
 
   return (
     <div>
-      <PageHeader title="自动升级" description="当前 Docker 服务器上所有容器与 Compose 项目的自动检查 / 升级设置。目标被删除或改名后设置不会自动删除，在这里清理。" />
+      <PageHeader title={t("nav.link.autoUpdates")} description={t("settings.autoUpdates.description")} />
       <div class="overflow-x-auto border border-zinc-800">
         <div class="hidden border-b border-zinc-800 text-xs text-zinc-500 sm:flex">
-          <div class="min-w-0 flex-1 px-3 py-2">目标</div>
-          <div class="w-40 shrink-0 px-3 py-2">定时</div>
-          <div class="w-80 shrink-0 px-3 py-2">上次运行 / 最近升级</div>
+          <div class="min-w-0 flex-1 px-3 py-2">{t("common.field.target")}</div>
+          <div class="w-40 shrink-0 px-3 py-2">{t("settings.autoUpdates.col.schedule")}</div>
+          <div class="w-80 shrink-0 px-3 py-2">{t("settings.autoUpdates.col.lastRun")}</div>
         </div>
         <div class="divide-y divide-zinc-800">
           <Show when={autoUpdateList().length > 0}>
@@ -75,11 +76,11 @@ export const AutoUpdatesPage: Component = () => {
                           >{p.target}</a>
                         )}
                       </Show>
-                      <span class="border border-zinc-700 px-1 text-[10px] text-zinc-400">{p.kind === "compose" ? "Compose" : "容器"}</span>
+                      <span class="border border-zinc-700 px-1 text-[10px] text-zinc-400">{p.kind === "compose" ? "Compose" : t("settings.autoUpdates.kindContainer")}</span>
                       <Show when={missing(p)}>
-                        <span class="border border-red-500/40 bg-red-500/10 px-1 text-[10px] text-red-400" title="目标已被删除或改名；设置不会自动删除">目标不存在</span>
+                        <span class="border border-red-500/40 bg-red-500/10 px-1 text-[10px] text-red-400" title={t("settings.autoUpdates.missingTip")}>{t("settings.autoUpdates.missing")}</span>
                       </Show>
-                      <Show when={!p.enabled}><span class="text-[10px] text-zinc-500">已停用</span></Show>
+                      <Show when={!p.enabled}><span class="text-[10px] text-zinc-500">{t("settings.autoUpdates.disabled")}</span></Show>
                     </div>
                     <Show when={p.kind === "compose"} fallback={
                       <div class="mt-0.5 space-y-0.5">
@@ -89,14 +90,14 @@ export const AutoUpdatesPage: Component = () => {
                       <div class="mt-0.5"><ComposeImageList entries={composeImages(p) ?? []} max={0} chips /></div>
                     </Show>
                     <div class="mt-1 flex items-center gap-0.5">
-                      <IBtn title="编辑" onClick={() => setEditing(p)}>✎</IBtn>
-                      <IBtn title="立即执行一次" onClick={() => runAutoUpdate(p)}>▶</IBtn>
-                      <IBtn title="删除" danger onClick={() => void remove(p)}>⊖</IBtn>
+                      <IBtn title={t("common.action.edit")} onClick={() => setEditing(p)}>✎</IBtn>
+                      <IBtn title={t("settings.autoUpdates.runNow")} onClick={() => runAutoUpdate(p)}>▶</IBtn>
+                      <IBtn title={t("common.action.delete")} danger onClick={() => void remove(p)}>⊖</IBtn>
                     </div>
                   </div>
                   <div class="w-full border-t border-zinc-800/60 px-3 py-2 text-xs text-zinc-400 sm:w-40 sm:shrink-0 sm:border-t-0">
                     <div>{scheduleLabel(p.schedule)}</div>
-                    <div class="text-zinc-500">{p.mode === "update" ? "自动升级" : "只检查"}{p.remove_old_image ? " · 删除旧镜像" : ""}</div>
+                    <div class="text-zinc-500">{p.mode === "update" ? t("settings.autoUpdates.modeUpdate") : t("settings.autoUpdates.modeCheck")}{p.remove_old_image ? ` · ${t("settings.autoUpdates.removeOldImage")}` : ""}</div>
                   </div>
                   <div class="w-full min-w-0 border-t border-zinc-800/60 px-3 py-2 sm:w-80 sm:shrink-0 sm:border-t-0">
                     <AutoUpdateRecord policy={p} />
@@ -106,7 +107,7 @@ export const AutoUpdatesPage: Component = () => {
             </For>
           </Show>
           <Show when={autoUpdateList().length === 0}>
-            <p class="px-3 py-6 text-center text-xs text-zinc-500">还没有自动升级设置。在容器或 Compose 详情页点「↻ 自动升级」添加。</p>
+            <p class="px-3 py-6 text-center text-xs text-zinc-500">{t("settings.autoUpdates.empty")}</p>
           </Show>
         </div>
       </div>
