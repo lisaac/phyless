@@ -40,7 +40,7 @@ import { LayerTable } from "../shared/LayerTable";
 import { Modal } from "../shared/Modal";
 import { Button } from "../shared/Button";
 import { settled } from "../../stores/resource";
-import { fmt } from "../../i18n";
+import { errorText, fmt, t } from "../../i18n";
 
 // ── Design tokens ──────────────────────────────────────────────────────────────
 // Labels: system-ui (zinc-500, uppercase, 10px)
@@ -56,20 +56,22 @@ const STATE_COLOR: Record<string, string> = {
   created: "text-zinc-500",
 };
 
-const STATE_ZH: Record<string, string> = {
-  running: "运行中", paused: "已暂停", restarting: "重启中",
-  exited: "已停止", dead: "已终止", created: "已创建", removing: "删除中",
-};
+const STATE_LABEL = {
+  running: "common.state.running", paused: "common.state.paused", restarting: "container.state.restarting",
+  exited: "common.state.stopped", dead: "container.state.dead", created: "container.state.created", removing: "container.state.removing",
+} as const;
+const stateLabel = (s: string) => { const k = STATE_LABEL[s as keyof typeof STATE_LABEL]; return k ? t(k) : s; };
 
 type Tab = "info" | "stats" | "files" | "layers" | "logs" | "inspect";
-const TABS: { key: Tab; label: string; requiresRunning?: true }[] = [
-  { key: "info",    label: "基本信息" },
-  { key: "stats",   label: "状态",    requiresRunning: true },
-  { key: "files",   label: "文件"   },
-  { key: "layers",  label: "层"     },
-  { key: "logs",    label: "日志"   },
-  { key: "inspect", label: "Inspect" },
+const TABS: { key: Tab; requiresRunning?: true }[] = [
+  { key: "info" },
+  { key: "stats", requiresRunning: true },
+  { key: "files" },
+  { key: "layers" },
+  { key: "logs" },
+  { key: "inspect" },
 ];
+const tabLabel = (k: Tab) => (k === "inspect" ? "Inspect" : t(`container.detail.tab.${k}`));
 
 // Editable text field: shows value, click → input, enter/blur → onSave
 const EditableKV: Component<{
@@ -94,13 +96,13 @@ const EditableKV: Component<{
           <span class="inline-flex items-baseline gap-1.5">
             <span
               class="cursor-text break-all font-mono text-xs text-zinc-200 border-b border-dashed border-zinc-600 hover:border-zinc-400 transition-colors"
-              title="点击编辑，回车保存，清空后保存可恢复默认"
+              title={t("container.detail.editHint")}
               onClick={() => { setDraft(p.value); setEditing(true); }}
             >{p.value || <span class="text-zinc-500">{p.placeholder ?? "—"}</span>}</span>
             <Show when={p.clearable && p.value}>
               <button
                 class="text-[10px] text-zinc-600 hover:text-zinc-300 transition-colors leading-none"
-                title="清除（恢复默认）"
+                title={t("container.detail.clearDefault")}
                 onClick={clear}
               >×</button>
             </Show>
@@ -126,7 +128,7 @@ function fmtTime(unix: number): string {
   return fmt.dateTime(unix * 1000, "short");
 }
 
-function fmtSince(isoStr: string | undefined, now: number, suffix = ""): string {
+function fmtSince(isoStr: string | undefined, now: number): string {
   if (!isoStr || isoStr.startsWith("0001")) return "";
   const sec = Math.floor((now - new Date(isoStr).getTime()) / 1000);
   if (sec < 0) return "";
@@ -135,7 +137,7 @@ function fmtSince(isoStr: string | undefined, now: number, suffix = ""): string 
   else if (sec < 3600) s = `${Math.floor(sec / 60)}m`;
   else if (sec < 86400) s = `${Math.floor(sec / 3600)}h ${Math.floor((sec % 3600) / 60)}m`;
   else s = `${Math.floor(sec / 86400)}d ${Math.floor((sec % 86400) / 3600)}h`;
-  return suffix ? `${s} ${suffix}` : s;
+  return s;
 }
 
 // ── Main page ─────────────────────────────────────────────────────────────────
@@ -170,7 +172,7 @@ export const ContainerDetailPage: Component = () => {
   // even known, and never navigated back once it arrived.
   createEffect(() => {
     if (!inspect()) return;
-    const cur = TABS.find((t) => t.key === tab());
+    const cur = TABS.find((x) => x.key === tab());
     if (cur?.requiresRunning && state() !== "running") setTab("info");
   });
 
@@ -236,7 +238,7 @@ export const ContainerDetailPage: Component = () => {
   const isP = (verb: string) => actions.isP(id(), verb);
   const act = (verb: string) => actions.act(id(), verb, name());
   const remove = async () => {
-    if (await confirmAction(`删除容器 ${name()}？`, { title: "删除容器", confirmText: "删除", danger: true })) void act("delete");
+    if (await confirmAction(t("container.common.confirmDelete", { name: name() }), { title: t("container.common.deleteTitle"), confirmText: t("common.action.delete"), danger: true })) void act("delete");
   };
 
   const openCmdModal = async () => {
@@ -248,14 +250,14 @@ export const ContainerDetailPage: Component = () => {
       }
       setRunCmd(inspectToRunCmd(inspect(), imgInspect));
       setShowCmdModal(true);
-    } catch (e) { toast.error((e as Error).message); }
+    } catch (e) { toast.error(errorText(e)); }
   };
 
   // ── Inline resource save ──────────────────────────────────────────────────────
   const saveResources = async (patch: Record<string, unknown>) => {
     const mem = patch.Memory;
     if (typeof mem === "number" && mem > 0 && mem < 6 * 1024 * 1024) {
-      toast.error("内存最小限制为 6 MB");
+      toast.error(() => t("container.detail.memoryMin"));
       return;
     }
     try {
@@ -269,18 +271,20 @@ export const ContainerDetailPage: Component = () => {
         RestartPolicy: h?.RestartPolicy ?? { Name: "no", MaximumRetryCount: 0 },
       };
       const merged = { ...base, ...patch };
-      await queued(`更新资源 ${name()}`, "PUT", `/api/containers/${id()}/resources`, merged, { key: id(), meta: { containerId: id() } });
+      const n = name();
+      await queued(() => t("container.detail.updateResources", { name: n }), "PUT", `/api/containers/${id()}/resources`, merged, { key: id(), meta: { containerId: id() } });
       await new Promise((r) => setTimeout(r, 250));
       await refetch();
-      toast.success("已更新");
-    } catch (e) { toast.error((e as Error).message); }
+      toast.success(() => t("container.detail.updated"));
+    } catch (e) { toast.error(errorText(e)); }
   };
 
   const saveName = async (v: string) => {
     try {
-      await queued(`重命名 ${name()} → ${v}`, "POST", `/api/containers/${id()}/rename`, { name: v }, { key: id(), meta: { containerId: id() } });
+      const n = name();
+      await queued(() => t("container.detail.rename", { name: n, to: v }), "POST", `/api/containers/${id()}/rename`, { name: v }, { key: id(), meta: { containerId: id() } });
       await refetch();
-    } catch (e) { toast.error((e as Error).message); }
+    } catch (e) { toast.error(errorText(e)); }
   };
 
   // ── File actions ──────────────────────────────────────────────────────────────
@@ -299,17 +303,17 @@ export const ContainerDetailPage: Component = () => {
   const [netDlg, setNetDlg] = createSignal(false);
   const doConnectNet = async (netName: string) => {
     try {
-      await queued(`连接网络 ${netName}`, "POST", `/api/networks/${encodeURIComponent(netName)}/connect`, { container: id() }, { key: id() });
+      await queued(() => t("container.detail.connectNet", { name: netName }), "POST", `/api/networks/${encodeURIComponent(netName)}/connect`, { container: id() }, { key: id() });
       await refetch();
-      toast.success("已连接");
-    } catch (e) { toast.error((e as Error).message); }
+      toast.success(() => t("container.detail.connected"));
+    } catch (e) { toast.error(errorText(e)); }
   };
   const doDisconnectNet = async (netName: string) => {
     try {
-      await queued(`断开网络 ${netName}`, "POST", `/api/networks/${encodeURIComponent(netName)}/disconnect`, { container: id(), force: false }, { key: id() });
+      await queued(() => t("container.detail.disconnectNet", { name: netName }), "POST", `/api/networks/${encodeURIComponent(netName)}/disconnect`, { container: id(), force: false }, { key: id() });
       await refetch();
-      toast.success("已断开");
-    } catch (e) { toast.error((e as Error).message); }
+      toast.success(() => t("container.detail.disconnected"));
+    } catch (e) { toast.error(errorText(e)); }
   };
 
   const fileInitialPath = () => typeof searchParams.path === "string" ? searchParams.path : "/";
@@ -318,7 +322,7 @@ export const ContainerDetailPage: Component = () => {
   return (
     <Show
       when={!inspectError()}
-      fallback={<p class="text-sm text-red-400">加载失败：{(inspectError() as Error).message}</p>}
+      fallback={<p class="text-sm text-red-400">{t("container.detail.loadFailed", { error: errorText(inspectError()) })}</p>}
     >
     <div class="flex flex-col gap-4">
 
@@ -335,11 +339,11 @@ export const ContainerDetailPage: Component = () => {
             const path = `/containers/${id()}`;
             void startTransition(() => navigate("/containers", { replace: true })).then(() => removeTab(path));
           }}
-        >← 返回</button>
+        >← {t("common.action.back")}</button>
       </div>
 
       {/* ── Header ──────────────────────────────────────────────────────────── */}
-      <Show when={inspect()} fallback={<p class="text-xs text-zinc-400">加载中…</p>}>
+      <Show when={inspect()} fallback={<p class="text-xs text-zinc-400">{t("common.state.loading")}</p>}>
         <div>
           {/* Wraps instead of squeezing: a long name takes the line, the meta
               (id/state/health/badge) drops below it, each piece unbroken. */}
@@ -362,9 +366,9 @@ export const ContainerDetailPage: Component = () => {
             <Show when={hasRole("operator")}>
               <button
                 class="whitespace-nowrap font-sans text-[11px] text-zinc-500 transition-colors hover:text-zinc-200"
-                title="检查该容器的镜像是否有新版本"
+                title={t("container.detail.checkTitle")}
                 onClick={() => setCheckTargets([{ id: id(), name: name(), image: imageRef(), source: imageSource() }])}
-              >↻ 检查升级</button>
+              >↻ {t("container.common.checkUpdates")}</button>
             </Show>
           </p>
         </div>
@@ -374,45 +378,45 @@ export const ContainerDetailPage: Component = () => {
         <Show when={hasRole("operator")}>
           <div class="flex flex-wrap items-center gap-0.5 border border-zinc-800 bg-zinc-900/60 px-2 py-1.5">
             <Show when={!running() && !paused()}>
-              <Btn loading={isP("start")} onClick={() => void act("start")}>▶ 启动</Btn>
+              <Btn loading={isP("start")} onClick={() => void act("start")}>▶ {t("common.action.start")}</Btn>
             </Show>
             <Show when={paused()}>
-              <Btn loading={isP("unpause")} onClick={() => void act("unpause")}>▶ 恢复运行</Btn>
+              <Btn loading={isP("unpause")} onClick={() => void act("unpause")}>▶ {t("container.common.resume")}</Btn>
             </Show>
             <Show when={running()}>
-              <Btn loading={isP("stop")} onClick={() => void act("stop")}>■ 停止</Btn>
-              <Btn loading={isP("pause")} onClick={() => void act("pause")}>⏸ 暂停</Btn>
+              <Btn loading={isP("stop")} onClick={() => void act("stop")}>■ {t("common.action.stop")}</Btn>
+              <Btn loading={isP("pause")} onClick={() => void act("pause")}>⏸ {t("common.action.pause")}</Btn>
             </Show>
-            <Btn loading={isP("restart")} onClick={() => void act("restart")}>↺ 重启</Btn>
-            <Btn loading={isP("kill")} danger onClick={() => void act("kill")}>✕ 强制关闭</Btn>
+            <Btn loading={isP("restart")} onClick={() => void act("restart")}>↺ {t("common.action.restart")}</Btn>
+            <Btn loading={isP("kill")} danger onClick={() => void act("kill")}>✕ {t("common.action.kill")}</Btn>
             <span class="mx-0.5 text-zinc-600">│</span>
             <Btn onClick={() => {
               window.open(`/api/containers/${id()}/export?token=${encodeURIComponent(getToken() ?? "")}`, "_blank");
-            }}>↓ 导出 tar</Btn>
+            }}>↓ {t("container.detail.exportTar")}</Btn>
             <Btn
               accent={isUpgradable(update())}
-              title={isUpgradable(update()) ? "有新镜像可升级" : undefined}
+              title={isUpgradable(update()) ? t("container.detail.upgradeAvailable") : undefined}
               onClick={() => setUpgradeTargets([{ id: id(), name: name(), imageId: inspect()?.Image, image: imageRef(), source: imageSource(), labels: cfg().Labels }])}
-            >↑ 升级</Btn>
+            >↑ {t("common.action.upgrade")}</Btn>
             {/* Compose-managed containers are updated through their project. */}
             <Show when={!cfg().Labels?.[LABEL_PROJECT]}>
-              <Btn title="定时检查镜像更新，可自动升级" onClick={() => setAutoTarget(name())}>↻ 自动升级</Btn>
+              <Btn title={t("container.detail.autoUpdateTitle")} onClick={() => setAutoTarget(name())}>↻ {t("container.detail.autoUpdate")}</Btn>
             </Show>
             <Btn onClick={() => void openCmdModal()}>
               <span class="inline-flex items-center gap-1"><ComposeIcon size={14} /> Run/Compose</span>
             </Btn>
             <Show when={running()}>
-              <Btn onClick={() => setConsoleTarget({ id: id(), name: name() })}>&gt;_ 控制台</Btn>
+              <Btn onClick={() => setConsoleTarget({ id: id(), name: name() })}>&gt;_ {t("container.common.console")}</Btn>
             </Show>
             <span class="mx-0.5 text-zinc-600">│</span>
-            <Btn danger loading={isP("delete")} onClick={() => void remove()}>⊖ 移除</Btn>
+            <Btn danger loading={isP("delete")} onClick={() => void remove()}>⊖ {t("common.action.remove")}</Btn>
           </div>
         </Show>
       </Show>
 
       {/* ── Tabs ────────────────────────────────────────────────────────────── */}
       <Tabs
-        tabs={TABS.map((t) => ({ key: t.key, label: t.label, disabled: !!t.requiresRunning && state() !== "running" }))}
+        tabs={TABS.map((x) => ({ key: x.key, label: tabLabel(x.key), disabled: !!x.requiresRunning && state() !== "running" }))}
         active={tab()}
         onChange={setTab}
       />
@@ -422,29 +426,29 @@ export const ContainerDetailPage: Component = () => {
         <div class="max-w-2xl">
           <dl class="space-y-0.5">
             {/* ── Single-value rows ── */}
-            <Sec noLine>标识</Sec>
-            <EditableKV k="名称" value={name()} onSave={saveName} />
+            <Sec noLine>{t("container.detail.sec.identity")}</Sec>
+            <EditableKV k={t("common.field.name")} value={name()} onSave={saveName} />
             <KV k="ID"><span class="select-all break-all">{id()}</span></KV>
             <Show when={cfg().Labels?.[LABEL_PROJECT]}>
               <KV k="Compose"><ComposeLink labels={cfg().Labels} /></KV>
             </Show>
-            <KV k="镜像">
+            <KV k={t("container.detail.kv.image")}>
               <ImageLink wrap full id={inspect()?.Image} label={imageRef() || displayImage(cfg().Image, cfg().Labels)} source={imageSource()} />
             </KV>
-            <KV k="状态">
-              <span class={STATE_COLOR[state()] ?? "text-zinc-300"}>{STATE_ZH[state()] ?? state()}</span>
+            <KV k={t("common.field.status")}>
+              <span class={STATE_COLOR[state()] ?? "text-zinc-300"}>{stateLabel(state())}</span>
               <Show when={running() && inspect()?.State?.StartedAt}>
                 <span class="ml-2 text-zinc-500">· {fmtSince(inspect()?.State?.StartedAt, now())}</span>
               </Show>
               <Show when={!running() && state() === "exited" && inspect()?.State?.FinishedAt}>
-                <span class="ml-2 text-zinc-500">· {fmtSince(inspect()?.State?.FinishedAt, now(), "前")}</span>
+                <span class="ml-2 text-zinc-500">· {t("container.detail.ago", { time: fmtSince(inspect()?.State?.FinishedAt, now()) })}</span>
               </Show>
               <Show when={inspect()?.State?.Health?.Status}>
                 {(h) => <span class="ml-2 text-zinc-500">· {h()}</span>}
               </Show>
             </KV>
-            <KV k="创建时间">{fmtTime(Math.floor(new Date(inspect()?.Created ?? 0).getTime() / 1000))}</KV>
-            <KV k="重启策略">
+            <KV k={t("common.field.created")}>{fmtTime(Math.floor(new Date(inspect()?.Created ?? 0).getTime() / 1000))}</KV>
+            <KV k={t("container.detail.kv.restartPolicy")}>
               <select
                 class="bg-transparent font-mono text-xs text-zinc-200 outline-none cursor-pointer hover:text-zinc-100 appearance-none border-b border-dashed border-zinc-600 hover:border-zinc-400 transition-colors"
                 value={host()?.RestartPolicy?.Name ?? "no"}
@@ -456,15 +460,15 @@ export const ContainerDetailPage: Component = () => {
                 <option value="on-failure">on-failure</option>
               </select>
             </KV>
-            <KV k="主机名">{cfg().Hostname || <span class="text-zinc-600">—</span>}</KV>
+            <KV k={t("container.detail.kv.hostname")}>{cfg().Hostname || <span class="text-zinc-600">—</span>}</KV>
             <Show when={(host()?.Dns ?? []).length > 0}>
               <KV k="DNS">{(host().Dns as string[]).join(", ")}</KV>
             </Show>
             <Show when={cfg().User}>
-              <KV k="用户">{cfg().User}</KV>
+              <KV k={t("container.detail.kv.user")}>{cfg().User}</KV>
             </Show>
             <Show when={cfg().WorkingDir}>
-              <KV k="工作目录">{cfg().WorkingDir}</KV>
+              <KV k={t("container.detail.kv.workdir")}>{cfg().WorkingDir}</KV>
             </Show>
             <Show when={(cfg().Cmd ?? []).length > 0}>
               <KV k="CMD">{(cfg().Cmd as string[]).join(" ")}</KV>
@@ -473,54 +477,54 @@ export const ContainerDetailPage: Component = () => {
               <KV k="ENTRYPOINT">{(cfg().Entrypoint as string[]).join(" ")}</KV>
             </Show>
 
-            <Sec>资源</Sec>
+            <Sec>{t("container.detail.sec.resources")}</Sec>
             <Show
               when={hasRole("operator") || host()?.Memory > 0 || host()?.CpuQuota > 0 || host()?.CpuShares > 0}
-              fallback={<KV k="资源限制"><span class="text-zinc-500">全部无限制</span></KV>}
+              fallback={<KV k={t("container.detail.kv.limits")}><span class="text-zinc-500">{t("container.detail.unlimitedAll")}</span></KV>}
             >
-              <EditableKV k="内存 (MB)" clearable
+              <EditableKV k={t("container.detail.kv.memory")} clearable
                 value={host()?.Memory > 0 ? `${Math.round(host().Memory / 1024 / 1024)}` : ""}
-                placeholder="无限制"
+                placeholder={t("container.detail.unlimited")}
                 type="number"
-                title="容器可使用的最大内存（MB）。超出后进程会被 OOM 强制终制。×清除=同时重置 Swap 为无限制"
+                title={t("container.detail.tip.memory")}
                 onSave={(v) => {
                   const patch: Record<string, unknown> = { Memory: v ? Number(v) * 1024 * 1024 : -1 };
                   if (!v) patch.MemorySwap = -1; // clearing memory must also clear swap (kernel constraint)
                   return saveResources(patch);
                 }}
               />
-              <EditableKV k="内存+Swap (MB)" clearable
+              <EditableKV k={t("container.detail.kv.memorySwap")} clearable
                 value={host()?.MemorySwap > 0 ? `${Math.round(host().MemorySwap / 1024 / 1024)}` : ""}
-                placeholder="默认 (2×内存)"
+                placeholder={t("container.detail.swapDefault")}
                 type="number"
-                title="内存+Swap 合计上限（MB），需大于内存限制。-1=无限 Swap。×清除=无限制"
+                title={t("container.detail.tip.memorySwap")}
                 onSave={(v) => saveResources({ MemorySwap: v ? (Number(v) === -1 ? -1 : Number(v) * 1024 * 1024) : -1 })}
               />
               <EditableKV k="CPU Quota (μs)" clearable
                 value={host()?.CpuQuota > 0 ? String(host().CpuQuota) : ""}
-                placeholder="无限制"
+                placeholder={t("container.detail.unlimited")}
                 type="number"
-                title="每个调度周期内容器最多使用的 CPU 时间（微秒）。如 50000 / 100000 Period = 50% CPU。×清除=无限制"
+                title={t("container.detail.tip.cpuQuota")}
                 onSave={(v) => saveResources({ CpuQuota: v ? Number(v) : -1 })}
               />
               <EditableKV k="CPU Period (μs)" clearable
                 value={host()?.CpuPeriod > 0 ? String(host().CpuPeriod) : ""}
                 placeholder="100000"
                 type="number"
-                title="CPU 调度周期长度（微秒），默认 100000（100ms）。×清除=默认值"
+                title={t("container.detail.tip.cpuPeriod")}
                 onSave={(v) => saveResources({ CpuPeriod: v ? Number(v) : 100000 })}
               />
-              <EditableKV k="CPU 权重" clearable
+              <EditableKV k={t("container.detail.kv.cpuShares")} clearable
                 value={host()?.CpuShares > 0 ? String(host().CpuShares) : ""}
                 placeholder="1024"
                 type="number"
-                title="相对 CPU 权重，默认 1024。多容器竞争时，权重越高分得越多 CPU 时间。×清除=默认"
+                title={t("container.detail.tip.cpuShares")}
                 onSave={(v) => saveResources({ CpuShares: v ? Number(v) : 1024 })}
               />
             </Show>
             {/* ── List sections at bottom: 挂载 > 端口 > 网络 > 环境变量 > CAP > Devices > Sysctls > ExtraHosts > 标签 ── */}
             <Show when={(inspect()?.Mounts ?? []).length > 0}>
-              <Sec>挂载</Sec>
+              <Sec>{t("container.detail.sec.mounts")}</Sec>
               <div class="space-y-px pb-1 sm:pl-[7.75rem] font-mono text-xs">
                 <For each={inspect()?.Mounts ?? []}>
                   {(m: any) => (
@@ -541,7 +545,7 @@ export const ContainerDetailPage: Component = () => {
             </Show>
 
             <Show when={Object.keys(host()?.PortBindings ?? {}).length > 0}>
-              <Sec>端口</Sec>
+              <Sec>{t("container.detail.sec.ports")}</Sec>
               <div class="space-y-px pb-1 sm:pl-[7.75rem] font-mono text-xs">
                 <For each={Object.entries(host()?.PortBindings ?? {})}>
                   {([cPort, bindings]) => (
@@ -563,13 +567,13 @@ export const ContainerDetailPage: Component = () => {
               </div>
             </Show>
 
-            <Sec>网络</Sec>
+            <Sec>{t("container.detail.sec.network")}</Sec>
             <div class="space-y-px pb-1 sm:pl-[7.75rem] font-mono text-xs">
               <Show when={sharedNetTarget()}>
                 {(target) => (
                   <div class="flex flex-wrap items-baseline gap-x-2 break-all">
-                    <span class="text-zinc-500">模式:</span>
-                    <span class="text-zinc-300">共享容器网络</span>
+                    <span class="text-zinc-500">{t("container.detail.netMode")}</span>
+                    <span class="text-zinc-300">{t("container.detail.sharedNet")}</span>
                     <A class="text-zinc-300 hover:text-indigo-400 transition-colors" href={`/containers/${target()}`}>{inspect()?.NetworkContainerName || target().slice(0, 12)}</A>
                   </div>
                 )}
@@ -580,7 +584,7 @@ export const ContainerDetailPage: Component = () => {
                     <span class="text-zinc-500">{netName}:</span>
                     <span class="text-zinc-300">{net.IPAddress || "—"}</span>
                     <Show when={hasRole("operator")}>
-                      <button class="text-[11px] text-zinc-500 hover:text-red-500 transition-colors" onClick={() => void doDisconnectNet(netName)}>断开</button>
+                      <button class="text-[11px] text-zinc-500 hover:text-red-500 transition-colors" onClick={() => void doDisconnectNet(netName)}>{t("container.detail.disconnect")}</button>
                     </Show>
                   </div>
                 )}
@@ -589,12 +593,12 @@ export const ContainerDetailPage: Component = () => {
                 <button
                   class="text-[11px] text-zinc-500 hover:text-zinc-200 transition-colors"
                   onClick={() => setNetDlg(true)}
-                >+ 新连接</button>
+                >{t("container.detail.newConnection")}</button>
               </Show>
             </div>
 
             {/* ── Network connect dialog ── */}
-            <Modal open={netDlg()} onClose={() => setNetDlg(false)} title="连接到网络">
+            <Modal open={netDlg()} onClose={() => setNetDlg(false)} title={t("container.detail.connectTitle")}>
               {(() => {
                 const connected = () => new Set(Object.keys(inspect()?.NetworkSettings?.Networks ?? {}));
                 const available = () => (settled(networks) ?? []).filter(
@@ -602,7 +606,7 @@ export const ContainerDetailPage: Component = () => {
                 );
                 return (
                   <>
-                    <Show when={available().length > 0} fallback={<p class="text-xs text-zinc-500">无可用网络</p>}>
+                    <Show when={available().length > 0} fallback={<p class="text-xs text-zinc-500">{t("container.detail.noNetworks")}</p>}>
                       <div class="flex flex-wrap gap-1.5">
                         <For each={available()}>
                           {(n) => <Button onClick={() => { void doConnectNet(n.Name); setNetDlg(false); }}>{n.Name}</Button>}
@@ -610,7 +614,7 @@ export const ContainerDetailPage: Component = () => {
                       </div>
                     </Show>
                     <div class="mt-5 flex justify-end">
-                      <Button onClick={() => setNetDlg(false)}>取消</Button>
+                      <Button onClick={() => setNetDlg(false)}>{t("common.action.cancel")}</Button>
                     </div>
                   </>
                 );
@@ -618,7 +622,7 @@ export const ContainerDetailPage: Component = () => {
             </Modal>
 
             <Show when={(cfg().Env ?? []).length > 0}>
-              <Sec>环境变量</Sec>
+              <Sec>{t("container.detail.sec.env")}</Sec>
               <div class="space-y-px pb-1 sm:pl-[7.75rem] font-mono text-xs">
                 <For each={cfg().Env as string[]}>
                   {(e) => {
@@ -656,7 +660,7 @@ export const ContainerDetailPage: Component = () => {
             </Show>
 
             <Show when={(host()?.Devices ?? []).length > 0}>
-              <Sec>设备</Sec>
+              <Sec>{t("container.detail.sec.devices")}</Sec>
               <div class="space-y-px pb-1 sm:pl-[7.75rem] font-mono text-xs">
                 <For each={host().Devices as any[]}>
                   {(d) => (
@@ -698,7 +702,7 @@ export const ContainerDetailPage: Component = () => {
             </Show>
 
             <Show when={Object.entries(cfg()?.Labels ?? {}).filter(([k]) => !k.startsWith("com.docker.compose.")).length > 0}>
-              <Sec>标签</Sec>
+              <Sec>{t("container.detail.sec.labels")}</Sec>
               <div class="space-y-px pb-1 sm:pl-[7.75rem] font-mono text-xs">
                 <For each={Object.entries(cfg().Labels ?? {}).filter(([k]) => !k.startsWith("com.docker.compose."))}>
                   {([k, v]) => (

@@ -15,18 +15,19 @@ import { inspectToRunCmd, displayImage } from "../../api/inspect";
 import { RegisterComposeModal } from "../compose/RegisterComposeModal";
 import type { ImageSummary, NetworkSummary, ContainerSummary, Template } from "../../types";
 import { settled } from "../../stores/resource";
+import { errorText, t, T } from "../../i18n";
 
 type Tab = "form" | "cmd";
 
-const RESTART_OPTS = [
-  { value: "", label: "不重启" },
+const restartOpts = () => [
+  { value: "", label: t("container.create.restartNo") },
   { value: "always", label: "always" },
   { value: "unless-stopped", label: "unless-stopped" },
   { value: "on-failure", label: "on-failure" },
 ];
 
-const PULL_OPTS = [
-  { value: "", label: "默认（missing）" },
+const pullOpts = () => [
+  { value: "", label: t("container.create.pullDefault") },
   { value: "always", label: "always" },
   { value: "missing", label: "missing" },
   { value: "never", label: "never" },
@@ -156,7 +157,7 @@ export const CreateContainerModal: Component<{
   const imageOptions = () =>
     (settled(allImages) ?? []).flatMap((img) => img.RepoTags ?? []).filter(Boolean);
   const networkOptions = () => [
-    { value: "", label: "默认 (bridge)" },
+    { value: "", label: t("container.create.networkDefault") },
     { value: "host", label: "host" },
     { value: "none", label: "none" },
     ...(settled(networks) ?? []).map((n) => ({ value: n.Name, label: n.Name })),
@@ -179,13 +180,15 @@ export const CreateContainerModal: Component<{
     const invalid = validateForm(form());
     if (invalid.length) { toast.error(invalid.join("\n")); return; }
     const image = form().image.trim();
-    const title = `创建 ${form().name || image}`;
+    const shown = form().name || image;
+    const title = () => t("container.create.task", { name: shown });
     const body = formToPayload(form());
     if (isBrowserDownload(pull.value)) {
       if (!browserWorkerReady(pull.value)) return;
-      const spec = browserPullSpec(title, image, form().name ? `container:${form().name}` : `container:${image}`, pull.value);
+      const spec = browserPullSpec(title(), image, form().name ? `container:${form().name}` : `container:${image}`, pull.value);
       enqueue({
         ...spec,
+        title,
         body: { ...body, ...(pull.value.platform.trim() ? { platform: pull.value.platform.trim() } : {}) },
         meta: { ...spec.meta, type: "browser-pull-action", action: "create" },
       });
@@ -211,7 +214,7 @@ export const CreateContainerModal: Component<{
     setLiveRun(cmd);
     const partial = parseRunIntoForm(cmd);
     setForm((f) => ({ ...f, ...partial }));
-    toast.success("模板已加载");
+    toast.success(() => t("container.create.templateLoaded"));
   };
 
   const loadFromContainer = async (id: string) => {
@@ -228,9 +231,9 @@ export const CreateContainerModal: Component<{
       setRunCmd(cmd);
       setLiveRun(cmd);
       setTab("cmd");
-      toast.success("已加载 Run 命令，确认后点击创建");
+      toast.success(() => t("container.create.runLoaded"));
     } catch (e) {
-      toast.error("读取容器信息失败: " + (e as Error).message);
+      toast.error(t("container.create.readFailed", { error: errorText(e) }));
     }
   };
 
@@ -241,22 +244,22 @@ export const CreateContainerModal: Component<{
     const name = tplName().trim();
     if (!name) return;
     try {
-      await queued(`保存模板 ${name}`, "POST", "/api/templates", { name, cmd: getCurrentRun() });
-      toast.success(`模板 "${name}" 已保存`);
+      await queued(() => t("container.create.saveTemplateTask", { name }), "POST", "/api/templates", { name, cmd: getCurrentRun() });
+      toast.success(() => t("container.create.templateSaved", { name }));
       setTplName("");
       setSavingTpl(false);
       refetchTpls();
     } catch (e) {
-      toast.error((e as Error).message);
+      toast.error(errorText(e));
     }
   };
 
   const deleteTemplate = async (id: string) => {
     try {
-      await queued("删除模板", "DELETE", `/api/templates/${id}`);
+      await queued(() => t("container.create.deleteTemplateTask"), "DELETE", `/api/templates/${id}`);
       refetchTpls();
     } catch (e) {
-      toast.error((e as Error).message);
+      toast.error(errorText(e));
     }
   };
 
@@ -334,7 +337,7 @@ export const CreateContainerModal: Component<{
     <>
     {/* Hidden (not unmounted — state must survive) while the register-compose
         modal is up, so the two don't visually stack on top of each other. */}
-    <Modal open={props.open && !showRegister()} onClose={closeModal} title="新建容器" wide noBackdropClose>
+    <Modal open={props.open && !showRegister()} onClose={closeModal} title={t("container.create.title")} wide noBackdropClose>
 
       {/* ── Quick selectors ────────────────────────────────────────────────── */}
       <div class={`mb-3 flex flex-wrap gap-2${props.initialRun ? " hidden" : ""}`}>
@@ -347,13 +350,13 @@ export const CreateContainerModal: Component<{
             onChange={(e) => {
               const id = e.currentTarget.value;
               setSelectedTplId(id);
-              const tpl = (settled(templates) ?? []).find((t) => t.id === id);
+              const tpl = (settled(templates) ?? []).find((x) => x.id === id);
               if (tpl) loadTemplate(tpl.cmd);
             }}
           >
-            <option value="">选择模板…</option>
+            <option value="">{t("container.create.pickTemplate")}</option>
             <For each={settled(templates) ?? []}>
-              {(t) => <option value={t.id}>{t.name}</option>}
+              {(tpl) => <option value={tpl.id}>{tpl.name}</option>}
             </For>
           </select>
           <span class="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-xs text-zinc-500">▾</span>
@@ -361,15 +364,15 @@ export const CreateContainerModal: Component<{
           <Show when={(settled(templates) ?? []).length > 0}>
             <details class="relative shrink-0">
               <summary class="cursor-pointer border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-500 hover:text-zinc-200 list-none">
-                管理
+                {t("container.create.manage")}
               </summary>
               <div class="absolute right-0 z-10 mt-1 w-52 border border-zinc-700 bg-zinc-950 p-2 shadow-2xl">
                 <For each={settled(templates) ?? []}>
-                  {(t) => (
+                  {(tpl) => (
                     <div class="flex items-center justify-between py-1 text-xs">
-                      <span class="truncate text-zinc-300">{t.name}</span>
+                      <span class="truncate text-zinc-300">{tpl.name}</span>
                       <button class="ml-2 shrink-0 text-red-400 hover:text-red-300"
-                        onClick={() => void deleteTemplate(t.id)}>删除</button>
+                        onClick={() => void deleteTemplate(tpl.id)}>{t("common.action.delete")}</button>
                     </div>
                   )}
                 </For>
@@ -389,7 +392,7 @@ export const CreateContainerModal: Component<{
               if (id) void loadFromContainer(id);
             }}
           >
-            <option value="">从现有容器复制…</option>
+            <option value="">{t("container.create.cloneFrom")}</option>
             <For each={settled(containers) ?? []}>
               {(c) => (
                 <option value={c.Id}>
@@ -405,7 +408,7 @@ export const CreateContainerModal: Component<{
       {/* ── Tabs — 表单 hidden once the content describes >1 service ────── */}
       <div class="mb-4">
         <Tabs
-          tabs={isMulti() ? [{ key: "cmd", label: "命令行 / Compose" }] : [{ key: "form", label: "表单" }, { key: "cmd", label: "命令行 / Compose" }]}
+          tabs={isMulti() ? [{ key: "cmd", label: t("container.create.tabCmd") }] : [{ key: "form", label: t("container.create.tabForm") }, { key: "cmd", label: t("container.create.tabCmd") }]}
           active={tab()}
           onChange={switchTab}
         />
@@ -415,7 +418,7 @@ export const CreateContainerModal: Component<{
         {/* Pull mode is global (remembered in this browser); collapsed by default, summary shows the current mode. */}
         <details class="mb-3">
           <summary class="cursor-pointer select-none py-1 text-xs text-zinc-500 hover:text-zinc-300">
-            拉取代理：<span class="text-zinc-300">{pullModeLabel(pull.value)}</span>
+            <T k="container.create.pullProxy" slots={{ mode: <span class="text-zinc-300">{pullModeLabel(pull.value)}</span> }} />
           </summary>
           <PullOptions options={pull} showPlatform allowBrowser images={[form().image]} />
         </details>
@@ -424,7 +427,7 @@ export const CreateContainerModal: Component<{
       {/* ── Save template bar ─────────────────────────────────────────────── */}
       <Show when={savingTpl()}>
         <div class="mb-3 flex items-center gap-2 border border-zinc-200 bg-zinc-50 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-800/40">
-          <span class="text-xs text-zinc-400">模板名称：</span>
+          <span class="text-xs text-zinc-400">{t("container.create.templateName")}</span>
           <input
             class="flex-1 border border-zinc-700 bg-zinc-800 px-2 py-1 text-sm outline-none"
             placeholder="my-nginx"
@@ -433,8 +436,8 @@ export const CreateContainerModal: Component<{
             onKeyDown={(e) => { if (e.key === "Enter") void saveTemplate(); if (e.key === "Escape") setSavingTpl(false); }}
             ref={(el) => setTimeout(() => el?.focus(), 50)}
           />
-          <Button variant="primary" onClick={() => void saveTemplate()}>保存</Button>
-          <Button onClick={() => setSavingTpl(false)}>取消</Button>
+          <Button variant="primary" onClick={() => void saveTemplate()}>{t("common.action.save")}</Button>
+          <Button onClick={() => setSavingTpl(false)}>{t("common.action.cancel")}</Button>
         </div>
       </Show>
 
@@ -443,11 +446,11 @@ export const CreateContainerModal: Component<{
         <div class="space-y-4">
 
           {/* 基本 */}
-          <SectionLabel>基本</SectionLabel>
+          <SectionLabel>{t("container.create.sec.basic")}</SectionLabel>
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {inp("容器名称", "name", "my-container", "容器的唯一标识名称，对应 --name")}
+            {inp(t("container.create.field.name"), "name", "my-container", t("container.create.tip.name"))}
             <label class="block">
-              <span class="mb-1 block text-xs text-zinc-500 cursor-help" title="容器使用的 Docker 镜像，格式：名称:标签，如 nginx:latest">镜像</span>
+              <span class="mb-1 block text-xs text-zinc-500 cursor-help" title={t("container.create.tip.image")}>{t("container.create.field.image")}</span>
               <input
                 list="phyless-image-list"
                 class={fieldCls}
@@ -461,62 +464,62 @@ export const CreateContainerModal: Component<{
             </label>
           </div>
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {rg("重启策略", "restart_policy", RESTART_OPTS, "容器退出后的重启行为：no/always/unless-stopped/on-failure")}
-            {rg("拉取策略", "pull_policy", PULL_OPTS, "创建前是否拉取镜像：默认同 missing（本地没有才拉取）/always（总是拉取最新）/never（只用本地）")}
+            {rg(t("container.create.field.restart"), "restart_policy", restartOpts(), t("container.create.tip.restart"))}
+            {rg(t("container.create.field.pull"), "pull_policy", pullOpts(), t("container.create.tip.pull"))}
           </div>
           <div>
-            <span class="mb-1 block text-xs text-zinc-500 cursor-help" title="额外的运行时标志，控制 stdin/tty/权限等行为">运行标志</span>
+            <span class="mb-1 block text-xs text-zinc-500 cursor-help" title={t("container.create.tip.flags")}>{t("container.create.field.flags")}</span>
             <div class="flex flex-wrap gap-1">
-              {tog("-i 交互", "interactive")}
+              {tog(t("container.create.flag.interactive"), "interactive")}
               {tog("-t TTY", "tty")}
-              {tog("--rm 退出删除", "auto_remove")}
-              {tog("--init 信号代理", "init")}
-              {tog("禁用健康检查", "no_healthcheck")}
-              {tog("-P 暴露端口", "publish_all")}
-              {tog("--read-only 只读", "readonly_rootfs")}
-              {tog("--privileged 特权", "privileged", true)}
+              {tog(t("container.create.flag.autoRemove"), "auto_remove")}
+              {tog(t("container.create.flag.init"), "init")}
+              {tog(t("container.create.flag.noHealthcheck"), "no_healthcheck")}
+              {tog(t("container.create.flag.publishAll"), "publish_all")}
+              {tog(t("container.create.flag.readOnly"), "readonly_rootfs")}
+              {tog(t("container.create.flag.privileged"), "privileged", true)}
             </div>
           </div>
-          {ta("启动命令 (逗号分隔参数)", "cmd", "nginx,-g,daemon off;", "覆盖镜像默认 CMD，多个参数用逗号分隔")}
+          {ta(t("container.create.field.cmd"), "cmd", "nginx,-g,daemon off;", t("container.create.tip.cmd"))}
 
           {/* 网络 & 端口 */}
-          <SectionLabel>网络 & 端口</SectionLabel>
+          <SectionLabel>{t("container.create.sec.network")}</SectionLabel>
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {sel("网络", "network_mode", networkOptions(), "容器网络模式：bridge/host/none 或自定义网络名")}
-            {ta("端口映射 (-p)", "ports", "8080:80\n443:443/tcp", "宿主机端口:容器端口，每行一条。格式：[IP:]主机端口:容器端口[/协议]")}
+            {sel(t("container.create.field.network"), "network_mode", networkOptions(), t("container.create.tip.network"))}
+            {ta(t("container.create.field.ports"), "ports", "8080:80\n443:443/tcp", t("container.create.tip.ports"))}
           </div>
           {/* 存储 & 环境 */}
-          <SectionLabel>存储 & 环境</SectionLabel>
+          <SectionLabel>{t("container.create.sec.storage")}</SectionLabel>
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {ta("挂载 (-v)", "binds", "/data:/data\n/etc/localtime:/etc/localtime:ro", "主机路径:容器路径[:mode]，每行一条。mode 可为 ro/rw/z/Z 等")}
-            {ta("环境变量 (-e)", "env", "TZ=Asia/Shanghai\nDEBUG=false", "KEY=value 格式，每行一条，对应 -e 参数")}
+            {ta(t("container.create.field.binds"), "binds", "/data:/data\n/etc/localtime:/etc/localtime:ro", t("container.create.tip.binds"))}
+            {ta(t("container.create.field.env"), "env", "TZ=Asia/Shanghai\nDEBUG=false", t("container.create.tip.env"))}
           </div>
 
           {/* 高级 */}
           <details>
             <summary class="cursor-pointer text-xs text-zinc-500 hover:text-zinc-300 select-none py-1">
-              高级选项
+              {t("container.create.advanced")}
             </summary>
             <div class="mt-3 space-y-3">
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {inp("用户 (-u)", "user", "1000 或 www-data", "运行容器进程的用户/UID，对应 -u。如 1000、www-data、1000:1000")}
-                {inp("主机名", "hostname", "留空使用容器 ID", "容器的主机名，对应 -h。留空时 Docker 用容器 ID 前 12 位")}
+                {inp(t("container.create.field.user"), "user", t("container.create.ph.user"), t("container.create.tip.user"))}
+                {inp(t("container.create.field.hostname"), "hostname", t("container.create.ph.hostname"), t("container.create.tip.hostname"))}
               </div>
-              {inp("工作目录", "working_dir", "/app", "容器进程的初始工作目录，对应 -w / --workdir")}
+              {inp(t("container.create.field.workdir"), "working_dir", "/app", t("container.create.tip.workdir"))}
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {ta("DNS (--dns)", "dns", "8.8.8.8\n1.1.1.1", "自定义 DNS 服务器，每行一条，对应 --dns")}
-                {ta("设备 (--device)", "devices", "/dev/snd:/dev/snd", "映射宿主机设备到容器，格式：/dev/host:/dev/container[:权限]，对应 --device")}
+                {ta("DNS (--dns)", "dns", "8.8.8.8\n1.1.1.1", t("container.create.tip.dns"))}
+                {ta(t("container.create.field.devices"), "devices", "/dev/snd:/dev/snd", t("container.create.tip.devices"))}
               </div>
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {ta("tmpfs (--tmpfs)", "tmpfs", "/run:size=64m\n/tmp", "在内存中挂载 tmpfs，格式：/路径[:选项]，如 /run:size=64m,uid=1000")}
-                {ta("Sysctls", "sysctls", "net.core.somaxconn=1024", "内核参数，格式：key=value，每行一条。对应 --sysctl")}
+                {ta("tmpfs (--tmpfs)", "tmpfs", "/run:size=64m\n/tmp", t("container.create.tip.tmpfs"))}
+                {ta("Sysctls", "sysctls", "net.core.somaxconn=1024", t("container.create.tip.sysctls"))}
               </div>
 
               {/* Cap Add + Cap Drop — single-row combo: text input + dropdown picker */}
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {/* Cap Add */}
                 <div>
-                  <span class="mb-1 block text-xs text-zinc-500 cursor-help" title="添加 Linux Capabilities，逗号分隔。如 NET_ADMIN,SYS_PTRACE。点击 ▾ 可选择">Cap Add (--cap-add)</span>
+                  <span class="mb-1 block text-xs text-zinc-500 cursor-help" title={t("container.create.tip.capAdd")}>Cap Add (--cap-add)</span>
                   <div class="relative" ref={capAddRef!}>
                     <div class="flex">
                       <input
@@ -543,7 +546,7 @@ export const CreateContainerModal: Component<{
 
                 {/* Cap Drop */}
                 <div>
-                  <span class="mb-1 block text-xs text-zinc-500 cursor-help" title="移除 Linux Capabilities，逗号分隔。如 NET_RAW,SETUID。点击 ▾ 可选择">Cap Drop (--cap-drop)</span>
+                  <span class="mb-1 block text-xs text-zinc-500 cursor-help" title={t("container.create.tip.capDrop")}>Cap Drop (--cap-drop)</span>
                   <div class="relative" ref={capDropRef!}>
                     <div class="flex">
                       <input
@@ -570,29 +573,29 @@ export const CreateContainerModal: Component<{
               </div>
 
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {ta("标签 (--label)", "labels", "team=infra\nenv=prod", "容器元数据标签，格式：key=value，每行一条，对应 --label")}
+                {ta(t("container.create.field.labels"), "labels", "team=infra\nenv=prod", t("container.create.tip.labels"))}
               </div>
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                {inp("内存上限 (MB)", "memory", "256", "容器可使用的最大内存（MB）。超出后进程会被 OOM 强制终止")}
-                {inp("内存+Swap (MB)", "memory_swap", "512 或 -1", "内存+Swap 合计上限（MB），需大于内存上限。留空=默认(2×内存)，设 -1 表示 Swap 无限")}
-                {inp("CPU 权重", "cpu_shares", "1024", "相对 CPU 权重，默认 1024。多容器竞争时，权重越高分得越多 CPU 时间")}
+                {inp(t("container.create.field.memory"), "memory", "256", t("container.create.tip.memory"))}
+                {inp(t("container.create.field.memorySwap"), "memory_swap", t("container.create.ph.memorySwap"), t("container.create.tip.memorySwap"))}
+                {inp(t("container.create.field.cpuShares"), "cpu_shares", "1024", t("container.create.tip.cpuShares"))}
               </div>
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {inp("CPU Quota (μs)", "cpu_quota", "50000", "每个调度周期内容器最多使用的 CPU 时间（微秒）。如 50000 / 100000 Period = 50% CPU")}
-                {inp("CPU Period (μs)", "cpu_period", "100000", "CPU 调度周期长度（微秒），默认 100000（100ms）。通常无需修改")}
+                {inp("CPU Quota (μs)", "cpu_quota", "50000", t("container.create.tip.cpuQuota"))}
+                {inp("CPU Period (μs)", "cpu_period", "100000", t("container.create.tip.cpuPeriod"))}
               </div>
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label class="block">
-                  <span class="mb-1 block text-xs text-zinc-500 cursor-help" title="日志收集驱动，默认 json-file。修改后需重建容器才生效">日志驱动 (--log-driver)</span>
+                  <span class="mb-1 block text-xs text-zinc-500 cursor-help" title={t("container.create.tip.logDriver")}>{t("container.create.field.logDriver")}</span>
                   <div class="relative">
                     <select class={selCls} value={form().log_driver}
                       onChange={(e) => set("log_driver", e.currentTarget.value)}>
-                      <For each={LOG_DRIVERS}>{(d) => <option value={d}>{d || "默认 (json-file)"}</option>}</For>
+                      <For each={LOG_DRIVERS}>{(d) => <option value={d}>{d || t("container.create.logDriverDefault")}</option>}</For>
                     </select>
                     {selArrow}
                   </div>
                 </label>
-                {ta("日志选项 (--log-opt)", "log_opts", "max-size=10m\nmax-file=3")}
+                {ta(t("container.create.field.logOpts"), "log_opts", "max-size=10m\nmax-file=3")}
               </div>
             </div>
           </details>
@@ -600,9 +603,9 @@ export const CreateContainerModal: Component<{
 
         {/* Form footer */}
         <div class="mt-5 flex items-center justify-end gap-2 border-t border-zinc-800 pt-4">
-          <Button onClick={() => setSavingTpl(true)}>存为模版</Button>
-          <Button onClick={closeModal}>取消</Button>
-          <Button variant="primary" onClick={submit}>创建容器</Button>
+          <Button onClick={() => setSavingTpl(true)}>{t("container.create.saveAsTemplate")}</Button>
+          <Button onClick={closeModal}>{t("common.action.cancel")}</Button>
+          <Button variant="primary" onClick={submit}>{t("container.create.submit")}</Button>
         </div>
       </Show>
 
@@ -617,29 +620,29 @@ export const CreateContainerModal: Component<{
                 setLiveCompose(s.compose);
                 setLiveError(s.error);
                 const copy = async (label: string, text: string) => {
-                  if (await copyToClipboard(text)) toast.success(`已复制${label}`);
-                  else toast.error(`复制${label}失败`);
+                  if (await copyToClipboard(text)) toast.success(() => t("container.create.copied", { what: label }));
+                  else toast.error(() => t("container.create.copyFailed", { what: label }));
                 };
                 return (
                   <div class="flex flex-wrap items-center justify-end gap-2">
-                    <Button onClick={() => setRunCmd(DEFAULT_RUN)}>清空</Button>
-                    <Button onClick={() => void copy("Run", s.run)}>复制 Run</Button>
-                    <Button onClick={() => void copy("Compose", s.compose)}>复制 Compose</Button>
+                    <Button onClick={() => setRunCmd(DEFAULT_RUN)}>{t("container.create.clear")}</Button>
+                    <Button onClick={() => void copy("Run", s.run)}>{t("container.create.copyRun")}</Button>
+                    <Button onClick={() => void copy("Compose", s.compose)}>{t("container.create.copyCompose")}</Button>
                   </div>
                 );
               }}
             />
           </div>
           <div class="mt-3 flex justify-end gap-2 border-t border-zinc-800 pt-3">
-            <Button onClick={() => setSavingTpl(true)}>存为模版</Button>
-            <Button onClick={closeModal}>取消</Button>
+            <Button onClick={() => setSavingTpl(true)}>{t("container.create.saveAsTemplate")}</Button>
+            <Button onClick={closeModal}>{t("common.action.cancel")}</Button>
             <Button
               variant="primary"
               onClick={() => {
-                if (liveError()) { toast.error(`命令有误，无法注册：${liveError()}`); return; }
+                if (liveError()) { toast.error(t("container.create.cmdInvalid", { error: liveError() })); return; }
                 setShowRegister(true);
               }}
-            >注册 Compose</Button>
+            >{t("container.create.register")}</Button>
             {/* "创建容器" only makes sense for a single service — POST
                 /api/containers creates exactly one container, it can't fan
                 out to N. For multiple services, 注册 Compose above is the
@@ -656,7 +659,7 @@ export const CreateContainerModal: Component<{
                   setForm({ ...emptyForm(), ...partial });
                   void submit();
                 }}
-              >创建容器</Button>
+              >{t("container.create.submit")}</Button>
             </Show>
           </div>
         </div>

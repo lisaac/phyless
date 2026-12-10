@@ -4,7 +4,7 @@ import { get } from "../../api/client";
 import { cpuPercent, memUsageMB, memLimitMB, networkBytes, networkRates, type NetworkSample } from "../../api/stats";
 import { Sparkline } from "./Sparkline";
 import { settled } from "../../stores/resource";
-import { fmt } from "../../i18n";
+import { fmt, t } from "../../i18n";
 
 export const ContainerStats: Component<{ id: string }> = (props) => {
   const [cpu, setCpu] = createSignal<number[]>([]);
@@ -39,7 +39,7 @@ export const ContainerStats: Component<{ id: string }> = (props) => {
           setCur({ cpu: c, memMB: m, memLimit: limit, rx: rates.rx, tx: rates.tx });
         } catch { /* malformed frame */ }
       },
-      onError: () => { if (current === connection) reportWSError("容器状态实时连接"); },
+      onError: () => { if (current === connection) reportWSError(t("container.stats.wsKind")); },
     });
     onCleanup(() => {
       socket.close();
@@ -60,25 +60,25 @@ export const ContainerStats: Component<{ id: string }> = (props) => {
         </div>
         <div>
           <div class="mb-1 text-xs text-zinc-500">
-            内存 <span class="text-zinc-200">{cur().memMB.toFixed(0)} MB</span>
+            {t("container.common.memory")} <span class="text-zinc-200">{cur().memMB.toFixed(0)} MB</span>
             <Show when={cur().memLimit > 0}><span class="text-zinc-500"> / {cur().memLimit.toFixed(0)} MB</span></Show>
           </div>
           <Sparkline data={mem()} color="#34d399" />
         </div>
         <div>
-          <div class="mb-1 text-xs text-zinc-500">网络↓ <span class="text-zinc-200">{fmt.bytes(cur().rx)}/s</span></div>
+          <div class="mb-1 text-xs text-zinc-500">{t("container.stats.netRx")} <span class="text-zinc-200">{fmt.bytes(cur().rx)}/s</span></div>
           <Sparkline data={rxArr()} color="#a78bfa" />
         </div>
         <div>
-          <div class="mb-1 text-xs text-zinc-500">网络↑ <span class="text-zinc-200">{fmt.bytes(cur().tx)}/s</span></div>
+          <div class="mb-1 text-xs text-zinc-500">{t("container.stats.netTx")} <span class="text-zinc-200">{fmt.bytes(cur().tx)}/s</span></div>
           <Sparkline data={txArr()} color="#f59e0b" />
         </div>
       </div>
 
       <div>
         <div class="mb-2 flex items-center gap-3">
-          <span class="text-xs text-zinc-500">进程列表</span>
-          <button class="text-[11px] text-zinc-400 hover:text-zinc-300" onClick={() => refetchProcs()}>刷新</button>
+          <span class="text-xs text-zinc-500">{t("container.stats.processes")}</span>
+          <button class="text-[11px] text-zinc-400 hover:text-zinc-300" onClick={() => refetchProcs()}>{t("common.action.refresh")}</button>
         </div>
         <Show when={settled(procs)}>
           {(p) => (
@@ -87,7 +87,7 @@ export const ContainerStats: Component<{ id: string }> = (props) => {
             <table class="w-full text-left">
               <thead>
                 <tr class="text-[11px] text-zinc-400">
-                  <For each={p().Titles}>{(t) => <th class="whitespace-nowrap pb-1 pr-4 font-normal">{t}</th>}</For>
+                  <For each={p().Titles}>{(title) => <th class="whitespace-nowrap pb-1 pr-4 font-normal">{title}</th>}</For>
                 </tr>
               </thead>
               <tbody>
@@ -108,7 +108,7 @@ export const ContainerStats: Component<{ id: string }> = (props) => {
           )}
         </Show>
         <Show when={!settled(procs) && !procs.loading}>
-          <p class="text-xs text-zinc-500">无法获取进程列表（容器可能已停止）</p>
+          <p class="text-xs text-zinc-500">{t("container.stats.noProcesses")}</p>
         </Show>
       </div>
     </div>

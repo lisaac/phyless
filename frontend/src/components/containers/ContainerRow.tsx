@@ -22,6 +22,7 @@ import { ContainerInfo, ImageLink } from "../shared/Inspect";
 import { SortHead, More, by, type SortState } from "../shared/ListView";
 import { stats, useContainerStats } from "../../stores/stats";
 import { ACTION_LINE, META_LINE as META, UsageLine } from "./UsageLine";
+import { t } from "../../i18n";
 
 // ponytail: one in-row navigation link look (name / ID / network) — dashed underline turns indigo on hover.
 // A text-decoration, not a border, so the link never makes its line taller than its neighbours.
@@ -124,7 +125,7 @@ export const ContainerRow: Component<{
   const download = createDownloadTask();
   onCleanup(() => download.cancel());
   const remove = async () => {
-    if (await confirmAction(`删除容器 ${name() || c().Id.slice(0, 8)}？`, { title: "删除容器", confirmText: "删除", danger: true })) {
+    if (await confirmAction(t("container.common.confirmDelete", { name: name() || c().Id.slice(0, 8) }), { title: t("container.common.deleteTitle"), confirmText: t("common.action.delete"), danger: true })) {
       void p.act(c().Id, "delete", name());
     }
   };
@@ -133,10 +134,10 @@ export const ContainerRow: Component<{
   // delete stay operator-only in the branches below.
   const viewBtns = () => (
     <>
-      <IBtn title="查看 Run/Compose 命令" onClick={() => p.onViewCmd({ id: c().Id, name: name() || c().Id.slice(0, 8) })}><ComposeIcon size={14} /></IBtn>
+      <IBtn title={t("container.row.viewCmd")} onClick={() => p.onViewCmd({ id: c().Id, name: name() || c().Id.slice(0, 8) })}><ComposeIcon size={14} /></IBtn>
       <IBtn title="inspect" onClick={() => setShowInspect(true)}><Ico path="M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM21 21l-4.35-4.35" /></IBtn>
       <Show when={running() && p.onConsole}>
-        <IBtn title="控制台" onClick={() => p.onConsole?.({ id: c().Id, name: name() || c().Id.slice(0, 8) })}>&gt;_</IBtn>
+        <IBtn title={t("container.common.console")} onClick={() => p.onConsole?.({ id: c().Id, name: name() || c().Id.slice(0, 8) })}>&gt;_</IBtn>
       </Show>
     </>
   );
@@ -153,7 +154,7 @@ export const ContainerRow: Component<{
           <a
             class={`max-w-[9rem] truncate font-medium text-zinc-200 ${NAV_LINK}`}
             href={`/containers/${c().Id}`}
-            title={`容器：${name() || "(unnamed)"}\n容器 ID：${c().Id}`}
+            title={t("container.row.nameTitle", { name: name() || "(unnamed)", id: c().Id })}
             onClick={goto(`/containers/${c().Id}`)}
           >
             {name() || <span class="text-zinc-400">(unnamed)</span>}
@@ -163,7 +164,7 @@ export const ContainerRow: Component<{
           <a
             class={`font-mono text-zinc-500 ${NAV_LINK}`}
             href={`/containers/${c().Id}`}
-            title={`容器 ID：${c().Id}`}
+            title={t("container.row.idTitle", { id: c().Id })}
             onClick={goto(`/containers/${c().Id}`)}
           >
             {c().Id.slice(0, 12)}
@@ -179,26 +180,26 @@ export const ContainerRow: Component<{
         </div>
         <div class={`text-zinc-400 ${META}`}>
           <ContainerStatus state={c().State} status={c().Status} />
-          {" · 创建 "}{fmtRelTime(c().Created)}
+          {" · "}{t("container.row.created", { time: fmtRelTime(c().Created) })}
         </div>
         <Show when={usage()}>{(u) => <UsageLine u={u()} class={META} />}</Show>
         <Show when={hasRole("operator")}>
           <div class={ACTION_LINE}>
             <Show when={!running() && !paused()}>
-              <IBtn title="启动" loading={p.isP(c().Id, "start")} onClick={() => void p.act(c().Id, "start", name())}>▶</IBtn>
+              <IBtn title={t("common.action.start")} loading={p.isP(c().Id, "start")} onClick={() => void p.act(c().Id, "start", name())}>▶</IBtn>
             </Show>
             <Show when={paused()}>
-              <IBtn title="恢复运行" loading={p.isP(c().Id, "unpause")} onClick={() => void p.act(c().Id, "unpause", name())}>▶</IBtn>
+              <IBtn title={t("container.common.resume")} loading={p.isP(c().Id, "unpause")} onClick={() => void p.act(c().Id, "unpause", name())}>▶</IBtn>
             </Show>
             <Show when={running()}>
-              <IBtn title="停止" loading={p.isP(c().Id, "stop")} onClick={() => void p.act(c().Id, "stop", name())}>■</IBtn>
-              <IBtn title="暂停" loading={p.isP(c().Id, "pause")} onClick={() => void p.act(c().Id, "pause", name())}>⏸</IBtn>
-              <IBtn title="重启" loading={p.isP(c().Id, "restart")} onClick={() => void p.act(c().Id, "restart", name())}>↺</IBtn>
+              <IBtn title={t("common.action.stop")} loading={p.isP(c().Id, "stop")} onClick={() => void p.act(c().Id, "stop", name())}>■</IBtn>
+              <IBtn title={t("common.action.pause")} loading={p.isP(c().Id, "pause")} onClick={() => void p.act(c().Id, "pause", name())}>⏸</IBtn>
+              <IBtn title={t("common.action.restart")} loading={p.isP(c().Id, "restart")} onClick={() => void p.act(c().Id, "restart", name())}>↺</IBtn>
             </Show>
 
             <Show when={p.onUpgrade}>
               <IBtn
-                title={isUpgradable(update()) ? "有新镜像：升级（拉取镜像并替换容器）" : "升级（拉取镜像并替换容器）"}
+                title={isUpgradable(update()) ? t("container.row.upgradeAvailable") : t("container.row.upgrade")}
                 accent={isUpgradable(update())}
                 onClick={() => p.onUpgrade?.(toUpgradeTarget(c()))}
               >↑</IBtn>
@@ -210,7 +211,7 @@ export const ContainerRow: Component<{
 
             <Show when={!running()}>
               <span class="mx-0.5 text-zinc-400">│</span>
-              <IBtn title="删除容器" danger loading={p.isP(c().Id, "delete")} onClick={() => void remove()}>⊖</IBtn>
+              <IBtn title={t("container.common.deleteTitle")} danger loading={p.isP(c().Id, "delete")} onClick={() => void remove()}>⊖</IBtn>
             </Show>
           </div>
         </Show>
@@ -233,7 +234,7 @@ export const ContainerRow: Component<{
                     <a
                       class={`inline-block max-w-full truncate align-top text-zinc-400 ${NAV_LINK}`}
                       href={`/networks?q=${encodeURIComponent(network.name)}`}
-                      title={`在网络列表中查看 ${network.name}`}
+                      title={t("container.row.networkLink", { name: network.name })}
                       onClick={goto(`/networks?q=${encodeURIComponent(network.name)}`)}
                     >
                       {network.name}
@@ -244,7 +245,7 @@ export const ContainerRow: Component<{
                     <a
                       class={`inline-block max-w-full truncate align-top text-zinc-400 ${NAV_LINK}`}
                       href={`/containers/${encodeURIComponent(target())}`}
-                      title={`查看共享网络容器 ${netName() || target()}`}
+                      title={t("container.row.sharedNetLink", { name: netName() || target() })}
                       onClick={goto(`/containers/${encodeURIComponent(target())}`)}
                     >
                       {network.name}
@@ -267,7 +268,7 @@ export const ContainerRow: Component<{
                 target="_blank"
                 rel="noopener noreferrer"
                 class="font-mono text-[11px] text-zinc-400 hover:text-emerald-400 transition-colors"
-                title={`打开 ${location.hostname}:${port.PublicPort}`}
+                title={t("container.row.openPort", { addr: `${location.hostname}:${port.PublicPort}` })}
                 onClick={(e) => e.stopPropagation()}
               >
                 {port.PublicPort}→{port.PrivatePort}
@@ -290,7 +291,7 @@ export const ContainerRow: Component<{
               <a
                 href="#"
                 class="text-xs text-zinc-500 hover:text-emerald-400 hover:underline transition-colors"
-                title="从根目录浏览文件"
+                title={t("container.row.browseRoot")}
                 onClick={(e) => { e.stopPropagation(); e.preventDefault(); setBrowsePath("/"); }}
               >—</a>
             </Show>
@@ -307,7 +308,7 @@ export const ContainerRow: Component<{
                 fallback={
                   <span
                     class="flex w-fit max-w-full items-center gap-0.5 self-start font-mono text-[11px] text-zinc-500"
-                    title={`${m.Source} → ${m.Destination}${m.Mode?.includes("ro") ? " (只读)" : ""}`}
+                    title={t(m.Mode?.includes("ro") ? "container.row.mountRo" : "container.row.mount", { src: m.Source, dst: m.Destination })}
                   >
                     <span class="min-w-0 truncate">{midPath(m.Source || m.Name || "")}</span>
                     <span class="shrink-0 text-zinc-600">→</span>
@@ -321,7 +322,7 @@ export const ContainerRow: Component<{
                 <a
                   href="#"
                   class="flex w-fit max-w-full items-center gap-0.5 self-start font-mono text-[11px] text-zinc-400 hover:text-emerald-400 hover:underline transition-colors"
-                  title={`${m.Source} → ${m.Destination}${m.Mode?.includes("ro") ? " (只读)" : ""}`}
+                  title={t(m.Mode?.includes("ro") ? "container.row.mountRo" : "container.row.mount", { src: m.Source, dst: m.Destination })}
                   onClick={(e) => { e.stopPropagation(); e.preventDefault(); setBrowsePath(m.Destination || "/"); }}
                 >
                   <span class="min-w-0 truncate">{midPath(m.Source || m.Name || "")}</span>
@@ -345,13 +346,13 @@ export const ContainerRow: Component<{
       </div>
 
       <Modal open={showInspect()} onClose={() => setShowInspect(false)} title={`Inspect · ${name() || c().Id.slice(0, 12)}`} wide>
-        <Show when={!inspectData.loading} fallback={<p class="text-xs text-zinc-500">加载中…</p>}>
+        <Show when={!inspectData.loading} fallback={<p class="text-xs text-zinc-500">{t("common.state.loading")}</p>}>
           <ContainerInfo c={c()} />
           <JsonView data={inspectData()} />
         </Show>
       </Modal>
 
-      <Modal open={browsePath() !== null} onClose={() => setBrowsePath(null)} title={`容器文件 · ${name() || c().Id.slice(0, 12)}`} wide>
+      <Modal open={browsePath() !== null} onClose={() => setBrowsePath(null)} title={t("container.row.filesTitle", { name: name() || c().Id.slice(0, 12) })} wide>
         <ContainerInfo c={c()} />
         <SourceFileBrowser
           src={{ kind: "container", id: c().Id, name: name() || c().Id.slice(0, 12) }}
@@ -387,12 +388,12 @@ export const ContainerRowHeader: Component<{ view: { sort: () => SortState | nul
   <div class="hidden border-b border-zinc-800 text-xs text-zinc-500 sm:flex">
     {/* CPU / 内存 sort the usage line under each name (no column of their own). */}
     <div class="flex w-52 shrink-0 items-center gap-2 px-3 py-2">
-      <SortHead view={p.view} k="name" class="mr-auto">容器</SortHead>
+      <SortHead view={p.view} k="name" class="mr-auto">{t("container.row.head.container")}</SortHead>
       <SortHead view={p.view} k="cpu" class="">CPU</SortHead>
-      <SortHead view={p.view} k="mem" class="">内存</SortHead>
+      <SortHead view={p.view} k="mem" class="">{t("container.common.memory")}</SortHead>
     </div>
-    <SortHead view={p.view} k="network" class="w-36 shrink-0 px-3 py-2 text-center">网络 / 端口</SortHead>
-    <SortHead view={p.view} k="mounts" class="min-w-0 flex-1 px-3 py-2">挂载</SortHead>
-    <SortHead view={p.view} k="command" class="w-48 shrink-0 px-3 py-2">命令</SortHead>
+    <SortHead view={p.view} k="network" class="w-36 shrink-0 px-3 py-2 text-center">{t("container.row.head.network")}</SortHead>
+    <SortHead view={p.view} k="mounts" class="min-w-0 flex-1 px-3 py-2">{t("container.row.head.mounts")}</SortHead>
+    <SortHead view={p.view} k="command" class="w-48 shrink-0 px-3 py-2">{t("container.row.head.command")}</SortHead>
   </div>
 );

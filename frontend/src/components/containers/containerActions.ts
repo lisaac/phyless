@@ -4,7 +4,7 @@ import { selfContainerId } from "../../api/selfRestart";
 import { confirmAction } from "../shared/ConfirmModal";
 import { toast } from "../shared/Toast";
 import type { ContainerSummary } from "../../types";
-import { fmt } from "../../i18n";
+import { fmt, t, type Key } from "../../i18n";
 
 export function containerName(c: ContainerSummary): string {
   return (c.Names[0] ?? "").replace(/^\//, "");
@@ -30,9 +30,13 @@ export function midPath(p: string, max = 26): string {
   return p.slice(0, head) + "…" + p.slice(p.length - tail);
 }
 
-export const VERB_LABEL: Record<string, string> = {
-  start: "启动", stop: "停止", restart: "重启", pause: "暂停", unpause: "恢复", kill: "强制关闭", delete: "删除",
+const VERB_KEY: Record<string, Key> = {
+  start: "common.action.start", stop: "common.action.stop", restart: "common.action.restart", pause: "common.action.pause",
+  unpause: "common.action.resume", kill: "common.action.kill", delete: "common.action.delete",
 };
+
+/** Label for a container verb in the current locale (the verb itself if unknown). */
+export const verbLabel = (verb: string): string => (VERB_KEY[verb] ? t(VERB_KEY[verb]) : verb);
 
 // Per-container start/stop/pause/kill/delete through the global task queue
 // (stores/taskQueue.ts): same container id = same key, so verbs on one
@@ -40,24 +44,25 @@ export const VERB_LABEL: Record<string, string> = {
 // Acting on phyless's own container cuts the connection that carries the
 // result, so these verbs warn first (pause is refused: phyless could never
 // unpause itself).
-const SELF_WARNING: Record<string, string> = {
-  stop: "停止后 phyless 将不可用，需在主机上手动启动。",
-  kill: "强制关闭后 phyless 将不可用，需在主机上手动启动。",
-  delete: "删除后 phyless 将不可用，需在主机上重新创建。",
-  restart: "重启期间连接会中断，页面会在 phyless 恢复后自动刷新。",
-};
+const SELF_WARNING = {
+  stop: "container.action.self.stop",
+  kill: "container.action.self.kill",
+  delete: "container.action.self.delete",
+  restart: "container.action.self.restart",
+} as const satisfies Record<string, Key>;
 
 export function createContainerActions() {
   const isP = (id: string, verb: string) => isPending((t) => t.meta?.containerId === id && t.meta?.verb === verb);
   const act = async (id: string, verb: string, name?: string): Promise<void> => {
-    const label = VERB_LABEL[verb] ?? verb;
+    const shown = name || id.slice(0, 12);
     const self = (verb === "pause" || verb in SELF_WARNING) && await selfContainerId() === id;
-    if (self && verb === "pause") { toast.error("不能暂停 phyless 自身容器：暂停后 phyless 无法自行恢复"); return; }
-    if (self && !await confirmAction(`${name || id.slice(0, 12)} 是 phyless 自身所在的容器。${SELF_WARNING[verb]}`, {
-      title: `${label} phyless 自身`, confirmText: label, danger: true,
+    // Same text as the backend's refusal; checked here so nothing is queued.
+    if (self && verb === "pause") { toast.error(() => t("container.action.pauseSelf")); return; }
+    if (self && !await confirmAction(t(SELF_WARNING[verb as keyof typeof SELF_WARNING], { name: shown }), {
+      title: t("container.action.selfTitle", { verb: verbLabel(verb) }), confirmText: verbLabel(verb), danger: true,
     })) return;
     await enqueue({
-      title: `${label} ${name || id.slice(0, 12)}`,
+      title: () => t("container.action.task", { verb: verbLabel(verb), name: shown }),
       method: verb === "delete" ? "DELETE" : "POST",
       url: verb === "delete" ? `/api/containers/${id}` : `/api/containers/${id}/${verb}`,
       key: id,
@@ -92,18 +97,18 @@ function fmtDockerDur(s: string): string {
 export function fmtContainerStatus(state: string, status: string): string {
   if (state === "running" || state === "paused") {
     const dur = status.replace(/^Up\s+/i, "").replace(/\s*\([^)]*\)/g, "");
-    return `${state === "running" ? "运行" : "暂停"} ${fmtDockerDur(dur)}`;
+    return t(state === "running" ? "container.status.up" : "container.status.paused", { dur: fmtDockerDur(dur) });
   }
   if (state === "exited") {
     const m = status.match(/Exited\s+\(-?\d+\)\s+(.+?)\s+ago/i);
-    return m ? `停止 ${fmtDockerDur(m[1])} 前` : "已停止";
+    return m ? t("container.status.exitedAgo", { dur: fmtDockerDur(m[1]) }) : t("common.state.stopped");
   }
   if (state === "restarting") {
     const m = status.match(/Restarting\s+\(-?\d+\)\s+(.+?)\s+ago/i);
-    return m ? `重启 ${fmtDockerDur(m[1])} 前` : "重启中";
+    return m ? t("container.status.restartedAgo", { dur: fmtDockerDur(m[1]) }) : t("container.state.restarting");
   }
-  if (state === "created") return "已创建";
-  if (state === "dead") return "已终止";
+  if (state === "created") return t("container.state.created");
+  if (state === "dead") return t("container.state.dead");
   return state;
 }
 

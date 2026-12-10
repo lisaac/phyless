@@ -2,6 +2,7 @@ import { Component, createSignal } from "solid-js";
 import { Modal } from "../shared/Modal";
 import { Button, fieldCls } from "../shared/Button";
 import { enqueue } from "../../stores/taskQueue";
+import { t } from "../../i18n";
 
 // Imports a container filesystem tar (the reverse of ContainerDetailPage's
 // "导出 tar" / `docker export`) via the existing /api/containers/import
@@ -17,16 +18,17 @@ export const ImportContainerModal: Component<{ open: boolean; onClose: () => voi
   const submit = () => {
     const f = file();
     if (!f || !ref().trim()) return;
-    enqueue({ title: `导入 ${f.name} → ${ref()}`, url: `/api/containers/import?ref=${encodeURIComponent(ref())}`, file: f });
+    const r = ref();
+    enqueue({ title: () => t("container.import.task", { file: f.name, ref: r }), url: `/api/containers/import?ref=${encodeURIComponent(ref())}`, file: f });
     setRef(""); setFile(undefined);
     props.onClose();
   };
 
   return (
-      <Modal open={props.open} onClose={props.onClose} title="导入容器（tar → 镜像）">
+      <Modal open={props.open} onClose={props.onClose} title={t("container.import.title")}>
         <div class="flex flex-col gap-3">
           <label class="flex flex-col gap-1">
-            <span class="text-xs text-zinc-400">tar 文件（如 docker export 导出的文件）</span>
+            <span class="text-xs text-zinc-400">{t("container.import.file")}</span>
             <input
               type="file"
               accept=".tar"
@@ -35,7 +37,7 @@ export const ImportContainerModal: Component<{ open: boolean; onClose: () => voi
             />
           </label>
           <label class="flex flex-col gap-1">
-            <span class="text-xs text-zinc-400">镜像名称:标签</span>
+            <span class="text-xs text-zinc-400">{t("container.import.ref")}</span>
             <input
               class={fieldCls}
               value={ref()}
@@ -44,13 +46,12 @@ export const ImportContainerModal: Component<{ open: boolean; onClose: () => voi
             />
           </label>
           <p class="text-xs text-zinc-500">
-            导入只会生成一个新镜像，不会直接生成容器——tar 归档不包含启动命令、
-            环境变量等信息。导入成功后可用该镜像新建容器。
+            {t("container.import.hint")}
           </p>
         </div>
         <div class="mt-4 flex justify-end gap-2">
-          <Button onClick={props.onClose}>取消</Button>
-          <Button variant="primary" disabled={!file() || !ref().trim()} onClick={submit}>导入</Button>
+          <Button onClick={props.onClose}>{t("common.action.cancel")}</Button>
+          <Button variant="primary" disabled={!file() || !ref().trim()} onClick={submit}>{t("common.action.import")}</Button>
         </div>
       </Modal>
   );

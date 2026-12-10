@@ -1,4 +1,5 @@
 import { shellQuote } from "../../api/shell";
+import { t } from "../../i18n";
 
 export interface CreateForm {
   name: string;
@@ -128,7 +129,7 @@ export function formToRunCmd(f: CreateForm): string {
   for (const b of lines(f.binds)) parts.push(`-v ${shellQuote(b)}`);
   for (const d of lines(f.dns)) parts.push(`--dns ${d}`);
   for (const d of lines(f.devices)) parts.push(`--device ${d}`);
-  for (const t of lines(f.tmpfs)) parts.push(`--tmpfs ${t}`);
+  for (const m of lines(f.tmpfs)) parts.push(`--tmpfs ${m}`);
   for (const [k, v] of Object.entries(kvObject(f.sysctls))) parts.push(`--sysctl ${shellQuote(`${k}=${v}`)}`);
   for (const [k, v] of Object.entries(kvObject(f.labels))) parts.push(`--label ${shellQuote(`${k}=${v}`)}`);
   for (const c of csv(f.cap_add)) parts.push(`--cap-add ${c}`);
@@ -194,7 +195,7 @@ const VALUE_FLAGS: Record<string, (r: Acc, v: string) => string | void> = {
   "--user": (r, v) => { r.user = v; },
   "--workdir": (r, v) => { r.working_dir = v; },
   "--pull": (r, v) => {
-    if (!["always", "missing", "never"].includes(v)) return `--pull 只能是 always/missing/never：${v}`;
+    if (!["always", "missing", "never"].includes(v)) return t("container.form.pullValue", { value: v });
     r.pull_policy = v;
   },
   "--log-driver": (r, v) => { r.log_driver = v; },
@@ -204,16 +205,16 @@ const VALUE_FLAGS: Record<string, (r: Acc, v: string) => string | void> = {
   "--dns": (r, v) => push(r, "dns", v),
   "--device": (r, v) => push(r, "devices", v),
   "--tmpfs": (r, v) => push(r, "tmpfs", v),
-  "--sysctl": (r, v) => (v.indexOf("=") > 0 ? push(r, "sysctls", v) : `--sysctl 需为 key=value：${v}`),
-  "--label": (r, v) => (v.indexOf("=") > 0 ? push(r, "labels", v) : `--label 需为 key=value：${v}`),
-  "--log-opt": (r, v) => (v.indexOf("=") > 0 ? push(r, "log_opts", v) : `--log-opt 需为 key=value：${v}`),
+  "--sysctl": (r, v) => (v.indexOf("=") > 0 ? push(r, "sysctls", v) : t("container.form.needKv", { flag: "--sysctl", value: v })),
+  "--label": (r, v) => (v.indexOf("=") > 0 ? push(r, "labels", v) : t("container.form.needKv", { flag: "--label", value: v })),
+  "--log-opt": (r, v) => (v.indexOf("=") > 0 ? push(r, "log_opts", v) : t("container.form.needKv", { flag: "--log-opt", value: v })),
   "--cap-add": (r, v) => push(r, "cap_add", v),
   "--cap-drop": (r, v) => push(r, "cap_drop", v),
-  "--memory": (r, v) => { const mb = memoryMB(v, false); if (mb === null) return `--memory 无效：${v}`; r.memory = mb; },
-  "--memory-swap": (r, v) => { const mb = memoryMB(v, true); if (mb === null) return `--memory-swap 无效：${v}`; r.memory_swap = mb; },
-  "--cpu-shares": (r, v) => { if (intValue(v) === null) return `--cpu-shares 需为整数：${v}`; r.cpu_shares = v; },
-  "--cpu-quota": (r, v) => { if (intValue(v) === null) return `--cpu-quota 需为整数：${v}`; r.cpu_quota = v; },
-  "--cpu-period": (r, v) => { if (intValue(v) === null) return `--cpu-period 需为整数：${v}`; r.cpu_period = v; },
+  "--memory": (r, v) => { const mb = memoryMB(v, false); if (mb === null) return t("container.form.invalid", { flag: "--memory", value: v }); r.memory = mb; },
+  "--memory-swap": (r, v) => { const mb = memoryMB(v, true); if (mb === null) return t("container.form.invalid", { flag: "--memory-swap", value: v }); r.memory_swap = mb; },
+  "--cpu-shares": (r, v) => { if (intValue(v) === null) return t("container.form.needInt", { flag: "--cpu-shares", value: v }); r.cpu_shares = v; },
+  "--cpu-quota": (r, v) => { if (intValue(v) === null) return t("container.form.needInt", { flag: "--cpu-quota", value: v }); r.cpu_quota = v; },
+  "--cpu-period": (r, v) => { if (intValue(v) === null) return t("container.form.needInt", { flag: "--cpu-period", value: v }); r.cpu_period = v; },
   "--entrypoint": (r, v) => { r.entrypoint = v === "" ? [] : [v]; },
 };
 const VALUE_ALIASES: Record<string, string> = {
@@ -259,16 +260,16 @@ export function parseRun(run: string): RunParse {
   const r: Acc = { _lists: {} };
   const joined = run.trim().replace(/\\\r?\n\s*/g, " ");
   const { tokens, unclosed } = shellTokenize(joined);
-  if (unclosed) errors.push("引号未闭合");
+  if (unclosed) errors.push(t("container.form.unclosedQuote"));
   let i = 0;
   if (tokens[0] === "docker" && tokens[1] === "run") i = 2;
   else if (tokens[0] === "docker" && tokens[1] === "container" && tokens[2] === "run") i = 3;
-  else errors.push("命令需以 docker run 开头");
+  else errors.push(t("container.form.notDockerRun"));
 
   const unknown: string[] = [], unsupported: string[] = [];
   const apply = (flag: string, value: string | undefined) => {
     const handler = VALUE_FLAGS[flag];
-    if (value === undefined) { errors.push(`${flag} 缺少参数值`); return; }
+    if (value === undefined) { errors.push(t("container.form.missingValue", { flag })); return; }
     const err = handler(r, value);
     if (err) errors.push(err);
   };
@@ -295,7 +296,7 @@ export function parseRun(run: string): RunParse {
     if (VALUE_FLAGS[flag]) {
       apply(flag, inline ?? tokens[++i]);
     } else if (flag in BOOL_FLAGS) {
-      if (inline !== undefined && inline !== "true") { if (inline !== "false") errors.push(`${flag} 只能是 true/false`); continue; }
+      if (inline !== undefined && inline !== "true") { if (inline !== "false") errors.push(t("container.form.boolValue", { flag })); continue; }
       const key = BOOL_FLAGS[flag];
       if (key) (r as Record<string, unknown>)[key] = true;
     } else if (UNSUPPORTED_VALUE_FLAGS.has(flag)) {
@@ -307,16 +308,16 @@ export function parseRun(run: string): RunParse {
       unknown.push(flag);
     }
   }
-  if (unknown.length) errors.push(`无法识别的参数：${unknown.join(" ")}`);
-  if (unsupported.length) errors.push(`创建容器不支持这些参数：${[...new Set(unsupported)].join(" ")}（可删除，或改用「注册 Compose」）`);
+  if (unknown.length) errors.push(t("container.form.unknownFlags", { flags: unknown.join(" ") }));
+  if (unsupported.length) errors.push(t("container.form.unsupportedFlags", { flags: [...new Set(unsupported)].join(" ") }));
 
   const image = tokens[i];
-  if (image === undefined || image === "") errors.push("缺少镜像名称");
+  if (image === undefined || image === "") errors.push(t("container.form.missingImage"));
   else {
     r.image = image;
     const args = tokens.slice(i + 1);
     // The form carries the command as a comma-separated list.
-    if (args.some((a) => a.includes(","))) errors.push("命令参数含逗号，创建容器无法原样传递（可改用「注册 Compose」）");
+    if (args.some((a) => a.includes(","))) errors.push(t("container.form.commaInArgs"));
     if (args.length) r.cmd = args.join(",");
   }
 
@@ -339,22 +340,22 @@ export function parseRunIntoForm(run: string): Partial<CreateForm> {
 // dropped.
 export function validateForm(f: CreateForm): string[] {
   const errors: string[] = [];
-  if (!f.image.trim()) errors.push("请填写镜像名称");
+  if (!f.image.trim()) errors.push(t("container.form.imageRequired"));
   const num = (label: string, v: string, allowUnlimited = false) => {
-    const t = v.trim();
-    if (t && !/^\d+$/.test(t) && !(allowUnlimited && t === "-1")) errors.push(`${label} 需为非负整数：${t}`);
+    const s = v.trim();
+    if (s && !/^\d+$/.test(s) && !(allowUnlimited && s === "-1")) errors.push(t("container.form.notNonNegInt", { label, value: s }));
   };
-  num("内存上限", f.memory);
-  num("内存+Swap", f.memory_swap, true);
-  num("CPU 权重", f.cpu_shares);
+  num(t("container.form.label.memory"), f.memory);
+  num(t("container.form.label.memorySwap"), f.memory_swap, true);
+  num(t("container.form.label.cpuShares"), f.cpu_shares);
   num("CPU Quota", f.cpu_quota);
   num("CPU Period", f.cpu_period);
   const kv = (label: string, v: string) => {
     const bad = lines(v).filter((l) => l.indexOf("=") <= 0);
-    if (bad.length) errors.push(`${label} 需为 key=value：${bad.join(", ")}`);
+    if (bad.length) errors.push(t("container.form.needKv", { flag: label, value: bad.join(", ") }));
   };
   kv("Sysctls", f.sysctls);
-  kv("标签", f.labels);
-  if (f.log_driver.trim()) kv("日志选项", f.log_opts);
+  kv(t("container.form.label.labels"), f.labels);
+  if (f.log_driver.trim()) kv(t("container.form.label.logOpts"), f.log_opts);
   return errors;
 }

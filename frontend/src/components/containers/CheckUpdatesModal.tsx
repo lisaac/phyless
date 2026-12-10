@@ -5,6 +5,7 @@ import { PullOptions, createPullOptions, isBrowserDownload, browserWorkerReady, 
 import { enqueue } from "../../stores/taskQueue";
 import { registryRefs } from "../../api/inspect";
 import type { ImageSource } from "../../types";
+import { t } from "../../i18n";
 
 // Check-for-updates dialog: same pull options as the upgrade dialog, because
 // the check must reach the registry the same way the later pull will.
@@ -23,7 +24,7 @@ export const CheckUpdatesModal: Component<{
     if (!browserWorkerReady(pull.value)) return;
     const options = pull.payload();
     enqueue({
-      title: `检查升级（${ts.length} 个容器）`,
+      title: () => t("container.check.task", { n: ts.length }),
       url: "",
       body: !browser && Object.keys(options).length > 0 ? options : undefined,
       meta: {
@@ -38,14 +39,14 @@ export const CheckUpdatesModal: Component<{
   };
   return (
     <Show when={props.targets?.length}>
-      <Modal open onClose={close} title="检查升级">
+      <Modal open onClose={close} title={t("container.common.checkUpdates")}>
         <p class="mb-3 text-xs text-zinc-500">
-          将检查 {props.targets!.length} 个容器：只读取 registry 的 manifest 比对镜像，不下载、不重建。网络路径与拉取相同，请选择与升级时一致的代理。
+          {t("container.check.hint", { n: props.targets!.length })}
         </p>
-        <PullOptions options={pull} allowBrowser images={registryRefs(props.targets!.map((t) => ({ ref: t.image ?? "", source: t.source })))} />
+        <PullOptions options={pull} allowBrowser images={registryRefs(props.targets!.map((x) => ({ ref: x.image ?? "", source: x.source })))} />
         <div class="mt-4 flex justify-end gap-2">
-          <Button onClick={close}>取消</Button>
-          <Button variant="primary" onClick={start}>检查</Button>
+          <Button onClick={close}>{t("common.action.cancel")}</Button>
+          <Button variant="primary" onClick={start}>{t("container.check.start")}</Button>
         </div>
       </Modal>
     </Show>

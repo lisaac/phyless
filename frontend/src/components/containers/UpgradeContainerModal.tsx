@@ -12,6 +12,7 @@ import { UPGRADE_IMAGE_REF_LABEL, containerImageRef, isLocalSource, registryRefs
 import { containerName } from "./containerActions";
 import { RemoveOldImageCheckbox, getRemoveOldImage, setRemoveOldImageDefault } from "../shared/RemoveOldImage";
 import type { ContainerSummary, ImageSource } from "../../types";
+import { t, T } from "../../i18n";
 
 export interface UpgradeTarget {
   id: string;
@@ -33,14 +34,18 @@ const LABEL_SERVICE = "com.docker.compose.service";
 export function composeUpgradeWarning(targets: UpgradeTarget[]): string | null {
   const managed = targets.filter((t) => t.labels?.[LABEL_PROJECT]);
   if (managed.length === 0) return null;
-  const tail = "单独升级会按当前容器配置重建它；之后对该项目执行 compose up 时，可能被 compose 定义再次覆盖或重建。";
+  const tail = t("container.upgrade.managedTail");
   if (targets.length === 1) {
-    const t = managed[0];
-    const svc = t.labels?.[LABEL_SERVICE];
-    return `${t.name} 由 Compose 项目 ${t.labels![LABEL_PROJECT]}${svc ? `（服务 ${svc}）` : ""} 管理。\n${tail}`;
+    const m = managed[0];
+    const project = m.labels![LABEL_PROJECT];
+    const service = m.labels?.[LABEL_SERVICE];
+    const head = service
+      ? t("container.upgrade.managedOneService", { name: m.name, project, service })
+      : t("container.upgrade.managedOne", { name: m.name, project });
+    return `${head}\n${tail}`;
   }
-  const list = managed.map((t) => `· ${t.name}（${t.labels![LABEL_PROJECT]}）`).join("\n");
-  return `以下 ${managed.length} 个容器由 Compose 管理：\n${list}\n${tail}`;
+  const list = managed.map((m) => t("container.upgrade.managedItem", { name: m.name, project: m.labels![LABEL_PROJECT] })).join("\n");
+  return `${t("container.upgrade.managedMany", { n: managed.length })}\n${list}\n${tail}`;
 }
 
 // Shared container-upgrade dialog for one or many containers: pull each
@@ -88,25 +93,26 @@ export const UpgradeContainerModal: Component<{
     if (!browserWorkerReady(pull.value)) return;
     const warning = composeUpgradeWarning(ts);
     if (warning && !await confirmAction(warning, {
-      title: "升级 Compose 管理的容器",
-      confirmText: ts.length > 1 ? "仍然升级全部" : "仍然升级",
+      title: t("container.upgrade.confirmTitle"),
+      confirmText: ts.length > 1 ? t("container.upgrade.confirmAll") : t("container.upgrade.confirmOne"),
     })) return;
     const options = pull.payload();
     setRemoveOldImageDefault(removeOld());
-    for (const t of ts) {
-      const env = envFromImage(t.id);
+    for (const target of ts) {
+      const { id, name } = target;
+      const env = envFromImage(id);
       // A local-newer tag already points at the newer image (possibly a local
       // build): rebuild from it instead of pulling, which could fail or undo it.
       // A local or phyless-built image is never pulled: a same-named registry
       // image is someone else's.
-      const localOnly = check(t)?.status === "local-newer" || isLocalSource(t.source);
+      const localOnly = check(target)?.status === "local-newer" || isLocalSource(target.source);
       if (browser && !localOnly) {
         enqueue({
-          title: `升级 — ${t.name}`,
+          title: () => t("container.upgrade.task", { name }),
           url: "",
-          key: t.id,
+          key: id,
           meta: {
-            type: "browser-pull-action", action: "upgrade", containerId: t.id, workerUrl: pull.value.workerUrl ?? "",
+            type: "browser-pull-action", action: "upgrade", containerId: id, workerUrl: pull.value.workerUrl ?? "",
             envFromImage: env.length ? env : undefined, removeOldImage: removeOld() || undefined,
           },
           secret: browserSecret(pull.value),
@@ -119,11 +125,11 @@ export const UpgradeContainerModal: Component<{
         ...(removeOld() ? { remove_old_image: true } : {}),
       };
       enqueue({
-        title: `升级 — ${t.name}`,
-        url: `/api/containers/${t.id}/upgrade`,
+        title: () => t("container.upgrade.task", { name }),
+        url: `/api/containers/${id}/upgrade`,
         body: Object.keys(body).length ? body : undefined,
-        key: t.id,
-        meta: { type: "upgrade", containerId: t.id },
+        key: id,
+        meta: { type: "upgrade", containerId: id },
       });
     }
     close();
@@ -131,21 +137,21 @@ export const UpgradeContainerModal: Component<{
 
   return (
     <Show when={props.targets?.length}>
-      <Modal open onClose={close} title={multi() ? `批量升级（${props.targets!.length} 个容器）` : `升级 — ${props.targets![0].name}`}>
-        <p class="mb-3 text-xs text-zinc-500">先按本次选项拉取镜像，成功后再替换容器；已是最新的容器不会被重建；「待重建」的容器直接使用本地镜像，不再拉取。浏览器模式只在预拉成功后调用本地升级。</p>
+      <Modal open onClose={close} title={multi() ? t("container.upgrade.titleMany", { n: props.targets!.length }) : t("container.upgrade.titleOne", { name: props.targets![0].name })}>
+        <p class="mb-3 text-xs text-zinc-500">{t("container.upgrade.hint")}</p>
         <Show
           when={multi()}
           fallback={
             <>
               <Show when={props.targets![0].image}>
                 <p class="mb-2 flex flex-wrap items-baseline gap-x-1.5 text-xs text-zinc-500">
-                  镜像：<ImageRef image={props.targets![0].image} source={props.targets![0].source} />
+                  <T k="container.upgrade.image" slots={{ image: <ImageRef image={props.targets![0].image} source={props.targets![0].source} /> }} />
                 </p>
               </Show>
               <Show when={check(props.targets![0])}>
                 {(c) => (
                   <p class="mb-3 flex items-center gap-1.5 text-xs text-zinc-400">
-                    上次检查：<UpdateBadge check={c()} showLatest />
+                    <T k="container.upgrade.lastCheck" slots={{ badge: <UpdateBadge check={c()} showLatest /> }} />
                   </p>
                 )}
               </Show>
@@ -176,18 +182,18 @@ export const UpgradeContainerModal: Component<{
         <Show when={Object.keys(envCands()).length > 0}>
           <div class="mb-3 border border-amber-500/30 bg-amber-500/5 p-2.5 text-xs">
             <p class="mb-2 text-amber-400">
-              以下环境变量与当前镜像的默认值不同，可能是旧版升级残留的旧镜像值。勾选的变量将改用新镜像的值（新镜像不再定义则移除）；如果是你特意设置的，请取消勾选。
+              {t("container.upgrade.staleEnv")}
             </p>
-            <For each={(props.targets ?? []).filter((t) => envCands()[t.id])}>
-              {(t) => (
+            <For each={(props.targets ?? []).filter((tg) => envCands()[tg.id])}>
+              {(tg) => (
                 <div class="mb-1.5 last:mb-0">
-                  <Show when={multi()}><div class="mb-0.5 text-zinc-400">{t.name}</div></Show>
-                  <For each={envCands()[t.id]}>
+                  <Show when={multi()}><div class="mb-0.5 text-zinc-400">{tg.name}</div></Show>
+                  <For each={envCands()[tg.id]}>
                     {(c) => (
                       <label class="flex min-w-0 items-center gap-2 py-0.5 font-mono text-[11px]">
-                        <input type="checkbox" checked={!keepEnv().has(envKey(t.id, c.key))} onChange={() => toggleEnv(envKey(t.id, c.key))} />
+                        <input type="checkbox" checked={!keepEnv().has(envKey(tg.id, c.key))} onChange={() => toggleEnv(envKey(tg.id, c.key))} />
                         <span class="shrink-0 text-zinc-200">{c.key}</span>
-                        <span class="min-w-0 truncate text-zinc-500" title={`当前：${c.current}\n镜像：${c.image}`}>
+                        <span class="min-w-0 truncate text-zinc-500" title={t("container.upgrade.envTitle", { current: c.current, image: c.image })}>
                           {c.current} → <span class="text-zinc-300">{c.image}</span>
                         </span>
                       </label>
@@ -201,9 +207,9 @@ export const UpgradeContainerModal: Component<{
         <PullOptions options={pull} allowBrowser images={registryRefs(props.targets!.map((t) => ({ ref: t.image ?? "", source: t.source })))} />
         <RemoveOldImageCheckbox checked={removeOld()} onChange={setRemoveOld} />
         <div class="mt-4 flex justify-end gap-2">
-          <Button onClick={close}>取消</Button>
+          <Button onClick={close}>{t("common.action.cancel")}</Button>
           <Button variant="primary" disabled={chosen().length === 0} onClick={() => void start()}>
-            {multi() ? `升级 ${chosen().length} 个` : "升级"}
+            {multi() ? t("container.upgrade.submitMany", { n: chosen().length }) : t("common.action.upgrade")}
           </Button>
         </div>
       </Modal>

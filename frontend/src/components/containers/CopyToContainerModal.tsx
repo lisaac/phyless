@@ -6,6 +6,7 @@ import { get } from "../../api/client";
 import { containerName } from "./containerActions";
 import type { ContainerSummary } from "../../types";
 import { settled } from "../../stores/resource";
+import { t } from "../../i18n";
 
 // Copies a file/dir from one container's filesystem straight into another's,
 // via the backend's copy-to endpoint (CopyFromContainer piped into
@@ -49,34 +50,35 @@ export const CopyToContainerModal: Component<{
   const confirm = () => {
     const src = props.source;
     if (!src || !targetId() || !targetPath()) return;
+    const target = targetContainerLabel() || targetId();
     enqueue({
-      title: `复制 ${src.path} → ${targetContainerLabel() || targetId()}`,
+      title: () => t("container.copy.task", { path: src.path, target }),
       url: `/api/containers/${src.containerId}/files/copy-to?path=${encodeURIComponent(src.path)}`,
       body: { target_id: targetId(), target_path: targetPath() },
       key: targetId(),
-      doneLink: { href: `/containers/${targetId()}?tab=files&path=${encodeURIComponent(targetPath())}`, label: "查看目标目录" },
+      doneLink: { href: `/containers/${targetId()}?tab=files&path=${encodeURIComponent(targetPath())}`, label: t("container.copy.viewTarget") },
     });
     props.onClose();
   };
 
   return (
-      <Modal open={!!props.source} onClose={props.onClose} title={`复制到其他容器 — ${props.source?.path ?? ""}`}>
+      <Modal open={!!props.source} onClose={props.onClose} title={t("container.copy.title", { path: props.source?.path ?? "" })}>
         <div class="flex flex-col gap-3">
           <label class="flex flex-col gap-1">
-            <span class="text-xs text-zinc-400">目标容器</span>
+            <span class="text-xs text-zinc-400">{t("container.copy.target")}</span>
             <select
               class={fieldCls}
               value={targetId()}
               onChange={(e) => setTargetId(e.currentTarget.value)}
             >
-              <option value="">选择容器…</option>
+              <option value="">{t("container.copy.pick")}</option>
               <For each={others()}>
                 {(c) => <option value={c.Id}>{containerName(c)}</option>}
               </For>
             </select>
           </label>
           <label class="flex flex-col gap-1">
-            <span class="text-xs text-zinc-400">目标目录（不含文件名，将保留原文件名写入此目录）</span>
+            <span class="text-xs text-zinc-400">{t("container.copy.targetDir")}</span>
             <input
               class={fieldCls}
               value={targetPath()}
@@ -86,8 +88,8 @@ export const CopyToContainerModal: Component<{
           </label>
         </div>
         <div class="mt-4 flex justify-end gap-2">
-          <Button onClick={props.onClose}>取消</Button>
-          <Button variant="primary" disabled={!targetId() || !targetPath()} onClick={confirm}>确定</Button>
+          <Button onClick={props.onClose}>{t("common.action.cancel")}</Button>
+          <Button variant="primary" disabled={!targetId() || !targetPath()} onClick={confirm}>{t("container.common.ok")}</Button>
         </div>
       </Modal>
   );
