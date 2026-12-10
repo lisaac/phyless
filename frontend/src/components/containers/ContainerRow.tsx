@@ -184,7 +184,10 @@ export const ContainerRow: Component<{
         </div>
         <Show when={usage()}>{(u) => <UsageLine u={u()} class={META} />}</Show>
         <Show when={hasRole("operator")}>
-          <Toolbar tight class="-my-[3px]">
+          {/* -mr-2: a running row's 7 icons + one rule need ~196px; the w-52 cell
+              (minus px-3) has 189, so the strip borrows the right padding
+              instead of wrapping onto a second line. */}
+          <Toolbar tight class="-my-[3px] -mr-2">
             <ToolGroup>
               <Show when={!running() && !paused()}>
                 <IBtn title={t("common.action.start")} loading={p.isP(c().Id, "start")} onClick={() => void p.act(c().Id, "start", name())}>▶</IBtn>

@@ -25,10 +25,11 @@ export const Btn: Component<{
 
 // Action toolbar made of groups divided by a thin rule — the one way to put a
 // separator between buttons (never a literal "│" span). The rule is each
-// group's left border; the row is shifted left by (spacing + 1px) inside an
-// x-clipped box, so whichever group starts a line — the first one, or one
-// wrapped by longer translated labels — has its rule clipped away and no
-// separator is ever left dangling at a line end. Every direct child must be a
+// group's left edge (a short, faded .tb-rule line on its 1px border slot);
+// the row is shifted left by (spacing + 1px) inside an x-clipped box, so
+// whichever group starts a line — the first one, or one wrapped by longer
+// translated labels — has its rule clipped away and no separator is ever
+// left dangling at a line end. Every direct child must be a
 // ToolGroup. `tight` is the 24px icon-strip spacing used in list rows.
 export const Toolbar: Component<{ class?: string; tight?: boolean; children: JSX.Element }> = (p) => (
   <div class={p.class}>
@@ -43,8 +44,8 @@ export const Toolbar: Component<{ class?: string; tight?: boolean; children: JSX
 // One group of a Toolbar. `end` pushes it to the right edge without a rule
 // (e.g. a "clear selection" link).
 export const ToolGroup: Component<{ end?: boolean; children: JSX.Element }> = (p) => (
-  <div class={`flex flex-wrap items-center gap-[var(--tb-gap)] border-l pl-[var(--tb-sep)] empty:hidden ${
-    p.end ? "ml-auto border-transparent" : "ml-[var(--tb-sep)] border-zinc-700"
+  <div class={`flex flex-wrap items-center gap-[var(--tb-gap)] border-l border-transparent pl-[var(--tb-sep)] empty:hidden ${
+    p.end ? "ml-auto" : "tb-rule ml-[var(--tb-sep)]"
   }`}>{p.children}</div>
 );
 

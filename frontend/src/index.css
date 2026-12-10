@@ -166,6 +166,23 @@ html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
   }
 }
 
+/* ToolGroup separator: a short rule that fades out at both ends, centred on
+   the group instead of a full-height border. It sits on the group's
+   transparent 1px border-left, so Toolbar's clip-the-leading-rule geometry
+   is unchanged. */
+.tb-rule { position: relative; }
+.tb-rule::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 50%;
+  width: 1px;
+  height: 0.875rem;
+  transform: translateY(-50%);
+  background: linear-gradient(to bottom, transparent, #52525b 30%, #52525b 70%, transparent);
+  pointer-events: none;
+}
+
 /* ── Light mode overrides ─────────────────────────────────────────────────── */
 html:not(.dark) body                { background: #f1f5f9; color: #0f172a; }
 
@@ -177,6 +194,7 @@ html:not(.dark) .bg-zinc-700        { background-color: #e2e8f0; }
 html:not(.dark) .border-zinc-800    { border-color: #e2e8f0; }
 html:not(.dark) .border-zinc-900    { border-color: #f1f5f9; }
 html:not(.dark) .border-zinc-700    { border-color: #cbd5e1; }
+html:not(.dark) .tb-rule::before    { background: linear-gradient(to bottom, transparent, #cbd5e1 30%, #cbd5e1 70%, transparent); }
 /* Tailwind's divide-* utility sets border-color on a different selector than
    .border-zinc-800, so it needs its own override to match the outer border. */
 html:not(.dark) .divide-zinc-800 > :not([hidden]) ~ :not([hidden]) { border-color: #e2e8f0; }
