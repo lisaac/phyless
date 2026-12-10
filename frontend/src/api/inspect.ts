@@ -43,6 +43,12 @@ export function upgradeImageRef(info: RefInspect): string {
   return info.Config?.Labels?.[UPGRADE_IMAGE_REF_LABEL] || info.Config?.Image || "";
 }
 
+/** The same pull reference from a container list entry; "" for an untagged image. */
+export function containerImageRef(c: { Image?: string; Labels?: Record<string, string> | null }): string {
+  const img = c.Image ?? "";
+  return c.Labels?.[UPGRADE_IMAGE_REF_LABEL] || (img.startsWith("sha256:") ? "" : img);
+}
+
 export interface EnvCandidate { key: string; current: string; image: string }
 
 /** Variables the image also defines, but with another value. */

@@ -94,7 +94,7 @@ func (s *Server) markInterruptedAutoUpdates() {
 			}
 			if q.LastUpdateStatus == autoRunning {
 				q.LastUpdateStatus = autoInterrupted
-				q.LastUpdateMessage += "；执行中 phyless 停止，更新 phyless 自身时属正常，结果见审计日志"
+				q.LastUpdateMessage += "；执行中 phyless 停止，升级 phyless 自身时属正常，结果见审计日志"
 			}
 		}
 		return nil
@@ -340,7 +340,7 @@ func (s *Server) autoUpdateContainer(ctx context.Context, p models.AutoUpdatePol
 		return "", fmt.Errorf("目标容器 %s 不可用：%w", p.Target, err)
 	}
 	if info.Config != nil && info.Config.Labels[labelProject] != "" {
-		return autoSkipped, fmt.Errorf("容器由 Compose 项目 %s 管理，请对项目设置自动更新", info.Config.Labels[labelProject])
+		return autoSkipped, fmt.Errorf("容器由 Compose 项目 %s 管理，请对项目设置自动升级", info.Config.Labels[labelProject])
 	}
 	ctx, err = s.pullContext(ctx, p.ProxyURL)
 	if err != nil {

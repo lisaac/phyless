@@ -4,6 +4,7 @@ import { Modal } from "./Modal";
 import { Button } from "./Button";
 import { PullOptions, createPullOptions } from "./PullOptions";
 import { RemoveOldImageCheckbox } from "./RemoveOldImage";
+import { ImageRef } from "./ImageRef";
 import { confirmAction } from "./ConfirmModal";
 import { toast } from "./Toast";
 import { hasRole } from "../../stores/auth";
@@ -24,10 +25,10 @@ const TONE_CLS = { bad: "text-red-400", warn: "text-amber-400", ok: "text-emeral
 export const toneCls = (s?: string) => TONE_CLS[statusTone(s)];
 
 function badgeTitle(p: AutoUpdatePolicy): string {
-  const lines = [`自动${p.mode === "update" ? "更新" : "检查"}：${scheduleLabel(p.schedule)}${p.enabled ? "" : "（已停用）"}`];
+  const lines = [`自动${p.mode === "update" ? "升级" : "检查"}：${scheduleLabel(p.schedule)}${p.enabled ? "" : "（已停用）"}`];
   if (p.last_run_at) lines.push(`上次运行 ${fmtTime(p.last_run_at)}：${p.last_status ? AUTO_STATUS_LABEL[p.last_status] : ""}`);
   if (p.last_error) lines.push(p.last_error);
-  if (p.last_update_at) lines.push(`最近更新 ${fmtTime(p.last_update_at)}：${p.last_update_status ? UPDATE_STATUS_LABEL[p.last_update_status] : ""}`);
+  if (p.last_update_at) lines.push(`最近升级 ${fmtTime(p.last_update_at)}：${p.last_update_status ? UPDATE_STATUS_LABEL[p.last_update_status] : ""}`);
   return lines.join("\n");
 }
 
@@ -46,8 +47,8 @@ export const AutoUpdateRecord: Component<{ policy: AutoUpdatePolicy; log?: boole
       <Show when={props.policy.last_error}><div class="break-all text-red-400">{props.policy.last_error}</div></Show>
     </div>
     <div>
-      <span class="text-zinc-500">最近更新 </span>
-      <Show when={props.policy.last_update_at} fallback={<span class="text-zinc-500">从未更新</span>}>
+      <span class="text-zinc-500">最近升级 </span>
+      <Show when={props.policy.last_update_at} fallback={<span class="text-zinc-500">从未升级</span>}>
         <span class="text-zinc-400">{fmtTime(props.policy.last_update_at)} </span>
         <span class={toneCls(props.policy.last_update_status)}>
           {props.policy.last_update_status ? UPDATE_STATUS_LABEL[props.policy.last_update_status] : ""}
@@ -70,7 +71,7 @@ export const AutoUpdateRecord: Component<{ policy: AutoUpdatePolicy; log?: boole
 
 /** Small marker next to a container/project name; nothing without a policy.
  *  Operators can click it to open the settings dialog. */
-export const AutoUpdateBadge: Component<{ kind: AutoUpdateKind; target?: string; title?: string }> = (props) => {
+export const AutoUpdateBadge: Component<{ kind: AutoUpdateKind; target?: string; title?: string; images?: string[] }> = (props) => {
   const p = () => autoUpdateFor(props.kind, props.target);
   const tone = () => (p()?.enabled ? toneCls(p()?.last_status) : "text-zinc-500");
   const [open, setOpen] = createSignal(false);
@@ -82,7 +83,7 @@ export const AutoUpdateBadge: Component<{ kind: AutoUpdateKind; target?: string;
           {/* Rows toggle selection on click; keep badge and dialog clicks inside. */}
           <span class="contents" onClick={(e) => e.stopPropagation()}>
             <button type="button" class={`${cls()} cursor-pointer hover:underline`} title={badgeTitle(pol())} onClick={() => setOpen(true)}>↻ 自动</button>
-            <AutoUpdateModal kind={props.kind} target={open() ? props.target! : null} title={props.title ?? props.target!} onClose={() => setOpen(false)} />
+            <AutoUpdateModal kind={props.kind} target={open() ? props.target! : null} title={props.title ?? props.target!} images={props.images} onClose={() => setOpen(false)} />
           </span>
         </Show>
       )}
@@ -96,6 +97,8 @@ export const AutoUpdateModal: Component<{
   kind: AutoUpdateKind;
   target: string | null; // container name or Compose project id; null = closed
   title: string;
+  /** Image refs of the target, for showing only their registries' accounts. */
+  images?: string[];
   onClose: () => void;
 }> = (props) => {
   const pull = createPullOptions();
@@ -119,6 +122,7 @@ export const AutoUpdateModal: Component<{
   }));
 
   const close = () => { pull.reset(); props.onClose(); };
+  const targetImages = () => [...new Set((props.images ?? []).filter(Boolean))];
 
   const schedulePayload = (): Schedule => {
     const s = sched;
@@ -146,13 +150,19 @@ export const AutoUpdateModal: Component<{
 
   const remove = async () => {
     const p = policy();
-    if (!p || !await confirmAction(`删除 ${props.title} 的自动更新设置？`, { title: "删除自动更新", confirmText: "删除" })) return;
+    if (!p || !await confirmAction(`删除 ${props.title} 的自动升级设置？`, { title: "删除自动升级", confirmText: "删除" })) return;
     try { await deleteAutoUpdate(p); close(); } catch (e) { toast.error((e as Error).message); }
   };
 
   return (
-    <Modal open={!!props.target} onClose={close} title={`自动更新 — ${props.title}`}>
+    <Modal open={!!props.target} onClose={close} title={`自动升级 — ${props.title}`}>
       <div class="space-y-3 text-xs text-zinc-300">
+        <Show when={targetImages().length}>
+          <div>
+            <div class="mb-1 text-zinc-500">镜像</div>
+            <div class="space-y-0.5"><For each={targetImages()}>{(img) => <ImageRef image={img} class="block" />}</For></div>
+          </div>
+        </Show>
         <label class="flex items-center gap-2">
           <input type="checkbox" checked={enabled()} onChange={(e) => setEnabled(e.currentTarget.checked)} />
           启用
@@ -167,7 +177,7 @@ export const AutoUpdateModal: Component<{
             </label>
             <label class="flex items-center gap-1.5">
               <input type="radio" name="auto-update-mode" checked={mode() === "update"} onChange={() => setMode("update")} />
-              自动更新
+              自动升级
             </label>
           </div>
         </div>
@@ -209,13 +219,13 @@ export const AutoUpdateModal: Component<{
 
         <Show when={mode() === "update"}>
           <p class="border border-amber-500/30 bg-amber-500/5 p-2 text-amber-400">
-            更新会短暂停止并重建{props.kind === "compose" ? "有新版本的服务（只更新 image 服务，build 服务不重建）" : "容器"}，建议设在夜间。
+            升级会短暂停止并重建{props.kind === "compose" ? "有新版本的服务（只升级 image 服务，build 服务不重建）" : "容器"}，建议设在夜间。
           </p>
         </Show>
 
         <div>
           <div class="mb-1 text-zinc-500">拉取方式（定时任务在服务端执行，不支持浏览器代理）</div>
-          <PullOptions options={pull} />
+          <PullOptions options={pull} images={props.images} />
         </div>
 
         <Show when={mode() === "update"}>

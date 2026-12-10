@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parseImageRef, parseWWWAuthenticate, layerBlobUrl, registryResponseError, resolveImage, registryCredsHost, credsFor, selectPlatform, parsePlatform as parsePlatformAlias, sha256Fallback } from "./registryPull";
+import { parseImageRef, parseWWWAuthenticate, layerBlobUrl, registryResponseError, resolveImage, registryCredsHost, credsFor, imageRegistryHost, fullImageRef, selectPlatform, parsePlatform as parsePlatformAlias, sha256Fallback } from "./registryPull";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -245,5 +245,36 @@ describe("sha256Fallback", () => {
       const bytes = Uint8Array.from({ length: n }, (_, i) => (i * 31) & 255);
       expect(sha256Fallback(bytes)).toEqual(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
     }
+  });
+});
+
+describe("imageRegistryHost", () => {
+  it("maps image refs to their credentials host", () => {
+    expect(imageRegistryHost("nginx")).toBe("docker.io");
+    expect(imageRegistryHost("library/nginx:1.27")).toBe("docker.io");
+    expect(imageRegistryHost("index.docker.io/foo/bar")).toBe("docker.io");
+    expect(imageRegistryHost("ghcr.io/org/app:v1")).toBe("ghcr.io");
+    expect(imageRegistryHost("registry.example.com:5000/a/b@sha256:" + "a".repeat(64))).toBe("registry.example.com:5000");
+  });
+  it("is empty for IDs and blanks", () => {
+    expect(imageRegistryHost("")).toBe("");
+    expect(imageRegistryHost("sha256:" + "b".repeat(64))).toBe("");
+    expect(imageRegistryHost("0123456789ab")).toBe("");
+  });
+});
+
+describe("fullImageRef", () => {
+  it("spells out the registry Docker would use", () => {
+    expect(fullImageRef("nginx")).toBe("docker.io/library/nginx:latest");
+    expect(fullImageRef("caddy:2.9-alpine")).toBe("docker.io/library/caddy:2.9-alpine");
+    expect(fullImageRef("louislam/uptime-kuma:1")).toBe("docker.io/louislam/uptime-kuma:1");
+    expect(fullImageRef("index.docker.io/foo/bar")).toBe("docker.io/foo/bar:latest");
+    expect(fullImageRef("ghcr.io/org/app:v1")).toBe("ghcr.io/org/app:v1");
+    expect(fullImageRef("localhost:5000/app")).toBe("localhost:5000/app:latest");
+    expect(fullImageRef("redis@sha256:" + "c".repeat(64))).toBe("docker.io/library/redis@sha256:" + "c".repeat(64));
+  });
+  it("leaves IDs and blanks alone", () => {
+    expect(fullImageRef("")).toBe("");
+    expect(fullImageRef("sha256:" + "d".repeat(64))).toBe("sha256:" + "d".repeat(64));
   });
 });

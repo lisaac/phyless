@@ -78,6 +78,7 @@ Docker Hub API（包括搜索、标签和 `/v2/auth/token` 登录）匿名时按
 - 删除或替换 `jwt-secret` 后，已保存的服务端密码无法解密，需要重新填写。
 - `/credentials` 接口向能执行拉取的角色返回明文密码，这是前端代理路径的必要代价（浏览器要自己向 registry 认证）；每次调用都写审计日志，响应禁止缓存。
 - 每个镜像只会用到其所在 registry 的账号，不会把一个 registry 的密码发给另一个。
+- 知道要拉哪些镜像时（升级、检查升级、自动升级、拉取镜像、新建容器、Compose），两类账号列表都只显示这些镜像所在 registry 的分组，上方注明「按镜像所在 registry 显示」，点「显示其他 N 个」可展开其余分组。相关 registry 还没有账号时也会显示该分组，便于直接添加；不知道镜像时（如输入框为空）显示全部。registry 按 Docker 规则推断：未写 registry 即 `docker.io`（`index.docker.io`、`registry-1.docker.io` 视为同一个）。
 
 ## CF Worker
 

@@ -104,6 +104,42 @@ export function registryCredsHost(host: string): string {
   return parsed === "registry-1.docker.io" ? "docker.io" : parsed;
 }
 
+/** Credentials host ("docker.io", "ghcr.io", …) an image ref pulls from; ""
+ *  when it is not a pullable name (empty, an image ID). A digest is ignored. */
+export function imageRegistryHost(ref: string): string {
+  const name = ref.trim().split("@")[0];
+  if (!name || /^(sha256:)?[0-9a-f]{12,64}$/i.test(name)) return "";
+  try {
+    const host = parseImageRef(name).registryHost;
+    return host === "registry-1.docker.io" ? "docker.io" : host.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+/** A ref spelled out the way Docker resolves it: registry (docker.io when
+ *  omitted), library/ for official Hub images and :latest when untagged, e.g.
+ *  "nginx" → "docker.io/library/nginx:latest". IDs and blanks come back as is. */
+export function fullImageRef(ref: string): string {
+  const raw = ref.trim();
+  if (!raw || /^(sha256:)?[0-9a-f]{12,64}$/i.test(raw)) return raw;
+  const at = raw.indexOf("@");
+  const name = at >= 0 ? raw.slice(0, at) : raw;
+  const digest = at >= 0 ? raw.slice(at) : "";
+  const slash = name.indexOf("/");
+  const first = slash >= 0 ? name.slice(0, slash) : "";
+  let host = "docker.io";
+  let rest = name;
+  if (first && (first.includes(".") || first.includes(":") || first === "localhost")) {
+    host = first.toLowerCase();
+    rest = name.slice(slash + 1);
+  }
+  if (host === "index.docker.io" || host === "registry-1.docker.io") host = "docker.io";
+  if (host === "docker.io" && !rest.includes("/")) rest = `library/${rest}`;
+  const tagged = rest.lastIndexOf(":") > rest.lastIndexOf("/");
+  return `${host}/${rest}${tagged || digest ? "" : ":latest"}${digest}`;
+}
+
 /** Only the credentials of the registry a ref lives on — never another one's. */
 export function credsFor(creds: RegistryCreds | undefined, ref: string): Creds | undefined {
   if (!creds) return undefined;

@@ -1,3 +1,4 @@
+import { ImageRef } from "./ImageRef";
 import { Component, JSX, For, Show, createSignal, createResource, createEffect, on } from "solid-js";
 import { A, useLocation } from "@solidjs/router";
 import { get, imageInspectUrl } from "../../api/client";
@@ -64,12 +65,13 @@ export const openImageInspect = (ref: string) => setImageRef(ref);
 
 /** Image name + short id, both opening the image inspect. */
 /** `wrap`: detail pages show the whole name (wrapping); lists truncate to keep rows one line. */
-export const ImageLink: Component<{ id?: string; label: string; class?: string; wrap?: boolean }> = (p) => {
+/** `full`: spell the label out with its registry (docker.io when omitted), as upgrade lists do. */
+export const ImageLink: Component<{ id?: string; label: string; class?: string; wrap?: boolean; full?: boolean }> = (p) => {
   const open = (e: MouseEvent) => { e.stopPropagation(); openImageInspect(p.id || p.label); };
   return (
     <span class={`inline-flex min-w-0 max-w-full items-baseline gap-1.5 ${p.wrap ? "flex-wrap" : ""} ${p.class ?? ""}`}>
       <button type="button" class={`min-w-0 text-left transition-colors hover:text-indigo-400 hover:underline ${p.wrap ? "break-all" : "truncate"}`} title={`查看镜像 inspect：${p.label}`} onClick={open}>
-        {p.label}
+        <Show when={p.full} fallback={p.label}><ImageRef image={p.label} size="" /></Show>
       </button>
       <Show when={p.id}>
         <button type="button" class="shrink-0 font-mono text-zinc-500 transition-colors hover:text-indigo-400 hover:underline" title={p.id} onClick={open}>

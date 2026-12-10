@@ -7,7 +7,8 @@ import { LABEL_PROJECT } from "../compose/composeShared";
 import { enqueue } from "../../stores/taskQueue";
 import { updateCheckFor, staleEnvCandidates } from "../../stores/updateCheck";
 import { UpdateBadge } from "./UpdateBadge";
-import { UPGRADE_IMAGE_REF_LABEL, type EnvCandidate } from "../../api/inspect";
+import { ImageRef } from "../shared/ImageRef";
+import { UPGRADE_IMAGE_REF_LABEL, containerImageRef, type EnvCandidate } from "../../api/inspect";
 import { containerName } from "./containerActions";
 import { RemoveOldImageCheckbox, getRemoveOldImage, setRemoveOldImageDefault } from "../shared/RemoveOldImage";
 import type { ContainerSummary } from "../../types";
@@ -16,11 +17,13 @@ export interface UpgradeTarget {
   id: string;
   name: string;
   imageId?: string;
+  /** Pull reference, for showing only its registry's accounts. */
+  image?: string;
   labels?: Record<string, string>;
 }
 
 export const toUpgradeTarget = (c: ContainerSummary): UpgradeTarget =>
-  ({ id: c.Id, name: containerName(c) || c.Id.slice(0, 8), imageId: c.ImageID, labels: c.Labels });
+  ({ id: c.Id, name: containerName(c) || c.Id.slice(0, 8), imageId: c.ImageID, image: containerImageRef(c), labels: c.Labels });
 
 const LABEL_SERVICE = "com.docker.compose.service";
 // Upgrading one compose-managed container recreates it outside compose; the
@@ -129,26 +132,38 @@ export const UpgradeContainerModal: Component<{
         <Show
           when={multi()}
           fallback={
-            <Show when={check(props.targets![0])}>
-              {(c) => (
-                <p class="mb-3 flex items-center gap-1.5 text-xs text-zinc-400">
-                  上次检查：<UpdateBadge check={c()} showLatest />
+            <>
+              <Show when={props.targets![0].image}>
+                <p class="mb-2 flex flex-wrap items-baseline gap-x-1.5 text-xs text-zinc-500">
+                  镜像：<ImageRef image={props.targets![0].image} />
                 </p>
-              )}
-            </Show>
+              </Show>
+              <Show when={check(props.targets![0])}>
+                {(c) => (
+                  <p class="mb-3 flex items-center gap-1.5 text-xs text-zinc-400">
+                    上次检查：<UpdateBadge check={c()} showLatest />
+                  </p>
+                )}
+              </Show>
+            </>
           }
         >
           <div class="mb-3 max-h-48 overflow-y-auto border border-zinc-800">
             <For each={props.targets}>
               {(t) => (
-                <label class="flex items-center gap-2 border-b border-zinc-800 px-2.5 py-1.5 text-xs last:border-b-0">
-                  <input type="checkbox" checked={!skip().has(t.id)} onChange={() => toggle(t.id)} />
-                  <span class="min-w-0 truncate text-zinc-200">{t.name}</span>
-                  <Show when={t.labels?.[LABEL_PROJECT]}>
-                    <span class="shrink-0 text-[10px] text-zinc-500">compose: {t.labels![LABEL_PROJECT]}</span>
-                  </Show>
-                  <span class="ml-auto" />
-                  <UpdateBadge check={check(t)} showLatest />
+                <label class="flex items-start gap-2 border-b border-zinc-800 px-2.5 py-1.5 text-xs last:border-b-0">
+                  <input type="checkbox" class="mt-0.5" checked={!skip().has(t.id)} onChange={() => toggle(t.id)} />
+                  <span class="min-w-0 flex-1">
+                    <span class="flex items-center gap-2">
+                      <span class="min-w-0 truncate text-zinc-200">{t.name}</span>
+                      <Show when={t.labels?.[LABEL_PROJECT]}>
+                        <span class="shrink-0 text-[10px] text-zinc-500">compose: {t.labels![LABEL_PROJECT]}</span>
+                      </Show>
+                      <span class="ml-auto" />
+                      <UpdateBadge check={check(t)} showLatest />
+                    </span>
+                    <ImageRef image={t.image} class="block" />
+                  </span>
                 </label>
               )}
             </For>
@@ -179,7 +194,7 @@ export const UpgradeContainerModal: Component<{
             </For>
           </div>
         </Show>
-        <PullOptions options={pull} allowBrowser />
+        <PullOptions options={pull} allowBrowser images={props.targets!.map((t) => t.image ?? "")} />
         <RemoveOldImageCheckbox checked={removeOld()} onChange={setRemoveOld} />
         <div class="mt-4 flex justify-end gap-2">
           <Button onClick={close}>取消</Button>

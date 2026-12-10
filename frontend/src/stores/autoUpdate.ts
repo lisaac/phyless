@@ -54,13 +54,13 @@ export function autoUpdateFor(kind: AutoUpdateKind, target: string | undefined):
 }
 
 export const saveAutoUpdate = (p: Omit<AutoUpdatePolicy, "id"> & { id?: string }) =>
-  queued(`自动更新设置 — ${p.target}`, "PUT", "/api/auto-updates", p);
+  queued(`自动升级设置 — ${p.target}`, "PUT", "/api/auto-updates", p);
 
 export const deleteAutoUpdate = (p: AutoUpdatePolicy) =>
-  queued(`删除自动更新 — ${p.target}`, "DELETE", `/api/auto-updates/${encodeURIComponent(p.id)}`);
+  queued(`删除自动升级 — ${p.target}`, "DELETE", `/api/auto-updates/${encodeURIComponent(p.id)}`);
 
 export const runAutoUpdate = (p: AutoUpdatePolicy) =>
-  enqueue({ title: `自动更新（立即执行）— ${p.target}`, url: `/api/auto-updates/${encodeURIComponent(p.id)}/run`, key: `auto-update:${p.id}` });
+  enqueue({ title: `自动升级（立即执行）— ${p.target}`, url: `/api/auto-updates/${encodeURIComponent(p.id)}/run`, key: `auto-update:${p.id}` });
 
 export const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
@@ -77,8 +77,8 @@ export const AUTO_STATUS_LABEL: Record<NonNullable<AutoUpdatePolicy["last_status
   running: "运行中",
   latest: "已是最新",
   available: "有新版本",
-  updated: "已更新",
-  "handed-off": "已交给 helper 更新",
+  updated: "已升级",
+  "handed-off": "已交给 helper 升级",
   skipped: "已跳过",
   missing: "目标不存在",
   interrupted: "中断",
@@ -86,7 +86,7 @@ export const AUTO_STATUS_LABEL: Record<NonNullable<AutoUpdatePolicy["last_status
 };
 
 export const UPDATE_STATUS_LABEL: Record<NonNullable<AutoUpdatePolicy["last_update_status"]>, string> = {
-  running: "更新中",
+  running: "升级中",
   updated: "成功",
   "handed-off": "已交给 helper",
   failed: "失败",

@@ -1,3 +1,4 @@
+import { containerImageRef } from "../../api/inspect";
 import { Component, createMemo, createSignal, onMount, onCleanup, Show, For } from "solid-js";
 import { Button, PageHeader } from "../shared/Button";
 import { createResourceStore } from "../../stores/resource";
@@ -53,7 +54,7 @@ export const ContainerListPage: Component = () => {
   const [runTarget, setRunTarget] = createSignal<{ id: string; name: string } | null>(null);
   const [consoleTarget, setConsoleTarget] = createSignal<{ id: string; name: string } | null>(null);
   const [upgradeTargets, setUpgradeTargets] = createSignal<UpgradeTarget[] | null>(null);
-  const [checkTargets, setCheckTargets] = createSignal<{ id: string; name: string }[] | null>(null);
+  const [checkTargets, setCheckTargets] = createSignal<{ id: string; name: string; image?: string }[] | null>(null);
   // Bulk Run/Compose no longer opens a separate read-only viewer — it feeds
   // the same CreateContainerModal used for "+新建容器", which detects (from
   // the compose.yaml content itself) whether this is one service or many
@@ -90,7 +91,7 @@ export const ContainerListPage: Component = () => {
   const openCheck = () => {
     const sel = selected();
     const pool = sel.size ? store.items().filter((c) => sel.has(c.Id)) : store.items();
-    setCheckTargets(pool.map((c) => ({ id: c.Id, name: containerName(c) || c.Id.slice(0, 8) })));
+    setCheckTargets(pool.map((c) => ({ id: c.Id, name: containerName(c) || c.Id.slice(0, 8), image: containerImageRef(c) })));
   };
   const openBulkUpgrade = () => {
     const sel = selected();

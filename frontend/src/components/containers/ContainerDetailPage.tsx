@@ -24,7 +24,7 @@ import { FileBrowser } from "../shared/FileBrowser";
 import { TarTextViewer } from "../shared/TarTextViewer";
 import { fileSource } from "../../api/fileSources";
 import { confirmOpenText } from "../../api/textFile";
-import { inspectToRunCmd, displayImage } from "../../api/inspect";
+import { inspectToRunCmd, displayImage, upgradeImageRef } from "../../api/inspect";
 import { hasRole } from "../../stores/auth";
 import { setTabLabel, removeTab } from "../../stores/tabs";
 import { KV, Sec } from "../shared/KV";
@@ -150,6 +150,7 @@ export const ContainerDetailPage: Component = () => {
     catch (error) { return { error }; }
   });
   const inspect = () => settled(inspectResult)?.data;
+  const imageRef = () => { const i = inspect(); return i ? upgradeImageRef(i) : ""; };
   const inspectError = () => settled(inspectResult)?.error;
 
   createEffect(() => {
@@ -177,7 +178,7 @@ export const ContainerDetailPage: Component = () => {
   const [copySource, setCopySource] = createSignal<{ containerId: string; path: string } | null>(null);
   const [upgradeTargets, setUpgradeTargets] = createSignal<UpgradeTarget[] | null>(null);
   const [autoTarget, setAutoTarget] = createSignal<string | null>(null);
-  const [checkTargets, setCheckTargets] = createSignal<{ id: string; name: string }[] | null>(null);
+  const [checkTargets, setCheckTargets] = createSignal<{ id: string; name: string; image?: string }[] | null>(null);
 
   // React to queued tasks on this container finishing (while mounted): refetch
   // after any of them; after a successful upgrade or delete, move to the new
@@ -350,16 +351,16 @@ export const ContainerDetailPage: Component = () => {
               {(h) => <span class="whitespace-nowrap text-xs text-zinc-400">· {h()}</span>}
             </Show>
             <UpdateBadge check={update()} />
-            <AutoUpdateBadge kind="container" target={name()} />
+            <AutoUpdateBadge kind="container" target={name()} images={[imageRef()]} />
             <ComposeLink class="text-xs" labels={cfg().Labels} />
           </div>
           <p class="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 font-mono text-[11px] text-zinc-400">
-            <ImageLink wrap id={inspect()?.Image} label={cfg().Image ?? ""} />
+            <ImageLink wrap full id={inspect()?.Image} label={imageRef() || (cfg().Image ?? "")} />
             <Show when={hasRole("operator")}>
               <button
                 class="whitespace-nowrap font-sans text-[11px] text-zinc-500 transition-colors hover:text-zinc-200"
                 title="检查该容器的镜像是否有新版本"
-                onClick={() => setCheckTargets([{ id: id(), name: name() }])}
+                onClick={() => setCheckTargets([{ id: id(), name: name(), image: imageRef() }])}
               >↻ 检查升级</button>
             </Show>
           </p>
@@ -388,11 +389,11 @@ export const ContainerDetailPage: Component = () => {
             <Btn
               accent={isUpgradable(update())}
               title={isUpgradable(update()) ? "有新镜像可升级" : undefined}
-              onClick={() => setUpgradeTargets([{ id: id(), name: name(), imageId: inspect()?.Image, labels: cfg().Labels }])}
+              onClick={() => setUpgradeTargets([{ id: id(), name: name(), imageId: inspect()?.Image, image: imageRef(), labels: cfg().Labels }])}
             >↑ 升级</Btn>
             {/* Compose-managed containers are updated through their project. */}
             <Show when={!cfg().Labels?.[LABEL_PROJECT]}>
-              <Btn title="定时检查镜像更新，可自动升级" onClick={() => setAutoTarget(name())}>↻ 自动更新</Btn>
+              <Btn title="定时检查镜像更新，可自动升级" onClick={() => setAutoTarget(name())}>↻ 自动升级</Btn>
             </Show>
             <Btn onClick={() => void openCmdModal()}>
               <span class="inline-flex items-center gap-1"><ComposeIcon size={14} /> Run/Compose</span>
@@ -425,7 +426,7 @@ export const ContainerDetailPage: Component = () => {
               <KV k="Compose"><ComposeLink labels={cfg().Labels} /></KV>
             </Show>
             <KV k="镜像">
-              <ImageLink wrap id={inspect()?.Image} label={displayImage(cfg().Image, cfg().Labels)} />
+              <ImageLink wrap full id={inspect()?.Image} label={imageRef() || displayImage(cfg().Image, cfg().Labels)} />
             </KV>
             <KV k="状态">
               <span class={STATE_COLOR[state()] ?? "text-zinc-300"}>{STATE_ZH[state()] ?? state()}</span>
@@ -769,7 +770,7 @@ export const ContainerDetailPage: Component = () => {
       <CopyToContainerModal source={copySource()} onClose={() => setCopySource(null)} />
 
       <UpgradeContainerModal targets={upgradeTargets()} onClose={() => setUpgradeTargets(null)} />
-      <AutoUpdateModal kind="container" target={autoTarget()} title={name()} onClose={() => setAutoTarget(null)} />
+      <AutoUpdateModal kind="container" target={autoTarget()} title={name()} images={[imageRef()]} onClose={() => setAutoTarget(null)} />
       <CheckUpdatesModal targets={checkTargets()} onClose={() => setCheckTargets(null)} />
 
       {/* ── Download progress — non-blocking floating card ───────────────── */}

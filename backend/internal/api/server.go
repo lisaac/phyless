@@ -49,7 +49,8 @@ type Server struct {
 	selfKnown bool
 	selfCID   string
 
-	df dfCache // `system df` result, cached per runtime
+	df        dfCache           // `system df` result, cached per runtime
+	imageRefs containerRefCache // see restoreImageRefs
 }
 
 // selfID returns phyless's own container ID on this daemon, "" when it runs

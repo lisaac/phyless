@@ -21,7 +21,7 @@ export const mainLinks = [
   { to: "/quadlets",   label: "Quadlet" },
   { to: "/events",     label: "事件" },
   { to: "/config",     label: "本机配置" },
-  { to: "/auto-updates", label: "自动更新" },
+  { to: "/auto-updates", label: "自动升级" },
 ];
 export const adminLinks = [
   { to: "/settings/docker",     label: "Docker 连接" },

@@ -501,7 +501,7 @@ export const ImageListPage: Component = () => {
                 搜索远程镜像
               </Button>
             </div>
-            <PullOptions options={pull} showPlatform allowBrowser />
+            <PullOptions options={pull} showPlatform allowBrowser images={[pullRef()]} />
             <div class="mt-4 flex justify-end gap-2">
               <Button onClick={closePullInput}>取消</Button>
               <Button variant="primary" disabled={!pullRef().trim()} onClick={() => startPull()}>拉取</Button>
@@ -521,7 +521,7 @@ export const ImageListPage: Component = () => {
               onAddAccount={(host) => pull.set("addAccount", host)}
             />
             <aside class="min-w-0 border-zinc-800 sm:border-l sm:pl-5">
-              <PullOptions options={pull} showPlatform allowBrowser />
+              <PullOptions options={pull} showPlatform allowBrowser images={[pullRef()]} />
             </aside>
           </div>
           <div class="sticky bottom-0 -mx-5 -mb-5 mt-5 flex flex-col gap-2 border-t border-zinc-800 bg-zinc-900/95 px-5 py-3 backdrop-blur sm:flex-row sm:items-center">

@@ -131,16 +131,32 @@ export const AccountPicker: Component<{
   onAdd: (host: string) => void;
   /** An add form: inside its registry's group, or below the groups. */
   adding?: { host: string; editor: JSX.Element };
+  /** Registries the images of this operation pull from. Only these groups are
+   *  shown (an account elsewhere is never used for them); others fold away. */
+  focus?: string[];
 }> = (props) => {
   const name = createUniqueId();
-  const hosts = () => {
-    const seen = [...new Set([...props.rows.map((r) => r.host), ...(props.adding?.host ? [props.adding.host] : [])])];
+  const [showAll, setShowAll] = createSignal(false);
+  const focus = () => (props.focus?.length ? new Set(props.focus) : null);
+  const allHosts = () => {
+    const seen = [...new Set([...props.rows.map((r) => r.host), ...(props.adding?.host ? [props.adding.host] : []), ...(focus() ?? [])])];
     const rank = (h: string) => { const i = PRESETS.indexOf(h); return i < 0 ? PRESETS.length : i; };
     return seen.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
   };
+  const relevant = (h: string) => !focus() || focus()!.has(h) || h === props.adding?.host;
+  const hosts = () => allHosts().filter((h) => showAll() || relevant(h));
+  const hiddenCount = () => allHosts().filter((h) => !relevant(h)).length;
   const rowCls = (on: boolean) => `flex cursor-pointer items-center gap-2 px-2.5 py-1.5 transition-colors ${on ? "bg-indigo-500/10" : "hover:bg-zinc-800/50"}`;
   return (
     <div class="space-y-2">
+      <Show when={hiddenCount() > 0}>
+        <div class="flex flex-wrap items-center gap-x-2 text-[11px] text-zinc-500">
+          <span>按镜像所在 registry 显示（{[...focus()!].join("、")}）</span>
+          <button type="button" class="text-indigo-400 hover:text-indigo-300" onClick={() => setShowAll((v) => !v)}>
+            {showAll() ? "只看相关" : `显示其他 ${hiddenCount()} 个`}
+          </button>
+        </div>
+      </Show>
       <For each={hosts()}>{(host) => {
         const known = () => KNOWN[host];
         const rows = () => props.rows.filter((r) => r.host === host);
@@ -201,20 +217,23 @@ export const AccountPicker: Component<{
   );
 };
 
-const EmptyAccounts: Component<{ text: string; onAdd: (host: string) => void }> = (props) => (
+const EmptyAccounts: Component<{ text: string; onAdd: (host: string) => void; focus?: string[] }> = (props) => {
+  const host = () => props.focus?.[0] ?? "docker.io";
+  return (
   <div class="rounded-md border border-dashed border-zinc-700 px-3 py-3 text-center">
     <p class="text-[11px] text-zinc-500">{props.text}</p>
     <div class="mt-2 flex flex-wrap justify-center gap-3">
-      <button type="button" class="text-xs text-indigo-400 hover:text-indigo-300" onClick={() => props.onAdd("docker.io")}>+ 添加 Docker Hub 账号</button>
+      <button type="button" class="text-xs text-indigo-400 hover:text-indigo-300" onClick={() => props.onAdd(host())}>+ 添加 {KNOWN[host()]?.label ?? host()} 账号</button>
       <button type="button" class="text-xs text-zinc-400 hover:text-zinc-200" onClick={() => props.onAdd("")}>+ 其他 registry</button>
     </div>
   </div>
-);
+  );
+};
 
 /** Frontend-proxy accounts: ones saved in this browser plus phyless server
  *  accounts. A picked server account's secret is fetched for this pull only
  *  (memory, never localStorage). Verification goes through the Worker. */
-export const FrontendAccounts: Component<{ options: PullOptionsState }> = (props) => {
+export const FrontendAccounts: Component<{ options: PullOptionsState; focus?: string[] }> = (props) => {
   const { value, set } = props.options;
   const [registries] = createResource(() => get<Registry[]>("/api/registries").catch(() => [] as Registry[]));
   const [editing, setEditing] = createSignal("");
@@ -346,13 +365,14 @@ export const FrontendAccounts: Component<{ options: PullOptionsState }> = (props
         </Show>
       </div>
       <Show when={rows().length || adding() !== null} fallback={
-        <EmptyAccounts text="未添加账号：Docker Hub 将匿名访问，共享 Worker 出口 IP 的限额，容易触发 429。" onAdd={startAdd} />
+        <EmptyAccounts text="未添加账号：Docker Hub 将匿名访问，共享 Worker 出口 IP 的限额，容易触发 429。" onAdd={startAdd} focus={props.focus} />
       }>
         <AccountPicker
           rows={rows()}
           selected={selected}
           onSelect={select}
           onAdd={startAdd}
+          focus={props.focus}
           adding={adding() === null ? undefined : {
             host: registryCredsHost(adding()!) || "",
             editor: <AccountEditor initial={{ host: adding()!, username: "", secret: "" }} isNew onSave={(d) => save("", d)} onCancel={() => setAdding(null)} />,
@@ -367,7 +387,7 @@ export const FrontendAccounts: Component<{ options: PullOptionsState }> = (props
 /** Server-side registry accounts (stored by phyless, shared by all users).
  *  Each registry uses one picked account or none; verification follows the
  *  pull mode: direct, or through the server proxy. */
-export const ServerAccounts: Component<{ options: PullOptionsState }> = (props) => {
+export const ServerAccounts: Component<{ options: PullOptionsState; focus?: string[] }> = (props) => {
   const { value, set } = props.options;
   const [registries, { refetch }] = createResource(() => get<Registry[]>("/api/registries"));
   const [editing, setEditing] = createSignal("");
@@ -450,7 +470,7 @@ export const ServerAccounts: Component<{ options: PullOptionsState }> = (props) 
       <Show when={registries.error}><p class="text-[11px] text-red-400">仓库账号加载失败</p></Show>
       <Show when={list().length || adding() !== null} fallback={
         <Show when={!registries.loading && !registries.error}>
-          <EmptyAccounts text="未添加账号：拉取私有镜像，或避免 Docker Hub 匿名拉取限额时需要。" onAdd={startAdd} />
+          <EmptyAccounts text="未添加账号：拉取私有镜像，或避免 Docker Hub 匿名拉取限额时需要。" onAdd={startAdd} focus={props.focus} />
         </Show>
       }>
         <AccountPicker
@@ -458,6 +478,7 @@ export const ServerAccounts: Component<{ options: PullOptionsState }> = (props) 
           selected={selected}
           onSelect={select}
           onAdd={startAdd}
+          focus={props.focus}
           adding={adding() === null ? undefined : {
             host: registryCredsHost(adding()!) || "",
             editor: <AccountEditor initial={{ host: adding()!, username: "", secret: "" }} isNew onSave={(d) => save(null, d)} onCancel={() => setAdding(null)} />,

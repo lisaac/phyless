@@ -47,6 +47,7 @@ func (s *Server) handleListContainers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	containers = slices.DeleteFunc(containers, func(c docker.ContainerSummary) bool { return docker.IsHelper(c.Labels) })
+	s.restoreImageRefs(r.Context(), containers)
 	for i := range containers {
 		sortMounts(containers[i].Mounts)
 		sortPorts(containers[i].Ports)

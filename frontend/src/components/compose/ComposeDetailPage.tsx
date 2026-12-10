@@ -1,7 +1,7 @@
 import { Component, createSignal, createResource, createEffect, onMount, onCleanup, For, Show, startTransition } from "solid-js";
 import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import { get, imageInspectUrl, isApiNotFound } from "../../api/client";
-import { inspectToRunCmd } from "../../api/inspect";
+import { containerImageRef, inspectToRunCmd } from "../../api/inspect";
 import { confirmOpenText, fetchTextFile, saveGuarded, withForce } from "../../api/textFile";
 import { streamDownload, fmtBytes } from "../../api/download";
 import { createResourceStore, settled } from "../../stores/resource";
@@ -260,7 +260,7 @@ export const ComposeDetailPage: Component = () => {
       <h1 class="mb-3 flex min-w-0 items-center gap-2 break-all text-xl font-semibold">
         <ComposeIcon size={20} class="shrink-0" />
         {project()?.name ?? id()}
-        <AutoUpdateBadge kind="compose" target={id()} title={project()?.name ?? id()} />
+        <AutoUpdateBadge kind="compose" target={id()} title={project()?.name ?? id()} images={cs().map(containerImageRef)} />
       </h1>
 
       <Show when={hasRole("operator")}>
@@ -285,7 +285,7 @@ export const ComposeDetailPage: Component = () => {
             loading={isRunning("update")}
             onClick={() => request({ id: id(), name: project()?.name ?? id(), verb: "update", canBuild: servicesHaveBuild(detail()?.services) })}
           >↑ Update</ActBtn>
-          <ActBtn title="定时检查镜像更新，可自动 pull + up" onClick={() => setAutoOpen(true)}>↻ 自动更新</ActBtn>
+          <ActBtn title="定时检查镜像更新，可自动 pull + up" onClick={() => setAutoOpen(true)}>↻ 自动升级</ActBtn>
           <span class="mx-0.5 text-zinc-600">│</span>
           <ActBtn title="基于项目下所有容器创建容器 / 注册 Compose" onClick={() => void runProject()}>
             <span class="inline-flex items-center gap-1"><ComposeIcon size={14} /> Run/Compose</span>
@@ -424,8 +424,8 @@ export const ComposeDetailPage: Component = () => {
       <ViewCmdModal target={runTarget()} onClose={() => setRunTarget(null)} />
       <ConsoleModal target={consoleTarget()} onClose={() => setConsoleTarget(null)} />
 
-      <ComposeActionModal target={composeTarget()} onClose={() => setComposeTarget(null)} />
-      <AutoUpdateModal kind="compose" target={autoOpen() ? id() : null} title={project()?.name ?? id()} onClose={() => setAutoOpen(false)} />
+      <ComposeActionModal target={composeTarget()} images={cs().map(containerImageRef)} onClose={() => setComposeTarget(null)} />
+      <AutoUpdateModal kind="compose" target={autoOpen() ? id() : null} title={project()?.name ?? id()} images={cs().map(containerImageRef)} onClose={() => setAutoOpen(false)} />
 
       <UploadStatusWidget
         active={downloadState().active}

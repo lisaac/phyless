@@ -1,25 +1,25 @@
-# 自动检查与更新
+# 自动检查与升级
 
-为单个容器或 Compose 项目设置策略：定时检查镜像是否有新版本，可选自动更新，可选更新后删除旧镜像。手动检查升级见 [container-upgrade.md](container-upgrade.md)，phyless 自身升级见 [self-update.md](self-update.md)。
+为单个容器或 Compose 项目设置策略：定时检查镜像是否有新版本，可选自动升级，可选升级后删除旧镜像。手动检查升级见 [container-upgrade.md](container-upgrade.md)，phyless 自身升级见 [self-update.md](self-update.md)。
 
 ## 使用
 
-- **容器详情**：操作栏 `↻ 自动更新`。由 Compose 管理的容器不显示这个按钮，请到所属项目设置。
-- **Compose 详情**：操作栏 `↻ 自动更新`。
+- **容器详情**：操作栏 `↻ 自动升级`。由 Compose 管理的容器不显示这个按钮，请到所属项目设置。
+- **Compose 详情**：操作栏 `↻ 自动升级`。
 - 设置了策略的容器 / 项目，在列表行和详情标题旁显示 `↻ 自动`，悬停可看定时和上次结果。颜色：绿 = 正常，琥珀 = 有新版本（只检查模式），红 = 失败或跳过，灰 = 已停用。
 - 弹窗里可以 `立即执行` 一次（进入任务抽屉），也可以删除策略。
-- **全局管理**：侧栏「配置 → 自动更新」（operator 及以上）列出当前 Docker 服务器的全部策略：目标、定时、上次运行、最近一次更新的结果和原因。每行可以编辑（同一个弹窗）、立即执行、删除。目标已不存在的策略标为「目标不存在」，在这里清理。
+- **全局管理**：侧栏「配置 → 自动升级」（operator 及以上）列出当前 Docker 服务器的全部策略：目标、定时、上次运行、最近一次升级的结果和原因。每行可以编辑（同一个弹窗）、立即执行、删除。目标已不存在的策略标为「目标不存在」，在这里清理。
 
 ## 结构
 
 | 部分 | 位置 | 说明 |
 |---|---|---|
 | 定时计算与调度循环 | `backend/internal/autoupdate` | 不依赖 Docker；调用方提供策略列表和执行函数 |
-| 执行与接口 | `backend/internal/api/autoupdate.go` | 检查、更新、记录结果 |
+| 执行与接口 | `backend/internal/api/autoupdate.go` | 检查、升级、记录结果 |
 | 检查 | `checkUpdates`（`update_check.go`） | 与手动检查共用 |
 | 容器升级 | `upgradeContainer`（`containers.go`） | 与手动升级共用，含自身容器 helper 交接 |
 | Compose 操作 | `composeRun`（`compose.go`） | 与 HTTP 操作共用：加锁、校验、自身项目交接 |
-| 删除旧镜像 | `removeUnusedImages`（`containers.go`） | 手动升级和自动更新共用 |
+| 删除旧镜像 | `removeUnusedImages`（`containers.go`） | 手动升级和自动升级共用 |
 | 前端 | `stores/autoUpdate.ts`、`components/shared/AutoUpdate.tsx` | 容器和 Compose 共用同一个弹窗和标记 |
 
 ## 策略
@@ -32,24 +32,24 @@
 | `target` | 容器**名**（不用 ID：升级后 ID 会变），或 Compose 项目 ID（与 `/api/compose` 中的 `id` 一致） |
 | `server_id` | 所属 Docker 服务器，保存时取当前激活的服务器 |
 | `enabled` | 停用后保留设置，不再运行 |
-| `mode` | `check`：只检查并标记；`update`：有新版本就更新 |
+| `mode` | `check`：只检查并标记；`update`：有新版本就升级 |
 | `schedule` | 见"定时格式" |
 | `proxy_url`, `registry_ids` | 拉取方式，同拉取选项 |
-| `remove_old_image` | 更新成功后删除旧镜像 |
+| `remove_old_image` | 升级成功后删除旧镜像 |
 | `updated_at` | 保存时间，从未运行过时作为定时起点 |
 | `last_run_at`, `last_status`, `last_error`, `last_log` | 上次运行结果；`last_log` 只留最后 30 行文本，跳过逐层下载进度 |
 
 `last_status`：`running`、`latest`（已是最新）、`available`（只检查模式下有新版本）、`updated`、`handed-off`（phyless 自身，交给 helper 完成并审计）、`skipped`（需要人工处理，原因在 `last_error`）、`missing`（目标不存在）、`interrupted`（执行中 phyless 停止）、`error`。
 
-**最近一次更新**单独记录，不会被之后的例行检查覆盖：
+**最近一次升级**单独记录，不会被之后的例行检查覆盖：
 
 | 字段 | 说明 |
 |---|---|
-| `last_update_at` | 开始更新的时间（检查结束、真正动手之前写入） |
+| `last_update_at` | 开始升级的时间（检查结束、真正动手之前写入） |
 | `last_update_status` | `running`、`updated`、`handed-off`、`failed`、`interrupted` |
 | `last_update_message` | 改了什么（容器：`ref：旧镜像 → 新镜像`；Compose：`服务 a, b`）；失败时附上原因 |
 
-**中断**：phyless 启动（或切换到某个 Docker 服务器）时，把该服务器上仍是 `running` 的记录改为 `interrupted`。更新 phyless 自身时一定会这样结束，结果以审计日志里 helper 的记录为准。
+**中断**：phyless 启动（或切换到某个 Docker 服务器）时，把该服务器上仍是 `running` 的记录改为 `interrupted`。升级 phyless 自身时一定会这样结束，结果以审计日志里 helper 的记录为准。
 
 ### 目标不存在
 
@@ -106,7 +106,7 @@
 
 ## 清理旧镜像
 
-- 只在更新成功后执行；失败、回滚、交给 helper 的情况都不清理。
+- 只在升级成功后执行；失败、回滚、交给 helper 的情况都不清理。
 - 列出所有容器一次，旧镜像仍被任何容器使用就保留，并在日志中注明。
 - 旧镜像仍有 tag（例如还被 `app:v1` 引用）时保留：按 ID 删除只剩一个 tag 的镜像时 Docker 不会拒绝，会连 tag 一起删掉。
 - 调用 `removeImage(ctx, id, false)`，**从不 force**，Docker 拒绝时记录"未删除"即可。
@@ -139,4 +139,4 @@ POST   /api/auto-updates/{id}/run   （operator）立即执行一次，输出与
 
 - 不发外部通知（webhook / 邮件），结果只在 UI 和审计日志中。
 - Compose 项目 ID 变化（例如自动发现的 `auto:<名称>` 项目被手动注册后）：旧策略显示「目标不存在」，需要重新设置后删除旧的。
-- phyless 自身容器或项目更新后，不会清理旧镜像。
+- phyless 自身容器或项目升级后，不会清理旧镜像。

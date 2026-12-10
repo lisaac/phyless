@@ -152,7 +152,7 @@
 |---|---|---|
 | `/libpod/pods/*`（14 个路由） | 4.x | 把 Pod 当作一组容器显示和启停，与 Compose 项目并列；也解决 infra 容器出现在列表里的问题 |
 | `/libpod/quadlets`（安装、列表、删除、查看文件） | **5.7** | Podman 官方的「开机自启、声明式服务」方式，是解决「重启策略不能跨重启」的正道：可以把 Compose 项目或单个容器导出成 quadlet |
-| `/libpod/autoupdate` | **6.2** | Podman 原生的自动更新，只适用于 systemd 管理的容器，与 phyless 自己的自动更新是两条路线，二选一 |
+| `/libpod/autoupdate` | **6.2** | Podman 原生的自动更新，只适用于 systemd 管理的容器，与 phyless 自己的自动升级是两条路线，二选一 |
 | `/libpod/info` 的 rootless 和 cgroup 控制器信息 | 4.x | 给能力层提供 `Rootless` 和资源限制是否可用 |
 | `/libpod/kube/play`、`generate/kube` | 4.x | 导入和导出 k8s YAML，可选 |
 | `containers/{name}/checkpoint`、`restore` | 4.x | CRIU 热迁移，小众，可选 |

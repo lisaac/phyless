@@ -8,6 +8,9 @@ import { AutoUpdateModal, AutoUpdateRecord } from "../shared/AutoUpdate";
 import { createResourceStore } from "../../stores/resource";
 import { autoUpdateList, deleteAutoUpdate, runAutoUpdate, scheduleLabel, type AutoUpdatePolicy } from "../../stores/autoUpdate";
 import { containerName } from "../containers/containerActions";
+import { containerImageRef } from "../../api/inspect";
+import { ImageRef } from "../shared/ImageRef";
+import { containersOf } from "../compose/composeShared";
 import type { ComposeProject, ContainerSummary } from "../../types";
 
 // Every auto-update policy of the active Docker server in one place, including
@@ -22,6 +25,12 @@ export const AutoUpdatesPage: Component = () => {
   onMount(() => void Promise.all([containers.refresh(), projects.refresh()]).then(() => setLoaded(true)));
   const [editing, setEditing] = createSignal<AutoUpdatePolicy | null>(null);
 
+  const targetImages = (p: AutoUpdatePolicy | null): string[] => {
+    if (!p) return [];
+    if (p.kind === "container") return containers.items().filter((c) => containerName(c) === p.target).map(containerImageRef);
+    const proj = projects.items().find((x) => x.id === p.target);
+    return proj ? containersOf(proj, containers.items()).map(containerImageRef) : [];
+  };
   const containerId = (name: string) => containers.items().find((c) => containerName(c) === name)?.Id;
   const href = (p: AutoUpdatePolicy) => {
     if (p.kind === "compose") return projects.items().some((x) => x.id === p.target) ? `/compose/${p.target}` : undefined;
@@ -33,18 +42,18 @@ export const AutoUpdatesPage: Component = () => {
     loaded() && !containers.error() && !projects.error() ? !href(p) : !!p.missing_since;
 
   const remove = async (p: AutoUpdatePolicy) => {
-    if (!await confirmAction(`删除 ${p.target} 的自动更新设置？`, { title: "删除自动更新", confirmText: "删除", danger: true })) return;
+    if (!await confirmAction(`删除 ${p.target} 的自动升级设置？`, { title: "删除自动升级", confirmText: "删除", danger: true })) return;
     try { await deleteAutoUpdate(p); } catch (e) { toast.error((e as Error).message); }
   };
 
   return (
     <div>
-      <PageHeader title="自动更新" description="当前 Docker 服务器上所有容器与 Compose 项目的自动检查 / 更新设置。目标被删除或改名后设置不会自动删除，在这里清理。" />
+      <PageHeader title="自动升级" description="当前 Docker 服务器上所有容器与 Compose 项目的自动检查 / 升级设置。目标被删除或改名后设置不会自动删除，在这里清理。" />
       <div class="overflow-x-auto border border-zinc-800">
         <div class="hidden border-b border-zinc-800 text-xs text-zinc-500 sm:flex">
           <div class="min-w-0 flex-1 px-3 py-2">目标</div>
           <div class="w-40 shrink-0 px-3 py-2">定时</div>
-          <div class="w-80 shrink-0 px-3 py-2">上次运行 / 最近更新</div>
+          <div class="w-80 shrink-0 px-3 py-2">上次运行 / 最近升级</div>
         </div>
         <div class="divide-y divide-zinc-800">
           <Show when={autoUpdateList().length > 0}>
@@ -68,6 +77,9 @@ export const AutoUpdatesPage: Component = () => {
                       </Show>
                       <Show when={!p.enabled}><span class="text-[10px] text-zinc-500">已停用</span></Show>
                     </div>
+                    <div class="mt-0.5 space-y-0.5">
+                      <For each={[...new Set(targetImages(p).filter(Boolean))]}>{(img) => <ImageRef image={img} class="block" />}</For>
+                    </div>
                     <div class="mt-1 flex items-center gap-0.5">
                       <IBtn title="编辑" onClick={() => setEditing(p)}>✎</IBtn>
                       <IBtn title="立即执行一次" onClick={() => runAutoUpdate(p)}>▶</IBtn>
@@ -76,7 +88,7 @@ export const AutoUpdatesPage: Component = () => {
                   </div>
                   <div class="w-full border-t border-zinc-800/60 px-3 py-2 text-xs text-zinc-400 sm:w-40 sm:shrink-0 sm:border-t-0">
                     <div>{scheduleLabel(p.schedule)}</div>
-                    <div class="text-zinc-500">{p.mode === "update" ? "自动更新" : "只检查"}{p.remove_old_image ? " · 删除旧镜像" : ""}</div>
+                    <div class="text-zinc-500">{p.mode === "update" ? "自动升级" : "只检查"}{p.remove_old_image ? " · 删除旧镜像" : ""}</div>
                   </div>
                   <div class="w-full min-w-0 border-t border-zinc-800/60 px-3 py-2 sm:w-80 sm:shrink-0 sm:border-t-0">
                     <AutoUpdateRecord policy={p} />
@@ -86,7 +98,7 @@ export const AutoUpdatesPage: Component = () => {
             </For>
           </Show>
           <Show when={autoUpdateList().length === 0}>
-            <p class="px-3 py-6 text-center text-xs text-zinc-500">还没有自动更新设置。在容器或 Compose 详情页点「↻ 自动更新」添加。</p>
+            <p class="px-3 py-6 text-center text-xs text-zinc-500">还没有自动升级设置。在容器或 Compose 详情页点「↻ 自动升级」添加。</p>
           </Show>
         </div>
       </div>
@@ -94,6 +106,7 @@ export const AutoUpdatesPage: Component = () => {
         kind={editing()?.kind ?? "container"}
         target={editing()?.target ?? null}
         title={editing()?.target ?? ""}
+        images={targetImages(editing())}
         onClose={() => setEditing(null)}
       />
     </div>

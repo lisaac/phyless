@@ -43,7 +43,7 @@ export const requestComposeAction = async (a: ComposeAction, openOptions: (a: Co
   void startComposeAction(a);
 };
 
-export const ComposeActionModal: Component<{ target: ComposeAction | null; onClose: () => void }> = (props) => {
+export const ComposeActionModal: Component<{ target: ComposeAction | null; images?: string[]; onClose: () => void }> = (props) => {
   const pull = createPullOptions();
   const [pullPolicy, setPullPolicy] = createSignal("missing"); // up only
   const close = () => { pull.reset(); setPullPolicy("missing"); props.onClose(); };
@@ -111,7 +111,7 @@ export const ComposeActionModal: Component<{ target: ComposeAction | null; onClo
               </div>
             </label>
           </Show>
-          <PullOptions options={pull} allowBrowser />
+          <PullOptions options={pull} allowBrowser images={props.images} />
           <div class="mt-4 flex justify-end gap-2">
             <Button onClick={close}>取消</Button>
             <Button variant="primary" onClick={start}>{VERB_LABEL[t().verb]}</Button>

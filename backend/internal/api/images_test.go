@@ -239,3 +239,48 @@ func TestListImagesReportsCachedPlatform(t *testing.T) {
 		t.Fatalf("inspects = %d, want 1 (cached by image ID)", c.inspects)
 	}
 }
+
+type movedTagClient struct {
+	client.APIClient
+	inspects int
+}
+
+func (c *movedTagClient) ContainerList(context.Context, client.ContainerListOptions) (client.ContainerListResult, error) {
+	return client.ContainerListResult{Items: []container.Summary{
+		{ID: "moved", Image: "sha256:" + strings.Repeat("a", 64), ImageID: "sha256:" + strings.Repeat("a", 64)},
+		{ID: "pinned", Image: "sha256:" + strings.Repeat("b", 64), ImageID: "sha256:" + strings.Repeat("b", 64)},
+		{ID: "tagged", Image: "nginx:1.27", ImageID: "sha256:" + strings.Repeat("c", 64)},
+	}}, nil
+}
+
+func (c *movedTagClient) ContainerInspect(_ context.Context, id string, _ client.ContainerInspectOptions) (client.ContainerInspectResult, error) {
+	c.inspects++
+	image := "ubuntu:latest"
+	if id == "pinned" {
+		image = "sha256:" + strings.Repeat("b", 64)
+	}
+	return client.ContainerInspectResult{Container: container.InspectResponse{ID: id, Config: &container.Config{Image: image}}}, nil
+}
+
+func TestListContainersRestoresMovedTagReference(t *testing.T) {
+	c := &movedTagClient{}
+	s := &Server{docker: &docker.Client{APIClient: c}}
+	for range 2 {
+		response := httptest.NewRecorder()
+		s.handleListContainers(response, httptest.NewRequest(http.MethodGet, "/api/containers", nil))
+		var got []container.Summary
+		if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		images := map[string]string{}
+		for _, g := range got {
+			images[g.ID] = g.Image
+		}
+		if images["moved"] != "ubuntu:latest" || images["pinned"] != "sha256:"+strings.Repeat("b", 64) || images["tagged"] != "nginx:1.27" {
+			t.Fatalf("images = %v", images)
+		}
+	}
+	if c.inspects != 2 {
+		t.Fatalf("inspects = %d, want 2 (once per ID-reported container, then cached)", c.inspects)
+	}
+}

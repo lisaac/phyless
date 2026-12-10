@@ -7,7 +7,7 @@ import { Modal } from "../shared/Modal";
 import { ComposeActionModal, isComposeRunning, requestComposeAction, startComposeAction, type ComposeAction } from "./ComposeActionModal";
 import { get, imageInspectUrl } from "../../api/client";
 import { queued, isPending } from "../../stores/taskQueue";
-import { inspectToRunCmd } from "../../api/inspect";
+import { containerImageRef, inspectToRunCmd } from "../../api/inspect";
 import { toast } from "../shared/Toast";
 import { hasRole } from "../../stores/auth";
 import { ContainerStatus } from "../containers/ContainerStatus";
@@ -71,6 +71,7 @@ export const ComposeListPage: Component = () => {
   const [composeTarget, setComposeTarget] = createSignal<ComposeAction | null>(null);
   const isRunning = isComposeRunning;
   const request = (a: ComposeAction) => void requestComposeAction(a, setComposeTarget);
+  const projectImages = (id?: string) => { const p = id ? store.items().find((x) => x.id === id) : undefined; return p ? containersOf(p, containers.items()).map(containerImageRef) : []; };
   // Run/Compose reuses the same flow as the container list's own Run/Compose
   // button: feed CreateContainerModal the merged run commands and let its
   // own single-vs-multi detection decide between "创建容器" and "注册
@@ -288,7 +289,7 @@ export const ComposeListPage: Component = () => {
                               class="break-all font-medium text-indigo-400 underline decoration-indigo-400/60 decoration-dashed underline-offset-[3px] transition-colors hover:text-indigo-300 hover:decoration-indigo-300"
                               onClick={(e) => { e.stopPropagation(); e.preventDefault(); navigate(`/compose/${p.id}`, { replace: true }); }}
                             >{p.name}</a>
-                            <AutoUpdateBadge kind="compose" target={p.id} title={p.name} />
+                            <AutoUpdateBadge kind="compose" target={p.id} title={p.name} images={cs().map(containerImageRef)} />
                             <Show when={p.discovered}>
                               <Show when={fromDir()} fallback={
                                 <span class="border border-violet-500/40 bg-violet-500/15 px-1.5 py-0.5 text-[10px] text-violet-300" title="根据运行中 Docker 容器的 Compose 标签发现；尚未手动注册，点击加号可注册">运行中发现</span>
@@ -403,7 +404,7 @@ export const ComposeListPage: Component = () => {
         onClose={() => setRunText(null)}
       />
 
-      <ComposeActionModal target={composeTarget()} onClose={() => setComposeTarget(null)} />
+      <ComposeActionModal target={composeTarget()} images={projectImages(composeTarget()?.id)} onClose={() => setComposeTarget(null)} />
 
       <Modal open={!!inspectFor()} onClose={() => setInspectFor(null)} title={`Inspect · ${inspectFor()?.name ?? ""}`} wide>
         <Show when={!inspectData.loading} fallback={<p class="text-xs text-zinc-500">加载中…</p>}>

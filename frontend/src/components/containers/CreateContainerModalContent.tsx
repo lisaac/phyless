@@ -417,7 +417,7 @@ export const CreateContainerModal: Component<{
           <summary class="cursor-pointer select-none py-1 text-xs text-zinc-500 hover:text-zinc-300">
             拉取代理：<span class="text-zinc-300">{pullModeLabel(pull.value)}</span>
           </summary>
-          <PullOptions options={pull} showPlatform allowBrowser />
+          <PullOptions options={pull} showPlatform allowBrowser images={[form().image]} />
         </details>
       </Show>
 

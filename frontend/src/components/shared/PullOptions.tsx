@@ -1,4 +1,4 @@
-import { Component, createResource, createSignal, createUniqueId, For, Show } from "solid-js";
+import { Component, createMemo, createResource, createSignal, createUniqueId, For, Show } from "solid-js";
 import { createStore } from "solid-js/store";
 import { get } from "../../api/client";
 import type { TaskSpec } from "../../stores/taskQueue";
@@ -17,7 +17,7 @@ import {
   rememberAccounts,
   validWorkerUrl,
 } from "../../stores/browserPullSettings";
-import { registryCredsHost, type RegistryCreds } from "../../api/registryPull";
+import { imageRegistryHost, registryCredsHost, type RegistryCreds } from "../../api/registryPull";
 import { FrontendAccounts, ServerAccounts } from "./RegistryAccounts";
 import { settled } from "../../stores/resource";
 
@@ -315,8 +315,13 @@ export const PullOptions: Component<{
   // Expose the browser-download mode. Only entry points that actually handle a
   // browser-pull task (image pull, compose) set this; others stay proxy-only.
   allowBrowser?: boolean;
+  // Image refs this operation pulls. The account lists then show only their
+  // registries (accounts of another registry are never used for them).
+  images?: string[];
 }> = (props) => {
   const [daemon] = createResource(daemonPlatformText);
+  const focus = createMemo(() => [...new Set((props.images ?? []).map(imageRegistryHost).filter(Boolean))].sort(), undefined,
+    { equals: (a, b) => a.join() === b.join() });
   const platformListId = createUniqueId();
   const modeName = createUniqueId();
   const { value, set } = props.options;
@@ -415,7 +420,7 @@ export const PullOptions: Component<{
             />
             <p class="mt-1 text-[11px] text-zinc-600">浏览器经此 worker 访问 registry；地址列表仅保存在此浏览器，且不含用户名/密码。</p>
           </div>
-          <FrontendAccounts options={props.options} />
+          <FrontendAccounts options={props.options} focus={focus()} />
           <label class="flex items-center gap-1.5 text-xs text-zinc-500">
             <input
               type="checkbox"
@@ -454,7 +459,7 @@ export const PullOptions: Component<{
             </div>
           </Show>
 
-        <ServerAccounts options={props.options} />
+        <ServerAccounts options={props.options} focus={focus()} />
         </div>
       </Show>
 

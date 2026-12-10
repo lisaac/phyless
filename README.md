@@ -34,7 +34,7 @@ sudo ./phyless-linux-$ARCH -C /var/lib/phyless
 
 **受限网络下拉取镜像。** 每次拉取均可单独指定 HTTP 或 SOCKS5 代理，无需修改 daemon 配置。服务器无法访问外网时，可由浏览器经 Cloudflare Worker 下载镜像，再以流式方式导入服务器。配置方法见[使用代理拉取镜像](docs/deployment.md#使用代理拉取镜像)。
 
-**可回滚的容器升级。** 通过比对本地与远端镜像 digest，批量检查可用更新。升级时沿用原有容器配置，失败后自动回滚。支持按容器或 Compose 项目设置定时自动更新。
+**可回滚的容器升级。** 通过比对本地与远端镜像 digest，批量检查可用更新。升级时沿用原有容器配置，失败后自动回滚。支持按容器或 Compose 项目设置定时自动升级。
 
 **调试无 shell 容器。** 对于 distroless、scratch 等不含 shell 的镜像，phyless 借助临时的 BusyBox 辅助容器提供终端和文件浏览，不修改目标容器。
 
@@ -55,7 +55,7 @@ sudo ./phyless-linux-$ARCH -C /var/lib/phyless
 
 ## 文档
 
-[部署与使用](docs/deployment.md) · [容器升级](docs/container-upgrade.md) · [自动更新](docs/auto-update.md) · [自身升级](docs/self-update.md) · [Compose 构建](docs/compose-build.md) · [文件浏览](docs/file-browsing.md) · [拉取与仓库账号](docs/pull-and-registry-accounts.md) · [Podman](docs/podman.md)
+[部署与使用](docs/deployment.md) · [容器升级](docs/container-upgrade.md) · [自动升级](docs/auto-update.md) · [自身升级](docs/self-update.md) · [Compose 构建](docs/compose-build.md) · [文件浏览](docs/file-browsing.md) · [拉取与仓库账号](docs/pull-and-registry-accounts.md) · [Podman](docs/podman.md)
 
 ## 安全
 
