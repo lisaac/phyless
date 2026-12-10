@@ -160,6 +160,8 @@ func (s *Server) routes() http.Handler {
 		r.Use(auth.MiddlewareWithUser(jwtSecret, models.RoleAdmin, s.lookupUser))
 		s.mountDockerSettingsRoutes(r)
 		r.Put("/api/settings/compose", s.handlePutComposeSettings)
+		// Resolved config carries interpolated .env values (see handler).
+		r.Get("/api/compose/config", s.handleComposeResolvedConfig)
 		r.Get("/api/users", s.handleListUsers)
 		r.Post("/api/users", s.handleCreateUser)
 		r.Get("/api/users/{id}", s.handleGetUser)
@@ -307,7 +309,6 @@ func (s *Server) mountViewerResourceRoutes(r chi.Router) {
 	r.Get("/api/volumes/{id}/files/download", s.handleVolumeDownloadFile)
 	r.Get("/api/compose", s.handleListCompose)
 	r.Get("/api/compose/detail", s.handleGetCompose)
-	r.Get("/api/compose/config", s.handleComposeResolvedConfig)
 	r.Get("/api/compose/pull-plan", s.handleComposePullPlan)
 	r.Get("/api/system/platform", s.handleSystemPlatform)
 	r.Get("/api/compose/files", s.handleComposeListFiles)

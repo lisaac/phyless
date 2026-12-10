@@ -579,3 +579,82 @@ func TestComposeUpPullPolicyOption(t *testing.T) {
 		})
 	}
 }
+
+// /api/compose/detail is readable by viewers; the loaded project interpolates
+// .env into many fields, so none of those values may reach the response.
+func TestComposeDetailNeverReturnsInterpolatedSecrets(t *testing.T) {
+	t.Setenv("DOCKER_CONFIG", t.TempDir())
+	dir := t.TempDir()
+	const secret = "s3cr3t-from-dotenv-7f3a"
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("DB_PASSWORD="+secret+"\nTAG=1.2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	composeFile := filepath.Join(dir, "compose.yaml")
+	if err := os.WriteFile(composeFile, []byte(`name: secret-test
+services:
+  db:
+    image: postgres:${TAG}
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      LITERAL: also-`+secret+`
+    labels:
+      token: ${DB_PASSWORD}
+    command: ["--password", "${DB_PASSWORD}"]
+    healthcheck:
+      test: ["CMD", "check", "${DB_PASSWORD}"]
+  app:
+    build:
+      context: .
+      args:
+        PASS: ${DB_PASSWORD}
+    env_file: [.env]
+  debug:
+    image: busybox
+    profiles: [debug]
+    environment: ["PASS=${DB_PASSWORD}"]
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := models.ComposeProject{ID: "1", Name: "display", BaseDir: dir, ComposeFile: composeFile}
+	server := newComposeDiscoveryServer(t, p, nil)
+	runtime, err := dockercompose.NewRuntime(server.docker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.composeRuntime = runtime
+	res := httptest.NewRecorder()
+	server.handleGetCompose(res, httptest.NewRequest(http.MethodGet, "/api/compose/detail?id=1", nil))
+	if res.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", res.Code, res.Body.String())
+	}
+	raw := res.Body.String()
+	for _, leak := range []string{secret, "POSTGRES_PASSWORD", "environment", "labels", "healthcheck", "command"} {
+		if strings.Contains(raw, leak) {
+			t.Fatalf("detail response contains %q: %s", leak, raw)
+		}
+	}
+	var body struct {
+		LoadError string                          `json:"load_error"`
+		Services  map[string]composeDetailService `json:"services"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.LoadError != "" {
+		t.Fatalf("load_error = %q", body.LoadError)
+	}
+	want := map[string]composeDetailService{
+		"db":    {Image: "postgres:1.2"},
+		"app":   {Build: true},
+		"debug": {Image: "busybox", Profiles: []string{"debug"}, Disabled: true},
+	}
+	if len(body.Services) != len(want) {
+		t.Fatalf("services = %#v", body.Services)
+	}
+	for name, w := range want {
+		got := body.Services[name]
+		if got.Image != w.Image || got.Build != w.Build || got.Disabled != w.Disabled || strings.Join(got.Profiles, ",") != strings.Join(w.Profiles, ",") {
+			t.Fatalf("service %s = %#v, want %#v", name, got, w)
+		}
+	}
+}

@@ -683,9 +683,9 @@ func (s *Server) handleGetCompose(w http.ResponseWriter, r *http.Request) {
 	}
 	type composeDetailResponse struct {
 		models.ComposeProject
-		ProjectName string                `json:"project_name,omitempty"`
-		Services    composetypes.Services `json:"services"`
-		LoadError   string                `json:"load_error,omitempty"`
+		ProjectName string                          `json:"project_name,omitempty"`
+		Services    map[string]composeDetailService `json:"services"`
+		LoadError   string                          `json:"load_error,omitempty"`
 	}
 	project, err := s.loadResolvedComposeProject(r.Context(), resolved)
 	if err != nil {
@@ -705,23 +705,46 @@ func (s *Server) handleGetCompose(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, composeDetailResponse{
 			ComposeProject: resolved.display,
 			ProjectName:    projectName,
-			Services:       composetypes.Services{},
+			Services:       map[string]composeDetailService{},
 			LoadError:      loadError,
 		})
 		return
 	}
-	services := make(composetypes.Services, len(project.Services)+len(project.DisabledServices))
-	for name, service := range project.Services {
-		services[name] = service
-	}
-	for name, service := range project.DisabledServices {
-		services[name] = service
-	}
 	writeJSON(w, http.StatusOK, composeDetailResponse{
 		ComposeProject: resolved.display,
 		ProjectName:    project.Name,
-		Services:       services,
+		Services:       composeDetailServices(project),
 	})
+}
+
+// composeDetailService is the per-service summary /api/compose/detail exposes
+// to every role that can open a Compose page. It deliberately carries no
+// compose-go config: loading interpolates `.env` into environment, labels,
+// command, build args, healthchecks… so a full ServiceConfig would hand
+// secrets to viewers. Add a field here only when the UI needs it and it can't
+// carry interpolated secrets; raw files stay behind the Files tab.
+type composeDetailService struct {
+	Image    string   `json:"image,omitempty"`
+	Build    bool     `json:"build,omitempty"`
+	Profiles []string `json:"profiles,omitempty"`
+	Disabled bool     `json:"disabled,omitempty"`
+}
+
+func composeDetailServices(project *composetypes.Project) map[string]composeDetailService {
+	out := make(map[string]composeDetailService, len(project.Services)+len(project.DisabledServices))
+	add := func(services composetypes.Services, disabled bool) {
+		for name, service := range services {
+			out[name] = composeDetailService{
+				Image:    service.Image,
+				Build:    service.Build != nil,
+				Profiles: service.Profiles,
+				Disabled: disabled,
+			}
+		}
+	}
+	add(project.Services, false)
+	add(project.DisabledServices, true)
+	return out
 }
 
 // handleComposePullPlan lists the images a browser-download client must
@@ -1448,6 +1471,8 @@ func unsupportedComposeReference(value string) string {
 
 // handleComposeResolvedConfig returns compose-go's effective merged project,
 // resolving overrides and environment interpolation without invoking a CLI.
+// The output contains interpolated `.env` values (environment, labels, build
+// args…), so it is mounted admin-only; no UI page reads it.
 func (s *Server) handleComposeResolvedConfig(w http.ResponseWriter, r *http.Request) {
 	resolved, err := s.resolveCompose(r.Context(), r.URL.Query().Get("id"))
 	if err != nil {
