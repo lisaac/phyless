@@ -5,7 +5,7 @@ import { toast } from "../shared/Toast";
 import { Button } from "../shared/Button";
 import { Modal } from "../shared/Modal";
 import { PathPicker } from "../shared/PathPicker";
-import { errorText, t } from "../../i18n";
+import { errorText, t, tx } from "../../i18n";
 
 export const loadComposeDirs = () => get<{ dirs: string[] }>("/api/settings/compose").then((r) => r.dirs);
 
@@ -14,17 +14,17 @@ export const ComposeSettingsModal: Component<{ open: boolean; onClose: () => voi
   const [saving, setSaving] = createSignal(false);
 
   createEffect(on(() => props.open, (open) => {
-    if (open) loadComposeDirs().then(setDirs, (e) => toast.error(errorText(e)));
+    if (open) loadComposeDirs().then(setDirs, (e) => toast.error(() => errorText(e)));
   }));
 
   const setAt = (i: number, value: string) => setDirs((d) => d.map((x, j) => (j === i ? value : x)));
   const save = async () => {
     setSaving(true);
     try {
-      await queued(() => t("compose.settings.saveTask"), "PUT", "/api/settings/compose", { dirs: dirs() });
+      await queued(tx("compose.settings.saveTask"), "PUT", "/api/settings/compose", { dirs: dirs() });
       toast.success(() => t("common.state.saved"));
       props.onSaved();
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
     finally { setSaving(false); }
   };
 

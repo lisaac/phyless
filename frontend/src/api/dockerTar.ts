@@ -7,7 +7,7 @@
 // into the tar with no buffering — the header size comes from the manifest
 // descriptor, so a layer never has to be read to learn its length.
 
-import { t } from "../i18n";
+import { tx, textError } from "../i18n";
 
 const enc = new TextEncoder();
 
@@ -230,7 +230,7 @@ class ByteQueue {
   async take(n: number): Promise<Uint8Array> {
     while (this.len < n) {
       const { value, done } = await this.reader.read();
-      if (done) throw new Error(t("task.tar.incomplete"));
+      if (done) throw textError(tx("task.tar.incomplete"));
       this.chunks.push(value);
       this.len += value.byteLength;
     }
@@ -286,7 +286,7 @@ export async function readTarFirstFile(src: ReadableStream<Uint8Array>, limit: n
     let pax: Record<string, string> = {};
     for (;;) {
       const h = await q.take(512);
-      if (h.every((b) => b === 0)) throw new Error(t("task.tar.empty"));
+      if (h.every((b) => b === 0)) throw textError(tx("task.tar.empty"));
       const type = String.fromCharCode(h[156] || 0x30);
       const size = pax.size != null ? Number(pax.size) : tarSize(h);
       if (type === "x" || type === "g" || type === "L" || type === "K") {

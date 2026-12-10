@@ -5,7 +5,7 @@
 // we pause reading the tar while the socket's send buffer is full, so a slow
 // daemon cannot make the browser buffer the whole image.
 
-import { t } from "../i18n";
+import { tx, textError } from "../i18n";
 import { codedError } from "./coded";
 
 const EOF = "__eof__";
@@ -57,10 +57,10 @@ export function streamTarToDaemon(opts: StreamOpts): Promise<void> {
       err ? reject(err) : resolve();
     };
 
-    const onAbort = () => finish(new Error(t("common.state.cancelled")));
+    const onAbort = () => finish(textError(tx("common.state.cancelled")));
     if (opts.signal) {
       if (opts.signal.aborted) {
-        finish(new Error(t("common.state.cancelled")));
+        finish(textError(tx("common.state.cancelled")));
         return;
       }
       opts.signal.addEventListener("abort", onAbort, { once: true });
@@ -85,8 +85,8 @@ export function streamTarToDaemon(opts: StreamOpts): Promise<void> {
         opts.onProgress?.(text);
       }
     };
-    socket.onerror = () => finish(new Error(t("task.load.connError")));
-    socket.onclose = () => finish(new Error(t("task.load.connClosed")));
+    socket.onerror = () => finish(textError(tx("task.load.connError")));
+    socket.onclose = () => finish(textError(tx("task.load.connClosed")));
 
     socket.onopen = () => {
       void pump(socket, reader, threshold, sleep, opts.signal).catch((err) =>
@@ -112,7 +112,7 @@ async function pump(
         await sleep(15);
         if (signal?.aborted) return;
       }
-      if (socket.readyState !== OPEN) throw new Error(t("task.load.connClosed"));
+      if (socket.readyState !== OPEN) throw textError(tx("task.load.connClosed"));
       socket.send(value);
     }
     if (socket.readyState === OPEN) socket.send(EOF);

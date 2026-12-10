@@ -2,7 +2,8 @@ import { Component, onMount, onCleanup } from "solid-js";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
-import { reportWSError, wsURL } from "../../api/ws";
+import { reportWSError, textFrame, wsURL } from "../../api/ws";
+import { createDebugBannerFilter } from "./debugBanner";
 import { t } from "../../i18n";
 
 // Renders a live terminal for a fixed cmd/user, connecting immediately on
@@ -25,8 +26,16 @@ export const ContainerTerminal: Component<{ id: string; cmd?: string; user?: str
     ws = new WebSocket(wsURL(`/ws/containers/${props.id}/terminal${qs ? "?" + qs : ""}`));
     ws.binaryType = "arraybuffer";
     const dec = new TextDecoder();
-    ws.onmessage = (ev) =>
-      term!.write(typeof ev.data === "string" ? ev.data : dec.decode(ev.data as ArrayBuffer));
+    const banner = createDebugBannerFilter();
+    ws.onmessage = (ev) => {
+      if (typeof ev.data === "string") {
+        // Text frames are control frames (errors); output is binary.
+        const frame = textFrame(ev.data);
+        term!.write(frame.error ? `\x1b[31m${frame.text}\x1b[0m\r\n` : frame.text);
+        return;
+      }
+      term!.write(banner(dec.decode(ev.data as ArrayBuffer, { stream: true })));
+    };
     ws.onopen = () => {
       ws!.send(JSON.stringify({ type: "resize", cols: term!.cols, rows: term!.rows }));
     };

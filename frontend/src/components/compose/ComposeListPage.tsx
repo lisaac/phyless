@@ -28,7 +28,7 @@ import { JsonView } from "../shared/JsonView";
 import { AutoUpdateBadge } from "../shared/AutoUpdate";
 import { sumUsage, useContainerStats } from "../../stores/stats";
 import { META_LINE, UsageLine } from "../containers/UsageLine";
-import { errorText, t, T } from "../../i18n";
+import { errorText, t, T, tx } from "../../i18n";
 
 // Files-tab links for the Compose 文件 column; only files under base_dir are reachable there.
 const fileLinkCls = "text-zinc-400 transition-colors hover:text-indigo-400 hover:underline";
@@ -131,12 +131,12 @@ export const ComposeListPage: Component = () => {
   };
 
   const remove = async (id: string, name: string) => {
-    if (!await confirmAction(t("compose.list.unregisterConfirm", { name }), { title: t("compose.list.unregisterTitle"), confirmText: t("compose.list.unregisterConfirmText"), danger: true })) return;
+    if (!await confirmAction(tx("compose.list.unregisterConfirm", { name }), { title: tx("compose.list.unregisterTitle"), confirmText: tx("compose.list.unregisterConfirmText"), danger: true })) return;
     try {
-      await queued(() => t("compose.list.unregisterTask", { name }), "DELETE", `/api/compose?id=${encodeURIComponent(id)}`, undefined, { key: `compose:${id}` });
+      await queued(tx("compose.list.unregisterTask", { name }), "DELETE", `/api/compose?id=${encodeURIComponent(id)}`, undefined, { key: `compose:${id}` });
       await store.refresh();
       toast.success(() => t("compose.list.unregistered"));
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
   };
 
   // Discovered projects carry the raw compose labels (working_dir /
@@ -145,11 +145,11 @@ export const ComposeListPage: Component = () => {
   const register = async (p: ComposeProject) => {
     const name = p.project_name || p.name;
     try {
-      await queued(() => t("compose.list.registerTask", { name }), "POST", "/api/compose",
+      await queued(tx("compose.list.registerTask", { name }), "POST", "/api/compose",
         { name, base_dir: p.base_dir, compose_file: p.compose_file, env_file: p.env_file ?? "" }, { key: `compose:${p.id}` });
       await store.refresh();
       toast.success(() => t("compose.list.registered"));
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
   };
 
   return (

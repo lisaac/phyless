@@ -1,6 +1,6 @@
 import { get, getToken, quietBackendDown } from "./client";
 import { codedError, codedMsg } from "./coded";
-import { t, type Text } from "../i18n";
+import { t, type Text, tx, textError } from "../i18n";
 
 type Msg = string | Text;
 
@@ -26,7 +26,7 @@ interface HelperResult {
 
 const POLL_MS = 2000;
 const TIMEOUT_MS = 10 * 60 * 1000;
-export const STOPPED_NOTE: Text = () => t("task.self.stopped");
+export const STOPPED_NOTE: Text = tx("task.self.stopped");
 
 type Step = "wait" | "reload" | "stay";
 
@@ -36,7 +36,7 @@ const reachable = (r: Response | undefined): r is Response =>
   !!r && r.status < 500 && (r.headers.get("Content-Type") ?? "").includes("application/json");
 
 export async function awaitHelper(note: (m: Msg) => void, signal?: AbortSignal, stops = false): Promise<void> {
-  return poll("/api/system/helper", stops ? () => t("task.self.waitHelper") : () => t("task.self.waitHelperRestart"), note, signal, async (r) => {
+  return poll("/api/system/helper", stops ? tx("task.self.waitHelper") : tx("task.self.waitHelperRestart"), note, signal, async (r) => {
     if (!reachable(r)) {
       if (!stops) return "wait";
       note(STOPPED_NOTE);
@@ -46,7 +46,7 @@ export async function awaitHelper(note: (m: Msg) => void, signal?: AbortSignal, 
     try { res = await r.json(); } catch { return "wait"; }
     if (res.state === "running" || !r.ok) return "wait";
     if (res.state === "failed") throw codedError(res.error || t("task.self.helperFailed"), res.error_code, res.error_params);
-    if (res.state === "none") throw new Error(t("task.self.noResult"));
+    if (res.state === "none") throw textError(tx("task.self.noResult"));
     if (res.message) note(codedMsg(res.message_code, res.message_params, res.message));
     return "reload";
   });
@@ -55,7 +55,7 @@ export async function awaitHelper(note: (m: Msg) => void, signal?: AbortSignal, 
 // awaitRestart follows a restart Docker performs on phyless's own container
 // (atomic on the daemon side): wait until the backend answers again.
 export async function awaitRestart(note: (m: Msg) => void, signal?: AbortSignal): Promise<void> {
-  return poll("/api/system/self", () => t("task.self.waitRestart"), note, signal, async (r) => reachable(r) ? "reload" : "wait");
+  return poll("/api/system/self", tx("task.self.waitRestart"), note, signal, async (r) => reachable(r) ? "reload" : "wait");
 }
 
 // selfContainerId is phyless's own container ID, "" when it runs bare.
@@ -85,7 +85,7 @@ async function poll(path: string, waitingNote: Text, note: (m: Msg) => void, sig
       if (!waiting) { note(waitingNote); waiting = true; }
       await new Promise((res) => setTimeout(res, POLL_MS));
     }
-    throw new Error(t("task.self.timeout"));
+    throw textError(tx("task.self.timeout"));
   } finally {
     quietBackendDown(false);
   }

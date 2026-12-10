@@ -1,6 +1,6 @@
 import { backendFetch, getToken } from "./client";
 import { authorizedGet, credsFor, parseImageRef, proxied, proxiedGet, readBounded, registryResponseError, RegistryError, type Creds, type RegistryCreds } from "./registryPull";
-import { fmt, t } from "../i18n";
+import { errorText, fmt, joinTx, textError, tx, type Text } from "../i18n";
 
 /** Where remote lookups go — the same path the chosen pull mode uses. */
 export type RemoteRoute =
@@ -49,13 +49,13 @@ export interface TagPage {
   hub: boolean;
   auth?: HubAuth;
   /** Why the listing is reduced, e.g. the Hub API rate limit forced the V2 API. */
-  notice?: string;
+  notice?: Text;
 }
 
 /** Who the Hub API saw: the account, or anonymous after a failed login. */
 export interface HubAuth {
   user?: string;
-  error?: string;
+  error?: Text;
 }
 
 // Registry APIs with their own token login (beside the V2 token service),
@@ -106,12 +106,12 @@ function jwtExpiry(token: string): number {
   return Date.now() + 5 * 60_000;
 }
 
-const joined = (first: string, second: string) => first + t("task.sep.semicolon") + second;
+const joined = (first: Text, second: Text) => joinTx(first, tx("task.sep.semicolon"), second);
 
 async function tokenFrom(response: Response, host: string): Promise<string> {
   const data = await readSearchJSON(response);
   const token = typeof data.access_token === "string" ? data.access_token : typeof data.token === "string" ? data.token : "";
-  if (!token) throw new Error(t("task.registry.hostNoToken", { host }));
+  if (!token) throw textError(tx("task.registry.hostNoToken", { host }));
   return token;
 }
 
@@ -119,19 +119,19 @@ async function tokenFrom(response: Response, host: string): Promise<string> {
  *  network, else over the Worker. A rejected account fails at once. */
 export async function apiLogin(host: string, workerUrl: string, creds: Creds, signal: AbortSignal): Promise<string> {
   const login = API_LOGINS[host];
-  if (!login) throw new Error(t("task.registry.noApiLogin", { host }));
+  if (!login) throw textError(tx("task.registry.noApiLogin", { host }));
   const key = `${host}\n${creds.username}`;
   const cached = tokens()[key];
   if (cached) return cached.token;
   const label = host === "docker.io" ? "Docker Hub" : host;
-  const invalid = () => new Error(t("task.registry.invalidCreds", { host: label }));
+  const invalid = () => textError(tx("task.registry.invalidCreds", { host: label }));
   const keep = (token: string) => {
     tokens()[key] = { token, expires: jwtExpiry(token) };
     saveTokens();
     return token;
   };
 
-  let serverReason = t("task.registry.serverUnreachable");
+  let serverReason: Text = tx("task.registry.serverUnreachable");
   let viaServer: Response | undefined;
   try {
     const token = getToken();
@@ -151,11 +151,11 @@ export async function apiLogin(host: string, workerUrl: string, creds: Creds, si
       throw invalid();
     }
     if (viaServer.ok) return keep(await tokenFrom(viaServer, label));
-    serverReason = (await registryResponseError(viaServer, "serverLogin")).message;
+    serverReason = (await registryResponseError(viaServer, "serverLogin")).text;
   }
 
   if (workerLoginBlockedUntil > Date.now()) {
-    throw new Error(joined(serverReason, t("task.registry.workerLoginRetryIn", { s: Math.ceil((workerLoginBlockedUntil - Date.now()) / 1000) })));
+    throw textError(joined(serverReason, tx("task.registry.workerLoginRetryIn", { s: Math.ceil((workerLoginBlockedUntil - Date.now()) / 1000) })));
   }
   let response: Response;
   try {
@@ -167,9 +167,9 @@ export async function apiLogin(host: string, workerUrl: string, creds: Creds, si
     });
   } catch (error) {
     if (signal.aborted) throw error;
-    throw new Error(joined(serverReason, t("task.registry.workerUnreachableShort")));
+    throw textError(joined(serverReason, tx("task.registry.workerUnreachableShort")));
   }
-  if (response.status === 405) throw new Error(joined(serverReason, t("task.registry.workerNoLogin")));
+  if (response.status === 405) throw textError(joined(serverReason, tx("task.registry.workerNoLogin")));
   if (response.status === 401 || response.status === 400) {
     await response.body?.cancel();
     throw invalid();
@@ -178,7 +178,7 @@ export async function apiLogin(host: string, workerUrl: string, creds: Creds, si
     const retry = Number(response.headers.get("Retry-After"));
     workerLoginBlockedUntil = Date.now() + (Number.isFinite(retry) && retry > 0 ? retry : 60) * 1000;
   }
-  if (!response.ok) throw new Error(joined(serverReason, (await registryResponseError(response, "workerLogin")).message));
+  if (!response.ok) throw textError(joined(serverReason, (await registryResponseError(response, "workerLogin")).text));
   return keep(await tokenFrom(response, label));
 }
 
@@ -196,7 +196,7 @@ async function hubHeaders(workerUrl: string, creds: Creds | undefined, signal: A
     return { headers, auth: { user: creds.username } as HubAuth };
   } catch (error) {
     if (signal.aborted) throw error;
-    return { headers, auth: { error: error instanceof Error ? error.message : t("task.registry.loginFailed") } as HubAuth };
+    return { headers, auth: { error: error instanceof Error ? () => errorText(error) : tx("task.registry.loginFailed") } as HubAuth };
   }
 }
 
@@ -231,7 +231,7 @@ async function hubGet(route: RemoteRoute, target: URL, signal: AbortSignal) {
 
 async function readSearchJSON(response: Response): Promise<Record<string, unknown>> {
   const data: unknown = JSON.parse(new TextDecoder().decode(await readBounded(response, MAX_SEARCH_RESPONSE)));
-  if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error(t("task.registry.invalidSearch"));
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw textError(tx("task.registry.invalidSearch"));
   return data as Record<string, unknown>;
 }
 
@@ -240,7 +240,7 @@ const count = (value: unknown) => typeof value === "number" && Number.isFinite(v
 /** Hub search over the route; on the Worker as its Docker Hub account, if any. */
 export async function searchRepositories(query: string, route: RemoteRoute, signal: AbortSignal, page = 1) {
   const keyword = query.trim();
-  if (keyword.length < 2 || keyword.length > MAX_SEARCH_KEYWORD_LENGTH) throw new Error(t("task.registry.keywordLength"));
+  if (keyword.length < 2 || keyword.length > MAX_SEARCH_KEYWORD_LENGTH) throw textError(tx("task.registry.keywordLength"));
   const url = new URL("https://hub.docker.com/v2/search/repositories/");
   url.searchParams.set("query", keyword);
   url.searchParams.set("page_size", String(REPOSITORY_PAGE_SIZE));
@@ -248,7 +248,7 @@ export async function searchRepositories(query: string, route: RemoteRoute, sign
   const { response, auth } = await hubGet(route, url, signal);
   if (!response.ok) throw await registryResponseError(response, "search");
   const data = await readSearchJSON(response);
-  if (!Array.isArray(data.results)) throw new Error(t("task.registry.invalidSearch"));
+  if (!Array.isArray(data.results)) throw textError(tx("task.registry.invalidSearch"));
   const items: RegistryRepository[] = [];
   for (const result of data.results.slice(0, REPOSITORY_PAGE_SIZE)) {
     if (!result || typeof result !== "object") continue;
@@ -279,7 +279,7 @@ function checkedRef(ref: string) {
   // Validate the raw host while letting URL normalize case, ports and IPv6.
   if (!/^[\w.[\]:-]+$/.test(parsed.registryHost) || parsed.registryHost.endsWith(":") || base.pathname !== "/" || base.search || base.hash ||
       base.username || base.password || parsed.repository.length > 255 || !repositoryPattern.test(parsed.repository)) {
-    throw new Error(t("task.registry.invalidRepo"));
+    throw textError(tx("task.registry.invalidRepo"));
   }
   return { ...parsed, base, display: parsed.displayRef.slice(0, parsed.displayRef.lastIndexOf(":")) };
 }
@@ -301,7 +301,7 @@ async function listHubTags(repository: string, display: string, route: RemoteRou
   const { response, auth } = await hubGet(route, url, signal);
   if (!response.ok) throw await registryResponseError(response, "tags");
   const data = await readSearchJSON(response);
-  if (!Array.isArray(data.results)) throw new Error(t("task.registry.invalidTags"));
+  if (!Array.isArray(data.results)) throw textError(tx("task.registry.invalidTags"));
   const tags: RegistryTag[] = [];
   for (const result of data.results.slice(0, HUB_TAG_PAGE_SIZE)) {
     if (!result || typeof result !== "object") continue;
@@ -324,7 +324,7 @@ async function listHubTags(repository: string, display: string, route: RemoteRou
 }
 
 function tagNames(data: Record<string, unknown>, after = ""): string[] {
-  if (data.tags !== null && data.tags !== undefined && !Array.isArray(data.tags)) throw new Error(t("task.registry.invalidTags"));
+  if (data.tags !== null && data.tags !== undefined && !Array.isArray(data.tags)) throw textError(tx("task.registry.invalidTags"));
   return ((data.tags ?? []) as unknown[]).filter((tag): tag is string => typeof tag === "string" && tagPattern.test(tag) && tag > after);
 }
 
@@ -368,7 +368,7 @@ export async function listRegistryTags(ref: string, route: RemoteRoute, signal: 
     const status = error instanceof RegistryError ? error.status : 0;
     // The registry API counts per account (or per pull quota), not per shared IP.
     if (status === 429) {
-      return { ...await listV2Tags(parsed, route, signal), notice: t("task.registry.hubQuota") };
+      return { ...await listV2Tags(parsed, route, signal), notice: tx("task.registry.hubQuota") };
     }
     // Private Hub repositories are invisible to the anonymous Hub API.
     const hasAccount = route.kind === "worker" ? !!credsFor(route.creds, ref) : !!route.registryIds?.length;

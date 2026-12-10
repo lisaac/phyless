@@ -570,6 +570,7 @@ type containerUpgrade struct {
 	skipPull       bool
 	envFromImage   []string
 	removeOldImage bool
+	onHandoff      func() // phyless itself: just before the helper takes over
 }
 
 // upgradeAuth validates the upgrade reference and encodes registry
@@ -593,6 +594,9 @@ func (s *Server) upgradeContainer(ctx context.Context, info docker.ContainerInsp
 	if info.ID == s.selfID(ctx) {
 		uopts.Handoff = func() error {
 			handedOff = true
+			if u.onHandoff != nil {
+				u.onHandoff()
+			}
 			args := append([]string{"--user", u.user, "container-upgrade", info.ID}, u.envFromImage...)
 			return self.Launch(ctx, s.docker, info.ID, s.dataDir, w, false, args...)
 		}

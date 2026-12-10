@@ -15,7 +15,7 @@ import { inspectToRunCmd, displayImage } from "../../api/inspect";
 import { RegisterComposeModal } from "../compose/RegisterComposeModal";
 import type { ImageSummary, NetworkSummary, ContainerSummary, Template } from "../../types";
 import { settled } from "../../stores/resource";
-import { errorText, t, T } from "../../i18n";
+import { errorText, t, T, tx, type Text } from "../../i18n";
 
 type Tab = "form" | "cmd";
 
@@ -63,7 +63,9 @@ export const CreateContainerModal: Component<{
   const [liveCompose, setLiveCompose] = createSignal("");
   // Conversion error in the cmd tab: liveCompose then still holds the last
   // good conversion, which must not be registered in place of what was typed.
-  const [liveError, setLiveError] = createSignal("");
+  // Text, so a conversion error follows a locale switch.
+  const [liveError, setLiveErrorRaw] = createSignal<string | Text>("");
+  const setLiveError = (v: string | Text) => setLiveErrorRaw(() => v);
   const [showRegister, setShowRegister] = createSignal(false);
   // Detected live from the compose.yaml content, not from how the modal was
   // opened — pasting a multi-service compose.yaml into the box (or loading
@@ -100,7 +102,7 @@ export const CreateContainerModal: Component<{
       // on the very first render, and without this the 表单 tab briefly (or
       // persistently, if the effect below lost the race) showed even for a
       // batch of multiple containers.
-      try { setLiveCompose(cliToCompose(props.initialRun)); setLiveError(""); } catch (e) { setLiveCompose(""); setLiveError((e as Error).message); }
+      try { setLiveCompose(cliToCompose(props.initialRun)); setLiveError(""); } catch (e) { setLiveCompose(""); setLiveError(() => errorText(e)); }
       setTab("cmd");
       return;
     }
@@ -178,10 +180,10 @@ export const CreateContainerModal: Component<{
   // form immediately and hand off to the task panel.
   const submit = () => {
     const invalid = validateForm(form());
-    if (invalid.length) { toast.error(invalid.join("\n")); return; }
+    if (invalid.length) { const f = form(); toast.error(() => validateForm(f).join("\n")); return; }
     const image = form().image.trim();
     const shown = form().name || image;
-    const title = () => t("container.create.task", { name: shown });
+    const title = tx("container.create.task", { name: shown });
     const body = formToPayload(form());
     if (isBrowserDownload(pull.value)) {
       if (!browserWorkerReady(pull.value)) return;
@@ -232,7 +234,7 @@ export const CreateContainerModal: Component<{
       setTab("cmd");
       toast.success(() => t("container.create.runLoaded"));
     } catch (e) {
-      toast.error(t("container.create.readFailed", { error: errorText(e) }));
+      toast.error(() => t("container.create.readFailed", { error: errorText(e) }));
     }
   };
 
@@ -247,22 +249,22 @@ export const CreateContainerModal: Component<{
     const name = tplName().trim();
     if (!name) return;
     try {
-      await queued(() => t("container.create.saveTemplateTask", { name }), "POST", "/api/templates", { name, cmd: getCurrentRun() });
+      await queued(tx("container.create.saveTemplateTask", { name }), "POST", "/api/templates", { name, cmd: getCurrentRun() });
       toast.success(() => t("container.create.templateSaved", { name }));
       setTplName("");
       setSavingTpl(false);
       refetchTpls();
     } catch (e) {
-      toast.error(errorText(e));
+      toast.error(() => errorText(e));
     }
   };
 
   const deleteTemplate = async (id: string) => {
     try {
-      await queued(() => t("container.create.deleteTemplateTask"), "DELETE", `/api/templates/${id}`);
+      await queued(tx("container.create.deleteTemplateTask"), "DELETE", `/api/templates/${id}`);
       refetchTpls();
     } catch (e) {
-      toast.error(errorText(e));
+      toast.error(() => errorText(e));
     }
   };
 
@@ -642,7 +644,7 @@ export const CreateContainerModal: Component<{
             <Button
               variant="primary"
               onClick={() => {
-                if (liveError()) { toast.error(t("container.create.cmdInvalid", { error: liveError() })); return; }
+                if (liveError()) { toast.error(tx("container.create.cmdInvalid", { error: liveError() })); return; }
                 setShowRegister(true);
               }}
             >{t("container.create.register")}</Button>
@@ -657,8 +659,10 @@ export const CreateContainerModal: Component<{
                   // Strict: anything the form can't carry exactly refuses
                   // instead of creating a different container. Replace, not
                   // merge, so values removed from the command don't survive.
-                  const { form: partial, errors } = parseRun(liveRun() || runCmd());
-                  if (errors.length) { toast.error(errors.join("\n")); return; }
+                  const run = liveRun() || runCmd();
+                  const { form: partial, errors } = parseRun(run);
+                  // Re-parsed when shown, so the messages follow a locale switch.
+                  if (errors.length) { toast.error(() => parseRun(run).errors.join("\n")); return; }
                   setForm({ ...emptyForm(), ...partial });
                   void submit();
                 }}

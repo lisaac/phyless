@@ -26,7 +26,22 @@ const typeOf = (e: AuditEntry) => {
 };
 // "container.file.copy" → "file.copy"; non-grouped actions keep their full name.
 const verb = (e: AuditEntry) => (typeOf(e) === "other" ? e.action : e.action.slice(e.action.indexOf(".") + 1));
-const isOk = (e: AuditEntry) => e.result === "ok";
+// Results that are not failures: "ok" shows nothing, the auto-update
+// outcomes show muted. Everything else counts for "Failed only" and is red.
+const SUCCESS = new Set(["ok", "latest", "available", "updated", "handed-off"]);
+const isOk = (e: AuditEntry) => SUCCESS.has(e.result);
+const RESULT_KEYS: Record<string, Key> = {
+  failed: "audit.result.failed", canceled: "audit.result.canceled", unreachable: "audit.result.unreachable",
+  "handed-off": "audit.result.handedOff", latest: "audit.result.latest", available: "audit.result.available",
+  updated: "audit.result.updated", skipped: "audit.result.skipped", missing: "audit.result.missing", error: "audit.result.error",
+};
+// Unknown results show as sent.
+const resultText = (r: string) => {
+  const http = /^HTTP (\d+)$/.exec(r);
+  if (http) return t("audit.result.http", { status: http[1] });
+  const key = RESULT_KEYS[r];
+  return key ? t(key as "audit.result.failed") : r;
+};
 
 // Translated action codes (audit.action.<code>); unknown codes show as sent.
 // The record must list exactly the dictionary's codes (checked by tsc).
@@ -83,7 +98,7 @@ export const AuditPage: Component = () => {
     const t = types();
     return entries().filter((e) => (t.size === 0 || t.has(typeOf(e))) && (!failedOnly() || !isOk(e)));
   });
-  const view = createListView(filtered, (e) => `${e.user} ${e.action} ${actionText(e)} ${e.target} ${e.result}`, { rowHeight: 32 });
+  const view = createListView(filtered, (e) => `${e.user} ${e.action} ${actionText(e)} ${e.target} ${e.result} ${resultText(e.result)}`, { rowHeight: 32 });
 
   const toggleType = (t: string) => setTypes((prev) => {
     const next = new Set(prev);
@@ -125,8 +140,8 @@ export const AuditPage: Component = () => {
               <span class={`w-32 shrink-0 truncate ${actionColor(e.action)}`} title={e.action}>{actionText(e)}</span>
               <span class="shrink-0 truncate text-zinc-400 sm:w-20" title={e.user}>{e.user}</span>
               <span class="min-w-0 max-w-full truncate text-zinc-200" title={e.target}>{e.target}</span>
-              <Show when={!isOk(e)}>
-                <span class="min-w-0 truncate text-red-400 sm:ml-auto" title={e.result}>{e.result}</span>
+              <Show when={e.result !== "ok"}>
+                <span class={`min-w-0 truncate sm:ml-auto ${isOk(e) ? "text-zinc-500" : "text-red-400"}`} title={e.result}>{resultText(e.result)}</span>
               </Show>
             </div>
           )}

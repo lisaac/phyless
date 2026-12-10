@@ -4,7 +4,7 @@ import type { DiskUsage, PruneCategory, PruneReport, PruneRequest } from "../../
 import { Button, fieldCls } from "../shared/Button";
 import { confirmAction } from "../shared/ConfirmModal";
 import { Modal } from "../shared/Modal";
-import { codeText, fmt, t, type Key } from "../../i18n";
+import { codeText, fmt, t, type Key, tx } from "../../i18n";
 
 const LABELS: Record<PruneCategory, Key> = {
   containers: "overview.cleanup.stoppedContainers", networks: "overview.cleanup.unusedNetworks", volumes: "nav.link.volumes", images: "nav.link.images", build_cache: "overview.disk.buildCache",
@@ -38,7 +38,7 @@ export const CleanupModal: Component<{ open: boolean; onClose: () => void; df?: 
       { title: t("overview.cleanup.confirmTitle"), confirmText: t("overview.cleanup.confirmText"), danger: true },
     ))) return;
     setBusy(true); setReport(null); setError("");
-    const task = await enqueue({ title: () => t("overview.cleanup.task"), url: "/api/system/prune", body, key: "system:prune", meta: { type: "system-prune" } }).done;
+    const task = await enqueue({ title: tx("overview.cleanup.task"), url: "/api/system/prune", body, key: "system:prune", meta: { type: "system-prune" } }).done;
     setBusy(false);
     if (task.status === "done") setReport((task.result ?? {}) as PruneReport);
     else setError(task.error || t("overview.cleanup.failed"));

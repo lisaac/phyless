@@ -68,7 +68,7 @@ func (s *Server) handleCreateDockerServer(w http.ResponseWriter, r *http.Request
 		writeDockerServerError(w, err, invalid)
 		return
 	}
-	s.auditFromCtx(r, "docker.server.create", created.Name, "ok")
+	s.auditFromCtx(r, "docker.server.create", dockerServerLabel(created), "ok")
 	writeJSON(w, http.StatusCreated, map[string]string{"id": created.ID})
 }
 
@@ -120,7 +120,7 @@ func (s *Server) putDockerServer(w http.ResponseWriter, r *http.Request, id stri
 			return
 		}
 	}
-	s.auditFromCtx(r, "docker.server.update", updated.Name, "ok")
+	s.auditFromCtx(r, "docker.server.update", dockerServerLabel(updated), "ok")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -143,7 +143,7 @@ func (s *Server) handleDeleteDockerServer(w http.ResponseWriter, r *http.Request
 		writeDockerServerError(w, err, nil)
 		return
 	}
-	s.auditFromCtx(r, "docker.server.delete", deleted.Name, "ok")
+	s.auditFromCtx(r, "docker.server.delete", dockerServerLabel(deleted), "ok")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -176,7 +176,7 @@ func (s *Server) handleSelectDockerServer(w http.ResponseWriter, r *http.Request
 			return
 		}
 	}
-	s.auditFromCtx(r, "docker.server.select", selected.Name, "ok")
+	s.auditFromCtx(r, "docker.server.select", dockerServerLabel(selected), "ok")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -230,7 +230,8 @@ func applyDockerServerInput(server models.DockerServer, input dockerServerInput,
 	if input.Name != nil {
 		server.Name = strings.TrimSpace(*input.Name)
 	}
-	if server.Name == "" {
+	// The default server may stay unnamed: the UI shows a localized label.
+	if server.Name == "" && server.ID != models.LocalDockerServerID {
 		return server, ErrDockerNameRequired.New(nil)
 	}
 	endpoint := server.DockerEndpoint
@@ -250,6 +251,15 @@ func applyDockerServerInput(server models.DockerServer, input dockerServerInput,
 	}
 	server.DockerEndpoint = normalized
 	return server, nil
+}
+
+// dockerServerLabel names a server in audit records and logs, where the
+// localized default label is not available.
+func dockerServerLabel(server models.DockerServer) string {
+	if server.Name != "" {
+		return server.Name
+	}
+	return server.ID
 }
 
 func dockerServerIndex(servers []models.DockerServer, id string) int {

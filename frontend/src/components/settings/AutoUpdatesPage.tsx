@@ -15,7 +15,7 @@ import { ComposeImageList } from "../shared/ComposeImageList";
 import { entriesFromContainers, type ComposeImageEntry } from "../shared/composeImages";
 import { containersOf } from "../compose/composeShared";
 import type { ComposeProject, ContainerSummary } from "../../types";
-import { errorText, t } from "../../i18n";
+import { errorText, t, tx } from "../../i18n";
 
 // Every auto-update policy of the active Docker server in one place, including
 // ones whose target is gone (deleted or renamed outside phyless): they are
@@ -48,8 +48,8 @@ export const AutoUpdatesPage: Component = () => {
     loaded() && !containers.error() && !projects.error() ? !href(p) : !!p.missing_since;
 
   const remove = async (p: AutoUpdatePolicy) => {
-    if (!await confirmAction(t("settings.autoUpdates.confirmDelete", { target: p.target }), { title: t("settings.autoUpdates.deleteTitle"), confirmText: t("common.action.delete"), danger: true })) return;
-    try { await deleteAutoUpdate(p); } catch (e) { toast.error(errorText(e)); }
+    if (!await confirmAction(tx("settings.autoUpdates.confirmDelete", { target: p.target }), { title: tx("settings.autoUpdates.deleteTitle"), confirmText: tx("common.action.delete"), danger: true })) return;
+    try { await deleteAutoUpdate(p); } catch (e) { toast.error(() => errorText(e)); }
   };
 
   return (

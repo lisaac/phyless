@@ -120,3 +120,22 @@ func TestPlaceholders(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+func TestWrapNestsInnerErrors(t *testing.T) {
+	outer := Def("test.nest_outer", "外层：{{detail}}")
+	inner := Def("test.nest_inner", "内层 {{name}}")
+	plain := Def("test.nest_plain", "纯文本")
+	e := outer.Wrap(inner.New(P{"name": "x"}), nil)
+	p := e.Params()
+	if p["detail"] != "内层 x" || p["detail.code"] != "test.nest_inner" || p["detail.name"] != "x" {
+		t.Fatalf("nested: %v", p)
+	}
+	j := outer.Wrap(errors.Join(plain.New(nil), errors.New("daemon")), nil).Params()
+	if j["detail.n"] != "2" || j["detail.0.code"] != "test.nest_plain" || j["detail.1"] != "daemon" || j["detail.1.code"] != "" {
+		t.Fatalf("join: %v", j)
+	}
+	// Wrapped with context: plain text only.
+	if w := outer.Wrap(fmt.Errorf("ctx: %w", inner.New(nil)), nil).Params(); w["detail.code"] != "" {
+		t.Fatalf("fmt wrap must stay plain: %v", w)
+	}
+}

@@ -1,5 +1,5 @@
 import { Component, createSignal, onMount, onCleanup, Show, For } from "solid-js";
-import { enqueue, queued, isPending, SETTLED_EVENT, type Task } from "../../stores/taskQueue";
+import { enqueue, queued, isPending, SETTLED_EVENT, tasks, type Task } from "../../stores/taskQueue";
 import { A } from "@solidjs/router";
 import { createResourceStore } from "../../stores/resource";
 import { Modal } from "../shared/Modal";
@@ -19,7 +19,7 @@ import { toast } from "../shared/Toast";
 import { hasRole } from "../../stores/auth";
 import type { ImageSummary } from "../../types";
 import { openImageInspect, fmtBytes, fmtWhen, ImageInfo } from "../shared/Inspect";
-import { errorText, t } from "../../i18n";
+import { errorText, t, tx } from "../../i18n";
 
 // "<none> | repo@1234567890ab" — the digest names where an untagged image came from.
 const digestHint = (img: ImageSummary) => {
@@ -56,11 +56,11 @@ const TagChip: Component<{
     if (!next || next === p.tag) return;
     try {
       const old = p.tag;
-      await queued(() => t("image.task.tag", { ref: next }), "POST", `/api/images/tag?id=${encodeURIComponent(p.img.Id)}`, { tag: next });
-      await queued(() => t("image.task.untag", { ref: old }), "DELETE", `/api/images/untag?ref=${encodeURIComponent(old)}`);
+      await queued(tx("image.task.tag", { ref: next }), "POST", `/api/images/tag?id=${encodeURIComponent(p.img.Id)}`, { tag: next });
+      await queued(tx("image.task.untag", { ref: old }), "DELETE", `/api/images/untag?ref=${encodeURIComponent(old)}`);
       toast.success(() => t("image.tag.renamed"));
       p.onChanged();
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
   };
 
   const untag = async (e: MouseEvent) => {
@@ -71,9 +71,9 @@ const TagChip: Component<{
     }
     try {
       const tag = p.tag;
-      await queued(() => t("image.task.untag", { ref: tag }), "DELETE", `/api/images/untag?ref=${encodeURIComponent(tag)}`);
+      await queued(tx("image.task.untag", { ref: tag }), "DELETE", `/api/images/untag?ref=${encodeURIComponent(tag)}`);
       p.onChanged();
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
   };
 
   return (
@@ -148,10 +148,10 @@ export const ImageListPage: Component = () => {
     if (!ref) return;
     if (isBrowserDownload(pull.value)) {
       if (!browserWorkerReady(pull.value)) return;
-      enqueue(browserPullSpec(() => t("image.task.pull", { ref }), ref, `image:${ref}`, pull.value));
+      enqueue(browserPullSpec(tx("image.task.pull", { ref }), ref, `image:${ref}`, pull.value));
     } else {
       enqueue({
-        title: () => t("image.task.pull", { ref }),
+        title: tx("image.task.pull", { ref }),
         url: "/api/images/pull",
         body: { image: ref, ...pull.payload() },
         key: `image:${ref}`,
@@ -163,7 +163,7 @@ export const ImageListPage: Component = () => {
   };
 
   const startImport = (file: File) => {
-    enqueue({ title: `Load ${file.name}`, url: "/api/images/load", file, meta: { type: "load" } });
+    enqueue({ title: tx("image.task.load", { name: file.name }), url: "/api/images/load", file, meta: { type: "load" } });
   };
 
   const startRemoteImport = () => {
@@ -175,13 +175,13 @@ export const ImageListPage: Component = () => {
       toast.error(() => t("image.import.invalidUrl"));
       return;
     }
-    enqueue({ title: `Import ${source}`, url: "/api/images/import", body: { source, ref: remoteImportRef().trim() }, meta: { type: "import" } });
+    enqueue({ title: tx("image.task.import", { source }), url: "/api/images/import", body: { source, ref: remoteImportRef().trim() }, meta: { type: "import" } });
     closeRemoteImport();
   };
 
   const startLocalImport = (file: File) => {
     const ref = remoteImportRef().trim();
-    enqueue({ title: `Import ${file.name}`, url: `/api/images/import${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`, file, meta: { type: "import" } });
+    enqueue({ title: tx("image.task.import", { source: file.name }), url: `/api/images/import${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`, file, meta: { type: "import" } });
     closeRemoteImport();
   };
 
@@ -200,7 +200,7 @@ export const ImageListPage: Component = () => {
     });
     setSelected(new Set<string>());
     enqueue({
-      title: () => t("image.task.delete", { n: ids.length, force }),
+      title: tx("image.task.delete", { n: ids.length, force }),
       url: "/api/images/delete",
       body: { ids, force },
       key: "images:delete",
@@ -212,19 +212,19 @@ export const ImageListPage: Component = () => {
 
   const prune = () => {
     setSelected(new Set<string>());
-    enqueue({ title: () => t("image.prune.title"), url: "/api/images/prune", key: "images:delete", meta: { type: "prune" } });
+    enqueue({ title: tx("image.prune.title"), url: "/api/images/prune", key: "images:delete", meta: { type: "prune" } });
   };
 
   const remove = (id: string, force = false) => startImageDelete([id], force);
   const confirmImageDelete = async (img: ImageSummary) => {
-    if (await confirmAction(t("image.delete.confirm", { name: imgLabel(img) }), { title: t("image.delete.title"), confirmText: t("common.action.delete"), danger: true })) void remove(img.Id);
+    if (await confirmAction(tx("image.delete.confirm", { name: imgLabel(img) }), { title: tx("image.delete.title"), confirmText: tx("common.action.delete"), danger: true })) void remove(img.Id);
   };
   const confirmBulkRemove = async () => {
     const count = selectedCount();
-    if (count && await confirmAction(t("image.delete.confirmSelected", { n: count }), { title: t("image.delete.title"), confirmText: t("common.action.delete"), danger: true })) bulkRemove();
+    if (count && await confirmAction(tx("image.delete.confirmSelected", { n: count }), { title: tx("image.delete.title"), confirmText: tx("common.action.delete"), danger: true })) bulkRemove();
   };
   const confirmPrune = async () => {
-    if (await confirmAction(t("image.prune.confirm"), { title: t("image.prune.title"), confirmText: t("common.action.prune"), danger: true })) prune();
+    if (await confirmAction(tx("image.prune.confirm"), { title: tx("image.prune.title"), confirmText: tx("common.action.prune"), danger: true })) prune();
   };
   const deleting = (id: string) => isPending((task) => task.meta?.type === "image-delete" && (task.meta.ids as string[]).includes(id));
   const pruning = () => isPending((task) => task.meta?.type === "prune");
@@ -246,12 +246,13 @@ export const ImageListPage: Component = () => {
     if (kind === "image-delete" && ids.length === 1 && !task.meta!.force &&
         (task.error.includes("must be forced") || task.error.includes("is being used") || task.error.includes("referenced"))) {
       const id = ids[0];
-      void confirmAction(t("image.delete.forceConfirm"), { title: t("image.delete.forceTitle"), confirmText: t("image.delete.force"), danger: true }).then((confirmed) => {
+      void confirmAction(tx("image.delete.forceConfirm"), { title: tx("image.delete.forceTitle"), confirmText: tx("image.delete.force"), danger: true }).then((confirmed) => {
         if (confirmed) remove(id, true);
       });
       return;
     }
-    toast.error(task.error);
+    // The live task: its error is re-rendered on a locale switch, the snapshot is not.
+    toast.error(() => tasks.list.find((x) => x.id === task.id)?.error || task.error);
   };
   onMount(() => window.addEventListener(SETTLED_EVENT, onSettled));
   onCleanup(() => window.removeEventListener(SETTLED_EVENT, onSettled));
@@ -260,11 +261,11 @@ export const ImageListPage: Component = () => {
     const img = tagFor(); if (!img) return;
     try {
       const ref = tagVal();
-      await queued(() => t("image.task.tag", { ref }), "POST", `/api/images/tag?id=${encodeURIComponent(img.Id)}`, { tag: ref });
+      await queued(tx("image.task.tag", { ref }), "POST", `/api/images/tag?id=${encodeURIComponent(img.Id)}`, { tag: ref });
       toast.success(() => t("image.tag.added"));
       setTagFor(null); setTagVal("");
       await store.refresh();
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
   };
 
   return (

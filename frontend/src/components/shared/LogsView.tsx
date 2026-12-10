@@ -1,5 +1,5 @@
 import { Component, onMount, onCleanup, createEffect, createSignal } from "solid-js";
-import { connectWS, reportWSError } from "../../api/ws";
+import { connectWS, reportWSError, textFrame } from "../../api/ws";
 import { t } from "../../i18n";
 
 // Generic log-stream viewer — pause/resume, auto-scroll, clear, buffered
@@ -58,7 +58,12 @@ export const LogsView: Component<{ wsUrl: string; heightClass?: string }> = (pro
     ws = connectWS(props.wsUrl, {
       onMessage: (ev) => {
         if (current !== connection) return;
-        append(typeof ev.data === "string" ? ev.data : decoder.decode(ev.data as ArrayBuffer, { stream: true }));
+        if (typeof ev.data !== "string") append(decoder.decode(ev.data as ArrayBuffer, { stream: true }));
+        else {
+          // Text frames are control frames (errors); log output is binary.
+          const frame = textFrame(ev.data);
+          append(frame.error && !frame.text.endsWith("\n") ? frame.text + "\n" : frame.text);
+        }
       },
       onClose: () => {
         if (current === connection) append(decoder.decode());

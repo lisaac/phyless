@@ -7,7 +7,8 @@ const mockState = vi.hoisted(() => ({
 }));
 const originalScrollTo = HTMLElement.prototype.scrollTo;
 
-vi.mock("../../api/ws", () => ({
+vi.mock("../../api/ws", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../api/ws")>()),
   connectWS: vi.fn((_path: string, handlers: any) => {
     const socket = {
       handlers,
@@ -40,5 +41,14 @@ describe("LogsView", () => {
     socket.handlers.onClose();
     vi.advanceTimersByTime(80);
     expect(view.container.querySelector("pre")?.textContent).toBe("€");
+  });
+
+  it("renders a structured error frame as a localized line", () => {
+    const view = render(() => <LogsView wsUrl="/logs" />);
+    const socket = mockState.sockets[0];
+    socket.handlers.onMessage({ data: new TextEncoder().encode("a\n").buffer });
+    socket.handlers.onMessage({ data: JSON.stringify({ type: "error", error: "容器未运行，无法进入调试模式", code: "container.debug_not_running" }) });
+    vi.advanceTimersByTime(80);
+    expect(view.container.querySelector("pre")?.textContent).toBe("a\n容器未运行，无法进入调试模式\n");
   });
 });

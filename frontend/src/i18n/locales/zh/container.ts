@@ -166,6 +166,13 @@ export default {
   },
   terminal: {
     wsKind: "终端实时连接",
+    // Debug-shell banner (distroless targets); lines split on "\n".
+    debug: {
+      start: "[phyless] 容器内没有 shell，已进入调试模式：busybox 调试容器共享目标的进程与网络命名空间\n辅助容器 {{ helper }}，退出 shell 或关闭终端后自动删除",
+      chroot: "已 chroot 到目标文件系统（/ 即目标的 /），busybox 位于 {{ path }}",
+      fallback: "chroot 失败，已回退：目标文件系统位于 {{ root }}",
+      cdFailed: "无法进入 {{ root }}",
+    },
   },
   console: {
     title: "控制台 — {{ name }}",

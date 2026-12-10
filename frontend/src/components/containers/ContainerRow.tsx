@@ -22,7 +22,7 @@ import { ContainerInfo, ImageLink } from "../shared/Inspect";
 import { SortHead, More, by, type SortState } from "../shared/ListView";
 import { stats, useContainerStats } from "../../stores/stats";
 import { ACTION_LINE, META_LINE as META, UsageLine } from "./UsageLine";
-import { t } from "../../i18n";
+import { t, tx } from "../../i18n";
 
 // ponytail: one in-row navigation link look (name / ID / network) — dashed underline turns indigo on hover.
 // A text-decoration, not a border, so the link never makes its line taller than its neighbours.
@@ -125,7 +125,7 @@ export const ContainerRow: Component<{
   const download = createDownloadTask();
   onCleanup(() => download.cancel());
   const remove = async () => {
-    if (await confirmAction(t("container.common.confirmDelete", { name: name() || c().Id.slice(0, 8) }), { title: t("container.common.deleteTitle"), confirmText: t("common.action.delete"), danger: true })) {
+    if (await confirmAction(tx("container.common.confirmDelete", { name: name() || c().Id.slice(0, 8) }), { title: tx("container.common.deleteTitle"), confirmText: tx("common.action.delete"), danger: true })) {
       void p.act(c().Id, "delete", name());
     }
   };

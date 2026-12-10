@@ -59,6 +59,18 @@ describe("registry response errors", () => {
     expect(missing.message).toContain("镜像、标签或镜像层不存在（404）");
     expect(missing.message).toContain("manifest unknown");
   });
+
+  it("re-renders in the current locale (errorText reads the Text)", async () => {
+    const { errorText, setLocale } = await import("../i18n");
+    const missing = await registryResponseError(new Response(JSON.stringify({ error: "manifest unknown" }), { status: 404 }), "request");
+    expect(errorText(missing)).toContain("镜像、标签或镜像层不存在（404）");
+    await setLocale("en");
+    try {
+      expect(errorText(missing)).toBe("Image, tag or layer not found (404): manifest unknown");
+    } finally {
+      await setLocale("zh");
+    }
+  });
 });
 
 // --- resolveImage against a mock registry through the worker proxy ---

@@ -106,6 +106,18 @@ describe("errorText", () => {
     expect(errorText({ message: "plain" })).toBe("plain");
     expect(errorText("x")).toBe("x");
   });
+  it("renders nested coded params (apierr.Nest) in the current locale", async () => {
+    await setLocale("en");
+    const params = {
+      service: "web", detail: "外层",
+      "detail.n": "2", "detail.0": "中", "detail.0.code": "autoupdate.interrupted", "detail.1": "daemon says no",
+    };
+    expect(errorText({ code: "autoupdate.service_unchecked", params, message: "zh" }))
+      .toBe("Service web not checked: phyless stopped while running (restarted or switched Docker server)\ndaemon says no");
+    expect(errorText({ code: "autoupdate.service_unchecked", params: { service: "a", detail: "x", "detail.code": "nope.unknown" }, message: "" }))
+      .toBe("Service a not checked: x");
+    await setLocale("zh");
+  });
 });
 
 describe("dictionaries", () => {
@@ -120,5 +132,27 @@ describe("dictionaries", () => {
       expect(typeof enFlat[k], k).toBe(typeof zhFlat[k]);
       if (typeof zhFlat[k] === "string") expect(placeholders(enFlat[k] as string), k).toEqual(placeholders(zhFlat[k] as string));
     }
+  });
+});
+
+describe("serializable Text", () => {
+  it("round-trips tx/codeTx/joinTx through JSON and renders in the current locale", async () => {
+    const { tx, codeTx, joinTx, storeText, loadText, textError } = await import("./index");
+    const built = joinTx("✕ ", tx("container.action.task", { verb: tx("common.action.stop"), name: "web" }), " / ",
+      codeTx("compose.busy", { name: "web" }, "fallback"));
+    const revived = loadText(JSON.parse(JSON.stringify(storeText(built))))!;
+    expect(typeof revived).toBe("function");
+    const zhText = (revived as () => string)();
+    expect(zhText).toBe(built());
+    expect(zhText.startsWith("✕ 停止 web / ")).toBe(true);
+    await setLocale("en");
+    expect((revived as () => string)()).toBe("✕ Stop web / Compose project \"web\" already has an operation in progress");
+    expect(errorText(textError(tx("task.queue.interrupted")))).toBe("Interrupted by a page reload");
+    // Plain strings stay as is; a plain thunk is stored as it reads now; a stale key shows its stored rendering.
+    expect(loadText("升级 x")).toBe("升级 x");
+    expect(storeText(() => "now")).toBe("now");
+    expect(loadText({ k: "no.such.key", s: "old text" })).toBe("old text");
+    expect(loadText({ bad: true })).toBeUndefined();
+    await setLocale("zh");
   });
 });

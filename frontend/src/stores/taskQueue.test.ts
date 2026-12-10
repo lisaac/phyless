@@ -339,6 +339,63 @@ describe("backend codes and locale switches", () => {
     await expect(p).rejects.toMatchObject({ message: "Compose 项目不存在", code: "compose.not_found" });
   });
 
+  it("persists texts as recipes: history re-renders in the current locale after a reload", async () => {
+    const q = await load();
+    const { tx } = await import("../i18n");
+    const { id } = q.enqueue({
+      title: tx("container.action.task", { verb: tx("common.action.stop"), name: "web" }),
+      url: "/api/containers/abc/stop", body: { force: true, name: "web" },
+      doneLink: { href: "/containers/abc", label: tx("container.copy.viewTarget") },
+    });
+    const renamed = q.enqueue({ title: tx("container.detail.rename", { name: "web", to: "api" }), url: "/r" });
+    const upgrade = q.enqueue({ title: tx("container.upgrade.task", { name: "db" }), url: "/u" });
+    FakeXHR.requests[0].finish([
+      '{"stream":"plain daemon line"}',
+      '{"stream":"✓ 完成","code":"compose.done"}',
+      '{"error":"Compose 项目 \\"web\\" 已有正在进行的操作","code":"compose.busy","params":{"name":"web"}}',
+    ].join("\n"));
+    FakeXHR.requests[1].finish("");
+    expect(q.tasks.list.find((t) => t.id === renamed.id)?.status).toBe("done");
+    // Old plain-string history, and an in-flight task (upgrade) that becomes interrupted.
+    const stored = JSON.parse(localStorage.getItem("phyless_tasks")!);
+    stored.push({ id: "old", status: "done", title: "升级 legacy", createdAt: 1, notes: ["旧备注"], details: [{ label: "名称", value: "x" }] });
+    localStorage.setItem("phyless_tasks", JSON.stringify(stored));
+    expect(stored[0].title).toMatchObject({ k: "container.action.task", a: [{ verb: { k: "common.action.stop" }, name: "web" }] });
+
+    vi.resetModules();
+    const q2 = await load();
+    const i18n = await import("../i18n");
+    const byId = (x: string) => q2.tasks.list.find((t) => t.id === x)!;
+    const title = (x: string) => i18n.text(byId(x).title);
+    expect(title(id)).toBe("停止 web");
+    expect(title(renamed.id)).toBe("重命名 web → api");
+    expect(byId(id).error).toBe("Compose 项目 \"web\" 已有正在进行的操作");
+
+    await i18n.setLocale("en");
+    expect(title(id)).toBe("Stop web");
+    expect(title(renamed.id)).toBe("Rename web → api");
+    expect(title(upgrade.id)).toBe("Upgrade — db");
+    expect(byId(upgrade.id)).toMatchObject({ status: "interrupted", error: "Interrupted by a page reload" });
+    expect(byId(id).notes).toEqual(["plain daemon line", "✓ Done"]);
+    expect(byId(id).error).toBe("Compose project \"web\" already has an operation in progress");
+    expect(byId(id).details).toContainEqual({ label: "Force", value: "Yes" });
+    expect(byId(id).details).toContainEqual({ label: "Name", value: "web" });
+    expect(byId(id).doneLink).toMatchObject({ href: "/containers/abc", label: "View target directory" });
+    expect(q2.taskError(byId(id))).toMatchObject({ code: "compose.busy", params: { name: "web" } });
+    // Older history stored rendered strings: shown as is.
+    expect(byId("old")).toMatchObject({ title: "升级 legacy", notes: ["旧备注"], details: [{ label: "名称", value: "x" }] });
+
+    // Re-persisting keeps the recipes (not the en rendering) for the next reload.
+    q2.remove("old");
+    vi.resetModules();
+    const q3 = await load();
+    const i18n3 = await import("../i18n");
+    expect(i18n3.text(q3.tasks.list.find((t) => t.id === id)!.title)).toBe("停止 web");
+    await i18n3.setLocale("en");
+    expect(i18n3.text(q3.tasks.list.find((t) => t.id === id)!.title)).toBe("Stop web");
+    await i18n3.setLocale("zh");
+  });
+
   it("restores history of older shapes and translates the reload interruption", async () => {
     localStorage.setItem("phyless_tasks", JSON.stringify([
       { id: "t1", status: "running", title: "a", createdAt: 1, notes: ["n", 5], details: [{ label: "x", value: "y" }, null] },

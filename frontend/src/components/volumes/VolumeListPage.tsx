@@ -16,7 +16,7 @@ import { midPath } from "../containers/containerActions";
 import { createListView, SearchBox, LoadMore, SortHead, More, by, ListFrame } from "../shared/ListView";
 import type { VolumeSummary } from "../../types";
 import { JsonView } from "../shared/JsonView";
-import { errorText, fmt, t } from "../../i18n";
+import { errorText, fmt, t, tx } from "../../i18n";
 
 const fmtDate = (s?: string): string => {
   if (!s) return "—";
@@ -52,13 +52,13 @@ export const VolumeListPage: Component = () => {
 
   const create = async () => {
     const n = name();
-    try { await queued(() => t("volume.create.task", { name: n }), "POST", "/api/volumes", { name: n }); setShow(false); setName(""); await store.refresh(); }
-    catch (e) { toast.error(errorText(e)); }
+    try { await queued(tx("volume.create.task", { name: n }), "POST", "/api/volumes", { name: n }); setShow(false); setName(""); await store.refresh(); }
+    catch (e) { toast.error(() => errorText(e)); }
   };
   const remove = async (n: string) => {
-    if (!await confirmAction(t("volume.delete.confirm", { name: n }), { title: t("volume.delete.title"), confirmText: t("common.action.delete"), danger: true })) return;
-    try { await queued(() => t("volume.delete.task", { name: n }), "DELETE", `/api/volumes/${encodeURIComponent(n)}`); await store.refresh(); }
-    catch (e) { toast.error(errorText(e)); }
+    if (!await confirmAction(tx("volume.delete.confirm", { name: n }), { title: tx("volume.delete.title"), confirmText: tx("common.action.delete"), danger: true })) return;
+    try { await queued(tx("volume.delete.task", { name: n }), "DELETE", `/api/volumes/${encodeURIComponent(n)}`); await store.refresh(); }
+    catch (e) { toast.error(() => errorText(e)); }
   };
 
   return (

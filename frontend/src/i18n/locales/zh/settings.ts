@@ -21,6 +21,9 @@ export default {
     current: "当前",
     // Shown for an empty host; not the persisted default server name.
     localHost: "本机 Docker",
+    // Display names for the unnamed default server (empty host / migrated legacy host).
+    localName: "本机 Docker",
+    defaultName: "默认 Docker",
     plain: "明文",
     use: "使用",
     namePlaceholder: "生产环境",

@@ -6,11 +6,11 @@ import { Button, PageHeader } from "../shared/Button";
 import { UploadStatusWidget } from "../shared/UploadStatusWidget";
 import { queued } from "../../stores/taskQueue";
 import { confirmOpenText, fetchTextFile, saveGuarded, withForce } from "../../api/textFile";
-import { streamDownload } from "../../api/download";
+import { streamDownload, type DownloadState } from "../../api/download";
 import { toast } from "../shared/Toast";
 import { hasRole } from "../../stores/auth";
 import { canSaveFile, createLatestFileRequest } from "../../stores/latestFile";
-import { errorText, fmt, t } from "../../i18n";
+import { errorText, fmt, t, text, tx, type Text } from "../../i18n";
 
 // pick CodeMirror language from extension
 function langFor(name: string): "yaml" | "json" | "text" {
@@ -28,7 +28,9 @@ export const ConfigFilesPage: Component = () => {
   const [content, setContent] = createSignal("");
   const [truncated, setTruncated] = createSignal(false);
   const [loadingFile, setLoadingFile] = createSignal(false);
-  const [loadError, setLoadError] = createSignal("");
+  // Text, so the message follows a locale switch.
+  const [loadError, setLoadErrorRaw] = createSignal<string | Text>("");
+  const setLoadError = (v: string | Text) => setLoadErrorRaw(() => v);
   const [loadedPath, setLoadedPath] = createSignal("");
   const [saving, setSaving] = createSignal(false);
   const fileRequest = createLatestFileRequest();
@@ -47,14 +49,14 @@ export const ConfigFilesPage: Component = () => {
     try {
       const result = await fetchTextFile(`/api/config/files/content?path=${encodeURIComponent(path)}`, request.signal);
       if (!fileRequest.isCurrent(request)) return;
-      if (!result) { setLoadError(t("compose.editor.unauthorized")); return; }
+      if (!result) { setLoadError(tx("compose.editor.unauthorized")); return; }
       setContent(result.text);
       setTruncated(result.truncated);
       setLoadedPath(path);
     } catch (e) {
       if (fileRequest.isCurrent(request)) {
-        setLoadError(errorText(e));
-        toast.error(errorText(e));
+        setLoadError(() => errorText(e));
+        toast.error(() => errorText(e));
       }
     } finally {
       if (fileRequest.isCurrent(request)) setLoadingFile(false);
@@ -63,7 +65,7 @@ export const ConfigFilesPage: Component = () => {
 
   const save = async () => {
     const loaded = loadedPath() ? { id: "config", path: loadedPath() } : undefined;
-    if (!canSaveFile(loaded, { id: "config", path: openPath() }, loadingFile(), loadError(), truncated())) {
+    if (!canSaveFile(loaded, { id: "config", path: openPath() }, loadingFile(), text(loadError()), truncated())) {
       const loading = loadingFile(), tooLarge = truncated();
       toast.error(() => t(loading ? "compose.editor.stillLoading" : tooLarge ? "compose.editor.tooLarge" : "compose.editor.loadFailed"));
       return;
@@ -72,10 +74,10 @@ export const ConfigFilesPage: Component = () => {
     try {
       const path = openPath(), body = content();
       const url = `/api/config/files/content?path=${encodeURIComponent(path)}`;
-      if (await saveGuarded((force) => queued(() => t("compose.editor.saveTask", { path }), "PUT", withForce(url, force), body, { key: "config" }))) {
+      if (await saveGuarded((force) => queued(tx("compose.editor.saveTask", { path }), "PUT", withForce(url, force), body, { key: "config" }))) {
         toast.success(() => t("common.state.saved"));
       }
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
     finally { setSaving(false); }
   };
 
@@ -95,7 +97,7 @@ export const ConfigFilesPage: Component = () => {
   // for upload (XHR, since fetch() has no upload-progress events), and the
   // tar-streaming endpoint for download (fetch + a reader loop, since the
   // exact tar size isn't known upfront to compute a percentage).
-  const [downloadState, setDownloadState] = createSignal({ active: false, filename: "", bytes: 0, done: false, error: "" });
+  const [downloadState, setDownloadState] = createSignal<DownloadState>({ active: false, filename: "", bytes: 0, done: false, error: "" });
   let downloadController: AbortController | undefined;
   let downloadGeneration = 0;
   const downloadFile = async (sub: string, name: string) => {
@@ -114,7 +116,7 @@ export const ConfigFilesPage: Component = () => {
       );
       if (generation === downloadGeneration) setDownloadState((s) => ({ ...s, done: true }));
     } catch (e) {
-      if (generation === downloadGeneration) setDownloadState((s) => ({ ...s, done: true, error: errorText(e) }));
+      if (generation === downloadGeneration) setDownloadState((s) => ({ ...s, done: true, error: () => errorText(e) }));
     } finally {
       if (downloadController === controller) downloadController = undefined;
     }
@@ -144,8 +146,8 @@ export const ConfigFilesPage: Component = () => {
             <Show when={hasRole("operator") && openPath()}>
               <Button
                 variant="primary"
-                disabled={saving() || !canSaveFile(loadedPath() ? { id: "config", path: loadedPath() } : undefined, { id: "config", path: openPath() }, loadingFile(), loadError(), truncated())}
-                title={truncated() ? t("compose.editor.truncatedTitle") : loadingFile() ? t("compose.editor.loadingTitle") : loadError() || undefined}
+                disabled={saving() || !canSaveFile(loadedPath() ? { id: "config", path: loadedPath() } : undefined, { id: "config", path: openPath() }, loadingFile(), text(loadError()), truncated())}
+                title={truncated() ? t("compose.editor.truncatedTitle") : loadingFile() ? t("compose.editor.loadingTitle") : text(loadError()) || undefined}
                 onClick={save}
               >{t("common.action.save")}</Button>
             </Show>
@@ -154,7 +156,7 @@ export const ConfigFilesPage: Component = () => {
             <p class="mb-1 text-xs text-amber-400">{t("compose.editor.truncatedNote")}</p>
           </Show>
           <Show when={loadingFile()}><p class="mb-1 text-xs text-zinc-500">{t("compose.editor.loadingNote")}</p></Show>
-          <Show when={loadError()}><p class="mb-1 text-xs text-red-400">{loadError()}</p></Show>
+          <Show when={loadError()}><p class="mb-1 text-xs text-red-400">{text(loadError())}</p></Show>
           <div class="min-h-0 flex-1">
             <Show when={openPath()} fallback={<div class="flex h-full items-center justify-center text-xs text-zinc-500">{t("compose.editor.pickHint")}</div>}>
               <CodeEditor value={content()} onChange={setContent} language={langFor(openPath())} onSave={() => !saving() && save()} />

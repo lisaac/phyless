@@ -11,7 +11,7 @@ import { confirmAction } from "../shared/ConfirmModal";
 import { createListView, SearchBox, LoadMore, SortHead, by, ListFrame } from "../shared/ListView";
 import { toast } from "../shared/Toast";
 import type { Quadlet } from "../../types";
-import { errorText, t } from "../../i18n";
+import { errorText, t, tx } from "../../i18n";
 
 const template = () => `[Unit]
 Description=${t("podman.quadlet.sampleDescription")}
@@ -45,24 +45,24 @@ export const QuadletListPage: Component = () => {
     try {
       const { content } = await get<{ content: string }>(`${url(q.Name)}/file`);
       setDraft({ name: q.Name, content, existing: true });
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
   };
   const save = async () => {
     const d = draft();
     if (!d) return;
     try {
-      await queued(d.existing ? () => t("podman.quadlet.task.update", { name: d.name }) : () => t("podman.quadlet.task.install", { name: d.name }), "PUT", url(d.name), { content: d.content, replace: d.existing }, { key: `quadlet:${d.name}` });
+      await queued(d.existing ? tx("podman.quadlet.task.update", { name: d.name }) : tx("podman.quadlet.task.install", { name: d.name }), "PUT", url(d.name), { content: d.content, replace: d.existing }, { key: `quadlet:${d.name}` });
       setDraft(null);
       await store.refresh();
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
   };
   const remove = async (q: Quadlet) => {
-    const msg = running(q) ? t("podman.quadlet.confirmDeleteRunning", { name: q.Name }) : t("podman.quadlet.confirmDelete", { name: q.Name });
-    if (!await confirmAction(msg, { title: t("podman.quadlet.deleteTitle"), confirmText: t("common.action.delete"), danger: true })) return;
+    const msg = running(q) ? tx("podman.quadlet.confirmDeleteRunning", { name: q.Name }) : tx("podman.quadlet.confirmDelete", { name: q.Name });
+    if (!await confirmAction(msg, { title: tx("podman.quadlet.deleteTitle"), confirmText: tx("common.action.delete"), danger: true })) return;
     try {
-      await queued(() => t("podman.quadlet.task.delete", { name: q.Name }), "DELETE", `${url(q.Name)}${running(q) ? "?force=1" : ""}`, undefined, { key: `quadlet:${q.Name}` });
+      await queued(tx("podman.quadlet.task.delete", { name: q.Name }), "DELETE", `${url(q.Name)}${running(q) ? "?force=1" : ""}`, undefined, { key: `quadlet:${q.Name}` });
       await store.refresh();
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
   };
 
   return (

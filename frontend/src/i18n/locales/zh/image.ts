@@ -27,6 +27,8 @@ export default {
     tag: "标签 {{ ref }}",
     untag: "移除标签 {{ ref }}",
     pull: "拉取 {{ ref }}",
+    load: "加载 {{ name }}",
+    import: "导入 {{ source }}",
     delete: (p: { n: number; force: boolean }) => `${p.force ? "强制删除" : "删除"} ${p.n} 个镜像`,
   },
   delete: {

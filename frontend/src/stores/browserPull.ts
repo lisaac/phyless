@@ -9,7 +9,7 @@ import { backendFetch, get, imageInspectUrl } from "../api/client";
 import { apiErrorFrom, codedError, codedMsg } from "../api/coded";
 import { awaitHelper, helperStops, isHelperEvent } from "../api/selfRestart";
 import { upgradeImageRef, imagePlatform } from "../api/inspect";
-import { errorText, t, text, type Text } from "../i18n";
+import { type Text, tx, textError, joinTx } from "../i18n";
 
 // A progress message: a Text follows the locale (task notes re-render).
 export type Msg = string | Text;
@@ -57,7 +57,7 @@ export const defaultDeps: BrowserPullDeps = {
       /* reported below */
     }
     // Guessing amd64 would load the wrong image on an ARM host.
-    throw new Error(t("task.pull.daemonPlatformFailed"));
+    throw textError(tx("task.pull.daemonPlatformFailed"));
   },
   openLayer: async (img, index, workerUrl, signal, creds) => {
     const layer = img.layers[index];
@@ -74,30 +74,30 @@ export const defaultDeps: BrowserPullDeps = {
       }
     }
     if (!resp.ok) throw await registryResponseError(resp, "layer");
-    if (!resp.body) throw new Error(t("task.pull.layerEmpty"));
+    if (!resp.body) throw textError(tx("task.pull.layerEmpty"));
     return resp.body;
   },
 };
 
 export async function runBrowserPull(params: BrowserPullParams, cb: BrowserPullCallbacks, deps: BrowserPullDeps = defaultDeps): Promise<void> {
-  if (cb.signal.aborted) throw new Error(t("common.state.cancelled"));
-  cb.note(() => t("task.pull.resolving"));
+  if (cb.signal.aborted) throw textError(tx("common.state.cancelled"));
+  cb.note(tx("task.pull.resolving"));
   // A chosen platform is pulled exactly; only the daemon's own may fall back
   // to an older ARM variant, as `docker pull` does.
   const chosen = params.platform?.trim() ?? "";
   const platform = chosen || (await deps.daemonPlatform(cb.signal));
   cb.signal.throwIfAborted();
   const img = await deps.resolveImage(params.ref, platform, params.workerUrl, credsFor(params.creds, params.ref), cb.signal, !!chosen);
-  if (cb.signal.aborted) throw new Error(t("common.state.cancelled"));
+  if (cb.signal.aborted) throw textError(tx("common.state.cancelled"));
 
   const local = await deps.inspectLocal(img.repoTag, cb.signal);
-  if (cb.signal.aborted) throw new Error(t("common.state.cancelled"));
+  if (cb.signal.aborted) throw textError(tx("common.state.cancelled"));
   if (matchesRemote(local, remoteDigests(img))) {
-    cb.note(() => t("task.pull.upToDate"));
+    cb.note(tx("task.pull.upToDate"));
     return;
   }
 
-  cb.note(() => t("task.pull.streaming"));
+  cb.note(tx("task.pull.streaming"));
   const tar = deps.buildDockerLoadTar({
     configHex: img.config.hex,
     configBytes: img.config.bytes,
@@ -139,11 +139,14 @@ const REJECT_REASON = { build: "task.pull.rejectBuild", digest: "task.pull.rejec
 
 // The services a browser pull cannot fetch, as one whole-sentence error.
 function rejectedError(rejected: ComposePullPlan["rejected"]): Error {
-  const services = rejected.map((r) => t("task.pull.rejectedService", {
-    service: r.service,
-    reason: Object.hasOwn(REJECT_REASON, r.reason) ? t(REJECT_REASON[r.reason as keyof typeof REJECT_REASON]) : r.reason,
-  })).join(t("task.sep.comma"));
-  return new Error(t("task.pull.rejected", { services }));
+  const services = joinTx(...rejected.flatMap((r, i) => {
+    const item = tx("task.pull.rejectedService", {
+      service: r.service,
+      reason: Object.hasOwn(REJECT_REASON, r.reason) ? tx(REJECT_REASON[r.reason as keyof typeof REJECT_REASON]) : r.reason,
+    });
+    return i ? [tx("task.sep.comma"), item] : [item];
+  }));
+  return textError(tx("task.pull.rejected", { services }));
 }
 
 const MAX_STREAM_LINE = 256 * 1024;
@@ -163,7 +166,7 @@ export async function streamPost(
     signal: opts.signal,
   });
   if (!resp.ok) throw await streamResponseError(resp);
-  if (!resp.body) throw new Error(t("task.stream.noProgress"));
+  if (!resp.body) throw textError(tx("task.stream.noProgress"));
   const reader = resp.body.pipeThrough(new TextDecoderStream()).getReader();
   let buf = "";
   // Set at the handoff to phyless's helper container; from then on the
@@ -172,14 +175,15 @@ export async function streamPost(
   let helperEnded: Promise<typeof ended> | undefined;
   const ended = { done: true as const, value: undefined };
   const consume = (line: string) => {
-    if (line.length > MAX_STREAM_LINE) throw new Error(t("task.queue.lineTooLarge"));
+    if (line.length > MAX_STREAM_LINE) throw textError(tx("task.queue.lineTooLarge"));
     const s = line.trim();
     if (!s) return;
     try {
       const evt = JSON.parse(s) as { error?: string; errorDetail?: { message?: string }; status?: string; stream?: string; code?: unknown; params?: unknown };
       if (evt.error || evt.errorDetail) {
-        const err = codedError(evt.error || evt.errorDetail?.message || t("task.stream.failed"), evt.code, evt.params);
-        if (helper) { const m = codedMsg(evt.code, evt.params, err.message); opts.onProgress?.(() => `✕ ${text(m)}`); return; }
+        const msg = evt.error || evt.errorDetail?.message;
+        const err = msg ? codedError(msg, evt.code, evt.params) : textError(tx("task.stream.failed"));
+        if (helper) { const m = codedMsg(evt.code, evt.params, err.message); opts.onProgress?.(joinTx("✕ ", m)); return; }
         throw err;
       }
       if (isHelperEvent(evt) && !helper) {
@@ -201,7 +205,7 @@ export async function streamPost(
       buf += value;
       const lines = buf.split("\n");
       buf = lines.pop() ?? "";
-      if (buf.length > MAX_STREAM_LINE) throw new Error(t("task.queue.lineTooLarge"));
+      if (buf.length > MAX_STREAM_LINE) throw textError(tx("task.queue.lineTooLarge"));
       lines.forEach(consume);
     }
     if (buf) consume(buf);
@@ -217,20 +221,20 @@ export async function streamPost(
 
 async function streamResponseError(resp: Response): Promise<Error> {
   const raw = await resp.text().catch(() => "");
-  let detail = raw.trim().slice(0, 4096);
+  let detail: string | Text = raw.trim().slice(0, 4096);
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new SyntaxError();
     const body = parsed as Record<string, unknown>;
-    if (typeof body.error === "string") detail = errorText(apiErrorFrom(resp.status, raw));
+    if (typeof body.error === "string") { const e = apiErrorFrom(resp.status, raw); detail = codedMsg(e.code, e.params, e.message); }
     else if (typeof body.message === "string") detail = body.message;
   } catch {
     // Keep a useful plain-text backend error.
   }
   const status = resp.status;
-  const message = status === 401 ? t("task.stream.http401", { status }) : status === 404 ? t("task.stream.http404", { status })
-    : status === 429 ? t("task.stream.http429", { status }) : t("task.stream.httpFailed", { status });
-  return new Error(withDetail(message, detail));
+  const message = status === 401 ? tx("task.stream.http401", { status }) : status === 404 ? tx("task.stream.http404", { status })
+    : status === 429 ? tx("task.stream.http429", { status }) : tx("task.stream.httpFailed", { status });
+  return textError(withDetail(message, detail));
 }
 
 // Generic compose command streamer: POST /api/compose/<verb>, parse NDJSON,
@@ -253,7 +257,7 @@ export async function preloadComposeImages(
   runPull: (params: BrowserPullParams, cb: BrowserPullCallbacks) => Promise<void>,
 ): Promise<void> {
   for (const img of images) {
-    cb.note(() => t("task.pull.pullingService", { service: img.service, ref: img.ref }));
+    cb.note(tx("task.pull.pullingService", { service: img.service, ref: img.ref }));
     await runPull(
       { ref: img.ref, platform: img.platform ?? "", workerUrl: opts.workerUrl, token: opts.token, creds: opts.creds },
       { note: cb.note, progress: cb.progress, signal: cb.signal },
@@ -273,12 +277,12 @@ export async function runBrowserPullCompose(
   cb: BrowserPullCallbacks,
   deps: BrowserPullComposeDeps = defaultComposeDeps,
 ): Promise<void> {
-  cb.note(() => t("task.pull.composeResolving"));
+  cb.note(tx("task.pull.composeResolving"));
   const plan = await deps.fetchPlan(params.id, cb.signal);
-  if (cb.signal.aborted) throw new Error(t("common.state.cancelled"));
+  if (cb.signal.aborted) throw textError(tx("common.state.cancelled"));
   if (params.mode === "build") {
     await preloadComposeImages(plan.build_bases ?? [], { workerUrl: params.workerUrl, token: params.token, creds: params.creds }, cb, deps.runBrowserPull);
-    cb.note(() => t("task.pull.composeBuilding"));
+    cb.note(tx("task.pull.composeBuilding"));
     await deps.composeBuild(params.id, params.token, cb.progress, cb.signal);
     return;
   }
@@ -287,10 +291,10 @@ export async function runBrowserPullCompose(
   }
   await preloadComposeImages(plan.images, { workerUrl: params.workerUrl, token: params.token, creds: params.creds }, cb, deps.runBrowserPull);
   if (params.mode === "up") {
-    cb.note(() => t("task.pull.composeUpLocal"));
+    cb.note(tx("task.pull.composeUpLocal"));
     await deps.composeUp(params.id, params.token, cb.progress, cb.signal);
   } else {
-    cb.note(() => t("task.pull.preloaded"));
+    cb.note(tx("task.pull.preloaded"));
   }
 }
 
@@ -316,7 +320,7 @@ export async function runBrowserAction(
   deps: BrowserActionDeps = defaultActionDeps,
 ): Promise<void> {
   await deps.runBrowserPull(params.pull, cb);
-  if (cb.signal.aborted) throw new Error(t("common.state.cancelled"));
+  if (cb.signal.aborted) throw textError(tx("common.state.cancelled"));
   if (params.note) cb.note(params.note);
   await deps.streamPost(params.path, {
     body: params.body,
@@ -344,7 +348,7 @@ export async function runBrowserCreate(
     pull: { ref: params.ref, platform: params.platform, workerUrl: params.workerUrl, token: params.token, creds: params.creds },
     path: "/api/containers",
     body: { ...params.body, pull_policy: "never" },
-    note: () => t("task.pull.createLocal"),
+    note: tx("task.pull.createLocal"),
   }, cb, deps);
 }
 
@@ -357,8 +361,8 @@ type ImageInspect = { Os?: string; Architecture?: string; Variant?: string };
 function upgradeTarget(info: UpgradeInspect, image: ImageInspect): { ref: string; platform: string } {
   const ref = upgradeImageRef(info);
   const platform = imagePlatform(image);
-  if (!ref.trim()) throw new Error(t("task.pull.noUpgradeRef"));
-  if (!platform) throw new Error(t("errors.container.upgrade_old_image_platform_missing"));
+  if (!ref.trim()) throw textError(tx("task.pull.noUpgradeRef"));
+  if (!platform) throw textError(tx("errors.container.upgrade_old_image_platform_missing"));
   return { ref, platform };
 }
 
@@ -389,13 +393,13 @@ export async function runBrowserUpgrade(
   cb: BrowserPullCallbacks,
   deps: BrowserUpgradeDeps = defaultUpgradeDeps,
 ): Promise<void> {
-  cb.note(() => t("task.pull.readingContainer"));
+  cb.note(tx("task.pull.readingContainer"));
   const info = await deps.inspectContainer(params.id, cb.signal);
-  if (cb.signal.aborted) throw new Error(t("common.state.cancelled"));
+  if (cb.signal.aborted) throw textError(tx("common.state.cancelled"));
   const imageID = info.Image?.trim();
-  if (!imageID) throw new Error(t("task.pull.noUpgradeRef"));
+  if (!imageID) throw textError(tx("task.pull.noUpgradeRef"));
   const image = await deps.inspectImage(imageID, cb.signal);
-  if (cb.signal.aborted) throw new Error(t("common.state.cancelled"));
+  if (cb.signal.aborted) throw textError(tx("common.state.cancelled"));
   const target = upgradeTarget(info, image);
   await runBrowserAction({
     pull: { ref: target.ref, platform: target.platform, workerUrl: params.workerUrl, token: params.token, creds: params.creds },
@@ -405,7 +409,7 @@ export async function runBrowserUpgrade(
       ...(params.envFromImage?.length ? { env_from_image: params.envFromImage } : {}),
       ...(params.removeOldImage ? { remove_old_image: true } : {}),
     },
-    note: () => t("task.pull.upgradeLocal"),
+    note: tx("task.pull.upgradeLocal"),
   }, cb, deps);
 }
 
@@ -446,9 +450,9 @@ export async function runComposeUpdate(
   let plan: ComposePullPlan | undefined;
 
   if (params.canBuild || params.mode === "browser") {
-    cb.note(() => t("task.pull.composeResolving"));
+    cb.note(tx("task.pull.composeResolving"));
     plan = await deps.fetchPlan(id, signal);
-    if (signal.aborted) throw new Error(t("common.state.cancelled"));
+    if (signal.aborted) throw textError(tx("common.state.cancelled"));
     if (params.mode === "browser") {
       const blocked = plan.rejected.filter((r) => r.reason !== "build");
       if (blocked.length) {
@@ -460,7 +464,7 @@ export async function runComposeUpdate(
   if (params.mode === "browser") {
     if (params.canBuild) {
       await preloadComposeImages(plan?.build_bases ?? [], { workerUrl: params.workerUrl ?? "", token, creds: params.creds }, cb, deps.runBrowserPull);
-      cb.note(() => t("task.pull.building"));
+      cb.note(tx("task.pull.building"));
       await deps.streamCompose("build", id, { token, onProgress: cb.progress, signal });
     }
     await preloadComposeImages(plan?.images ?? [], { workerUrl: params.workerUrl ?? "", token, creds: params.creds }, cb, deps.runBrowserPull);
@@ -469,11 +473,11 @@ export async function runComposeUpdate(
     // services. Pull first so a service declaring both image and build still
     // ends with the locally built image.
     if (!params.canBuild || (plan?.images.length ?? 0) > 0) {
-      cb.note(() => t("task.pull.pulling"));
+      cb.note(tx("task.pull.pulling"));
       await deps.streamCompose("pull", id, { body: params.pullOptions, token, onProgress: cb.progress, signal });
     }
     if (params.canBuild) {
-      cb.note(() => t("task.pull.building"));
+      cb.note(tx("task.pull.building"));
       await deps.streamCompose("build", id, { body: params.pullOptions, token, onProgress: cb.progress, signal });
     }
   }
@@ -482,7 +486,7 @@ export async function runComposeUpdate(
 
   // down + up in one request: if the project runs phyless itself, the backend
   // hands the pair to its helper container instead of dying between them.
-  cb.note(() => t("task.pull.redeploy"));
+  cb.note(tx("task.pull.redeploy"));
   await deps.streamCompose("redeploy", id, { body: { pull_policy: "never" }, token, onProgress: cb.progress, signal });
 
 }

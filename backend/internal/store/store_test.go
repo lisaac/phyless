@@ -139,6 +139,36 @@ func TestReadMigratesLegacyDockerEndpoint(t *testing.T) {
 	}
 }
 
+func TestDefaultDockerServerNameIsEmpty(t *testing.T) {
+	cfg, err := store.New(filepath.Join(t.TempDir(), "config.json")).Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.DockerServers) != 1 || cfg.DockerServers[0].ID != models.LocalDockerServerID || cfg.DockerServers[0].Name != "" {
+		t.Fatalf("default Docker servers = %+v", cfg.DockerServers)
+	}
+}
+
+func TestReadClearsLegacyGeneratedServerNames(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "config.json")
+	raw := `{"docker_servers":[{"id":"local","name":"默认 Docker","host":"tcp://a:2375"},{"id":"x","name":"本机 Docker"},{"id":"y","name":"prod"}],"active_docker_server_id":"local"}`
+	if err := os.WriteFile(f, []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := store.New(f).Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []string{cfg.DockerServers[0].Name, cfg.DockerServers[1].Name, cfg.DockerServers[2].Name}
+	// Only the default server's generated name is cleared; user-chosen names stay.
+	if got[0] != "" || got[1] != "本机 Docker" || got[2] != "prod" {
+		t.Fatalf("names = %q", got)
+	}
+	if cfg.DockerServers[0].Host != "tcp://a:2375" {
+		t.Fatalf("host lost: %+v", cfg.DockerServers[0])
+	}
+}
+
 func BenchmarkRead(b *testing.B) {
 	for _, size := range []int{1, 1000} {
 		b.Run(fmt.Sprintf("users-registries-%d", size), func(b *testing.B) {

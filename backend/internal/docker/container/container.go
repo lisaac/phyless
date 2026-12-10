@@ -858,9 +858,15 @@ func rollbackUpgrade(ctx context.Context, cli client.APIClient, oldID, replaceme
 			rollbackErrs = append(rollbackErrs, ErrRollbackRestart.Wrap(err, nil))
 		}
 	}
-	// errors.Join keeps the cause first, so its apierr code is the one the
-	// client sees; the rollback failures ride along in the text.
-	return errors.Join(append([]error{cause}, rollbackErrs...)...)
+	if len(rollbackErrs) == 0 {
+		return cause
+	}
+	// Both halves nest (apierr.Nest) so the client renders each in its own
+	// language; errors.Is still sees the cause and every rollback failure.
+	p := apierr.P{}
+	apierr.Nest(p, "cause", cause)
+	apierr.Nest(p, "detail", errors.Join(rollbackErrs...))
+	return ErrUpgradeRollbackFailed.Wrap(errors.Join(append([]error{cause}, rollbackErrs...)...), p)
 }
 
 func restoreUpgradeNetworking(ctx context.Context, cli client.APIClient, containerID string, config *network.NetworkingConfig) error {

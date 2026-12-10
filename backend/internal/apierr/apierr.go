@@ -79,7 +79,7 @@ func (k *Kind) New(p P) *Error {
 }
 
 // Wrap returns an *Error of this kind wrapping err. Unless p already sets
-// "detail", it is filled from err.Error(). A nil err behaves like New.
+// "detail", it is filled from err (see Nest). A nil err behaves like New.
 func (k *Kind) Wrap(err error, p P) *Error {
 	params := clone(p)
 	if err != nil {
@@ -87,10 +87,35 @@ func (k *Kind) Wrap(err error, p P) *Error {
 			if params == nil {
 				params = P{}
 			}
-			params["detail"] = err.Error()
+			Nest(params, "detail", err)
 		}
 	}
 	return &Error{kind: k, params: params, cause: err}
+}
+
+// Nest sets p[name] to err's zh text and, when err is phyless-authored,
+// also its structure, so a client renders the inner text in its own
+// language instead of showing the zh fallback inside a translated sentence:
+//
+//	name.code, name.<param>...   err is an *Error (its params nest further)
+//	name.n, name.0..., name.1... err is an errors.Join; parts nest the same way
+//
+// Anything else (daemon text, fmt.Errorf wrapping) is only the plain text.
+func Nest(p P, name string, err error) {
+	p[name] = err.Error()
+	switch e := err.(type) {
+	case *Error:
+		p[name+".code"] = e.kind.code
+		for k, v := range e.params {
+			p[name+"."+k] = v
+		}
+	case interface{ Unwrap() []error }:
+		parts := e.Unwrap()
+		p[name+".n"] = fmt.Sprint(len(parts))
+		for i, part := range parts {
+			Nest(p, fmt.Sprintf("%s.%d", name, i), part)
+		}
+	}
 }
 
 // Matches reports whether err's chain contains an *Error of this Kind.

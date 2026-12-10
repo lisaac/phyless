@@ -5,7 +5,7 @@ import { ApiError, get } from "../../api/client";
 import { buttonCls, fieldCls } from "../shared/Button";
 import { ThemeButton } from "../shared/ThemeIcon";
 import { LocaleButton } from "../shared/LocaleButton";
-import { t, errorText } from "../../i18n";
+import { t, errorText, text, tx, type Text } from "../../i18n";
 import { Logo } from "../shared/Logo";
 
 export const LoginPage: Component = () => {
@@ -15,19 +15,21 @@ export const LoginPage: Component = () => {
   const [remember, setRemember] = createSignal(false);
   const [confirmPassword, setConfirmPassword] = createSignal("");
   const [configured, setConfigured] = createSignal<boolean | null>(null);
-  const [error, setError] = createSignal("");
+  // Text, so the message follows the language switch on this page.
+  const [error, setErrorRaw] = createSignal<string | Text>("");
+  const setError = (v: string | Text) => setErrorRaw(() => v);
   const [busy, setBusy] = createSignal(false);
 
   onMount(() => {
     void get<{ configured: boolean }>("/api/auth/setup")
       .then((state) => setConfigured(state.configured))
-      .catch((err) => setError(errorText(err)));
+      .catch((err) => setError(() => errorText(err)));
   });
 
   const submit = async (e: Event) => {
     e.preventDefault();
     if (configured() === false && password() !== confirmPassword()) {
-      setError(t("auth.error.passwordMismatch"));
+      setError(tx("auth.error.passwordMismatch"));
       return;
     }
     setBusy(true);
@@ -37,7 +39,7 @@ export const LoginPage: Component = () => {
       else await doLogin(username(), password(), remember());
       navigate("/containers", { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? t("auth.error.badCredentials") : errorText(err));
+      setError(err instanceof ApiError ? tx("auth.error.badCredentials") : () => errorText(err));
     } finally {
       setBusy(false);
     }
@@ -96,7 +98,7 @@ export const LoginPage: Component = () => {
 
         {error() && (
           <div class="mb-4 rounded-md border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-400">
-            {error()}
+            {text(error())}
           </div>
         )}
 

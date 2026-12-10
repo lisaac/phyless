@@ -131,3 +131,21 @@ func settingsTestPEM(t *testing.T) (string, string) {
 	}
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]})), string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}))
 }
+
+func TestDockerServerNameMayBeEmptyOnlyForDefaultServer(t *testing.T) {
+	empty, tlsOff := "  ", false
+	input := dockerServerInput{Name: &empty, TLS: &tlsOff}
+	local, err := applyDockerServerInput(models.DockerServer{ID: models.LocalDockerServerID, Name: "old"}, input, false)
+	if err != nil || local.Name != "" {
+		t.Fatalf("default server: name=%q err=%v", local.Name, err)
+	}
+	if _, err := applyDockerServerInput(models.DockerServer{ID: "d_x", Name: "old"}, input, false); !ErrDockerNameRequired.Matches(err) {
+		t.Fatalf("other server: err=%v, want name required", err)
+	}
+	if _, err := applyDockerServerInput(models.DockerServer{ID: "d_y"}, input, true); !ErrDockerNameRequired.Matches(err) {
+		t.Fatalf("create: err=%v, want name required", err)
+	}
+	if got := dockerServerLabel(models.DockerServer{ID: models.LocalDockerServerID}); got != models.LocalDockerServerID {
+		t.Fatalf("label = %q", got)
+	}
+}

@@ -40,7 +40,7 @@ import { LayerTable } from "../shared/LayerTable";
 import { Modal } from "../shared/Modal";
 import { Button } from "../shared/Button";
 import { settled } from "../../stores/resource";
-import { errorText, fmt, t } from "../../i18n";
+import { errorText, fmt, t, tx } from "../../i18n";
 
 // ── Design tokens ──────────────────────────────────────────────────────────────
 // Labels: system-ui (zinc-500, uppercase, 10px)
@@ -236,7 +236,7 @@ export const ContainerDetailPage: Component = () => {
   const isP = (verb: string) => actions.isP(id(), verb);
   const act = (verb: string) => actions.act(id(), verb, name());
   const remove = async () => {
-    if (await confirmAction(t("container.common.confirmDelete", { name: name() }), { title: t("container.common.deleteTitle"), confirmText: t("common.action.delete"), danger: true })) void act("delete");
+    if (await confirmAction(tx("container.common.confirmDelete", { name: name() }), { title: tx("container.common.deleteTitle"), confirmText: tx("common.action.delete"), danger: true })) void act("delete");
   };
 
   const openCmdModal = async () => {
@@ -248,7 +248,7 @@ export const ContainerDetailPage: Component = () => {
       }
       setRunCmd(inspectToRunCmd(inspect(), imgInspect));
       setShowCmdModal(true);
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
   };
 
   // ── Inline resource save ──────────────────────────────────────────────────────
@@ -270,19 +270,19 @@ export const ContainerDetailPage: Component = () => {
       };
       const merged = { ...base, ...patch };
       const n = name();
-      await queued(() => t("container.detail.updateResources", { name: n }), "PUT", `/api/containers/${id()}/resources`, merged, { key: id(), meta: { containerId: id() } });
+      await queued(tx("container.detail.updateResources", { name: n }), "PUT", `/api/containers/${id()}/resources`, merged, { key: id(), meta: { containerId: id() } });
       await new Promise((r) => setTimeout(r, 250));
       await refetch();
       toast.success(() => t("container.detail.updated"));
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
   };
 
   const saveName = async (v: string) => {
     try {
       const n = name();
-      await queued(() => t("container.detail.rename", { name: n, to: v }), "POST", `/api/containers/${id()}/rename`, { name: v }, { key: id(), meta: { containerId: id() } });
+      await queued(tx("container.detail.rename", { name: n, to: v }), "POST", `/api/containers/${id()}/rename`, { name: v }, { key: id(), meta: { containerId: id() } });
       await refetch();
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
   };
 
   // ── File actions ──────────────────────────────────────────────────────────────
@@ -301,17 +301,17 @@ export const ContainerDetailPage: Component = () => {
   const [netDlg, setNetDlg] = createSignal(false);
   const doConnectNet = async (netName: string) => {
     try {
-      await queued(() => t("container.detail.connectNet", { name: netName }), "POST", `/api/networks/${encodeURIComponent(netName)}/connect`, { container: id() }, { key: id() });
+      await queued(tx("container.detail.connectNet", { name: netName }), "POST", `/api/networks/${encodeURIComponent(netName)}/connect`, { container: id() }, { key: id() });
       await refetch();
       toast.success(() => t("container.detail.connected"));
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
   };
   const doDisconnectNet = async (netName: string) => {
     try {
-      await queued(() => t("container.detail.disconnectNet", { name: netName }), "POST", `/api/networks/${encodeURIComponent(netName)}/disconnect`, { container: id(), force: false }, { key: id() });
+      await queued(tx("container.detail.disconnectNet", { name: netName }), "POST", `/api/networks/${encodeURIComponent(netName)}/disconnect`, { container: id(), force: false }, { key: id() });
       await refetch();
       toast.success(() => t("container.detail.disconnected"));
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
   };
 
   const fileInitialPath = () => typeof searchParams.path === "string" ? searchParams.path : "/";

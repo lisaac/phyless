@@ -74,3 +74,32 @@ it("observes registry rejection immediately instead of leaving it unhandled duri
   await pending;
   expect(updateCheckFor("a")?.status).toBe("error");
 });
+
+describe("persisted browser-mode errors", () => {
+  it("re-render in the current locale after a reload; old plain strings still load", async () => {
+    localStorage.removeItem("phyless_update_checks");
+    vi.resetModules();
+    const m = await import("./updateCheck");
+    const d = deps();
+    d.inspectImage = vi.fn(async () => null);
+    await m.runUpdateCheck({ ids: ["a"], mode: "browser", workerUrl: "https://w" }, cb(), d);
+    expect(m.updateCheckError(m.updateCheckFor("a")!)).toBe("无法读取容器当前镜像");
+    // Stored as a recipe, not the rendered zh text.
+    const stored = JSON.parse(localStorage.getItem("phyless_update_checks")!) as Record<string, { error?: unknown }>;
+    expect(stored.a.error).toMatchObject({ k: "task.update.cannotReadImage" });
+    stored.old = { ...stored.a, id: "old", error: "旧的错误" } as never;
+    localStorage.setItem("phyless_update_checks", JSON.stringify(stored));
+
+    vi.resetModules();
+    const i18n = await import("../i18n");
+    const fresh = await import("./updateCheck");
+    await i18n.setLocale("en");
+    try {
+      expect(fresh.updateCheckError(fresh.updateCheckFor("a")!)).toBe("Cannot read the container's current image");
+      expect(fresh.updateCheckError(fresh.updateCheckFor("old")!)).toBe("旧的错误");
+    } finally {
+      await i18n.setLocale("zh");
+      localStorage.removeItem("phyless_update_checks");
+    }
+  });
+});

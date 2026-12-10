@@ -19,7 +19,7 @@ import { confirmAction } from "../shared/ConfirmModal";
 import { ComposeIcon, LABEL_PROJECT } from "../compose/composeShared";
 import { by, createListView, SearchBox, LoadMore, FilterChips, FilterMenu, type ListFilter, ListFrame } from "../shared/ListView";
 import type { ContainerSummary } from "../../types";
-import { t } from "../../i18n";
+import { t, tx } from "../../i18n";
 
 const has = (...states: string[]) => (c: ContainerSummary) => states.includes(c.State);
 // Labels resolve when the filter list is built (inside the view's reactive scope).
@@ -104,7 +104,7 @@ export const ContainerListPage: Component = () => {
   const allSel = () => view.filtered().length > 0 && n() === view.filtered().length;
   const confirmBulkDelete = async () => {
     const count = n();
-    if (count && await confirmAction(t("container.list.confirmBulkDelete", { n: count }), { title: t("container.common.deleteTitle"), confirmText: t("common.action.delete"), danger: true })) bulk("delete");
+    if (count && await confirmAction(tx("container.list.confirmBulkDelete", { n: count }), { title: tx("container.common.deleteTitle"), confirmText: tx("common.action.delete"), danger: true })) bulk("delete");
   };
 
   return (

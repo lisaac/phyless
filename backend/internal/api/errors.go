@@ -227,4 +227,6 @@ var (
 	MsgAutoUpdateServiceBehind = apierr.Def("autoupdate.service_available", "服务 {{service}}（{{image}}）有新版本")
 	MsgAutoUpdateServiceError  = apierr.Def("autoupdate.service_unchecked", "服务 {{service}} 未检查：{{detail}}")
 	MsgAutoUpdateAllLatest     = apierr.Def("autoupdate.all_latest", "✓ 所有服务已是最新")
+	MsgAutoUpdateImageChange   = apierr.Def("autoupdate.image_change", "{{image}}：{{from}} → {{to}}")
+	MsgAutoUpdateServices      = apierr.Def("autoupdate.services", "服务 {{services}}")
 )

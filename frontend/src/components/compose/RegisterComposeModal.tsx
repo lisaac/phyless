@@ -9,7 +9,7 @@ import { fetchTextFile, saveGuarded, withForce } from "../../api/textFile";
 import { toast } from "../shared/Toast";
 import type { FileEntry } from "../../types";
 import { loadComposeDirs } from "./ComposeSettingsModal";
-import { errorText, t } from "../../i18n";
+import { errorText, t, tx } from "../../i18n";
 
 export const dirBasename = (dir: string) => dir.replace(/\/+$/, "").split("/").pop() || dir;
 const parentDir = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
@@ -134,7 +134,7 @@ export const RegisterComposeModal: Component<{
     try {
       if (creating) {
         const body = { name: projectName, compose_content: composeContent(), env_content: envContent(), parent_dir: parentDirInput };
-        if (!await saveGuarded((force) => queued(() => t("compose.register.newTask", { name: projectName }), "POST", withForce("/api/compose/new", force), body))) return;
+        if (!await saveGuarded((force) => queued(tx("compose.register.newTask", { name: projectName }), "POST", withForce("/api/compose/new", force), body))) return;
         if (parentDirInput) saveNewDir(parentDirInput);
       } else {
         const entries = await get<FileEntry[]>("/api/fs/list?path=" + encodeURIComponent(dir));
@@ -146,7 +146,7 @@ export const RegisterComposeModal: Component<{
           const latest = await fetchTextFile("/api/fs/file?path=" + encodeURIComponent(path));
           if (!latest || latest.text !== originalCompose()) throw new Error(t("compose.register.errComposeChanged"));
           const body = composeContent();
-          if (!await saveGuarded((force) => queued(() => t("compose.editor.saveTask", { path }), "PUT", withForce("/api/fs/file?path=" + encodeURIComponent(path), force), body))) return;
+          if (!await saveGuarded((force) => queued(tx("compose.editor.saveTask", { path }), "PUT", withForce("/api/fs/file?path=" + encodeURIComponent(path), force), body))) return;
         }
         const envPath = (dir === "/" ? "" : dir) + "/.env";
         if (envContent() !== originalEnv()) {
@@ -157,16 +157,16 @@ export const RegisterComposeModal: Component<{
             if (!latest || latest.text !== originalEnv()) throw new Error(t("compose.register.errEnvChanged"));
           }
           const body = envContent();
-          if (!await saveGuarded((force) => queued(() => t("compose.editor.saveTask", { path: envPath }), "PUT", withForce("/api/fs/file?path=" + encodeURIComponent(envPath), force), body))) return;
+          if (!await saveGuarded((force) => queued(tx("compose.editor.saveTask", { path: envPath }), "PUT", withForce("/api/fs/file?path=" + encodeURIComponent(envPath), force), body))) return;
         }
-        await queued(() => t("compose.list.registerTask", { name: projectName }), "POST", "/api/compose", {
+        await queued(tx("compose.list.registerTask", { name: projectName }), "POST", "/api/compose", {
           name: projectName, base_dir: dir, compose_file: path,
           env_file: existingEnv() || envContent() ? envPath : "",
         });
       }
       toast.success(() => (creating ? t("compose.register.created") : t("compose.list.registered")));
       props.onRegistered();
-    } catch (error) { toast.error(errorText(error)); }
+    } catch (error) { toast.error(() => errorText(error)); }
     finally { setSaving(false); }
   };
 

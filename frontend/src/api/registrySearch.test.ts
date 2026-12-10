@@ -203,7 +203,7 @@ describe("Docker Hub account", () => {
       .mockResolvedValueOnce(json({ results: [] }));
     vi.stubGlobal("fetch", fetch);
     const bad = await searchRepositories("nginx", W({ "docker.io": { username: "bad-user", secret: "x" } }), signal(), 1);
-    expect(bad.auth.error).toMatch(/无效/);
+    expect(bad.auth.error?.()).toMatch(/无效/);
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(fetch.mock.calls[1][1].headers.Authorization).toBeUndefined();
   });
@@ -297,10 +297,11 @@ describe("Hub API rate limit", () => {
     vi.stubGlobal("fetch", fetch);
     const viaWorker = await listRegistryTags("nginx", W(), signal());
     expect(upstream(fetch.mock.calls[1][0]).href).toBe("https://registry-1.docker.io/v2/library/nginx/tags/list?n=1000");
-    expect(viaWorker).toMatchObject({ hub: false, notice: expect.stringMatching(/限额/), tags: [{ name: "latest" }, { name: "1.27" }] });
+    expect(viaWorker.notice?.()).toMatch(/限额/);
+    expect(viaWorker).toMatchObject({ hub: false, tags: [{ name: "latest" }, { name: "1.27" }] });
     const viaServer = await listRegistryTags("redis", { kind: "server" }, signal());
     expect(JSON.parse(fetch.mock.calls[6][1].body).url).toBe("https://registry-1.docker.io/v2/library/redis/tags/list?n=1000");
-    expect(viaServer.notice).toMatch(/限额/);
+    expect(viaServer.notice?.()).toMatch(/限额/);
     await expect(listRegistryTags("nginx", W(), signal(), "2")).rejects.toThrow();
   });
 });

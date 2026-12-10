@@ -87,6 +87,9 @@ export function template(key: TemplateKey): string {
   return typeof v === "string" ? v : key;
 }
 
+/** Whether `key` is a leaf of the dictionary (for revived, possibly stale keys). */
+export const hasKey = (key: string): key is Key => typeof zhFlat[key] === "string" || typeof zhFlat[key] === "function";
+
 export const text = (x: string | Text): string => (typeof x === "function" ? x() : x);
 
 // ── Switching ─────────────────────────────────────────────────────────────

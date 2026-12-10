@@ -1,6 +1,6 @@
 import { getToken } from "./client";
 import { toast } from "../components/shared/Toast";
-import { t, text, type Text } from "../i18n";
+import { errorText, t, text, type Text } from "../i18n";
 
 export function wsURL(path: string): string {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -26,4 +26,20 @@ export function connectWS(
   if (handlers.onOpen) ws.onopen = handlers.onOpen;
   if (handlers.onError) ws.onerror = handlers.onError;
   return ws;
+}
+
+// Terminal and log streams send output in binary frames; a text frame is a
+// control frame. Errors arrive as {"type":"error","error","code","params"}
+// (backend ws.ErrorFrame), rendered in the current locale. Older backends
+// sent a plain "error: …" string, which is shown as is.
+export function textFrame(data: string): { error: boolean; text: string } {
+  if (data.startsWith("{")) {
+    try {
+      const frame = JSON.parse(data) as { type?: unknown; error?: unknown; code?: unknown; params?: unknown };
+      if (frame?.type === "error") {
+        return { error: true, text: errorText({ message: typeof frame.error === "string" ? frame.error : "", code: frame.code, params: frame.params }) };
+      }
+    } catch { /* not a control frame */ }
+  }
+  return { error: data.startsWith("error: "), text: data };
 }

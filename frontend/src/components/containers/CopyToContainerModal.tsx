@@ -6,7 +6,7 @@ import { get } from "../../api/client";
 import { containerName } from "./containerActions";
 import type { ContainerSummary } from "../../types";
 import { settled } from "../../stores/resource";
-import { t } from "../../i18n";
+import { t, tx } from "../../i18n";
 
 // Copies a file/dir from one container's filesystem straight into another's,
 // via the backend's copy-to endpoint (CopyFromContainer piped into
@@ -52,11 +52,11 @@ export const CopyToContainerModal: Component<{
     if (!src || !targetId() || !targetPath()) return;
     const target = targetContainerLabel() || targetId();
     enqueue({
-      title: () => t("container.copy.task", { path: src.path, target }),
+      title: tx("container.copy.task", { path: src.path, target }),
       url: `/api/containers/${src.containerId}/files/copy-to?path=${encodeURIComponent(src.path)}`,
       body: { target_id: targetId(), target_path: targetPath() },
       key: targetId(),
-      doneLink: { href: `/containers/${targetId()}?tab=files&path=${encodeURIComponent(targetPath())}`, label: t("container.copy.viewTarget") },
+      doneLink: { href: `/containers/${targetId()}?tab=files&path=${encodeURIComponent(targetPath())}`, label: tx("container.copy.viewTarget") },
     });
     props.onClose();
   };

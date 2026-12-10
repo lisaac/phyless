@@ -7,28 +7,28 @@ import {
 import { credsFor } from "../../api/registryPull";
 import { fmtRelTime } from "../containers/containerActions";
 import { validWorkerUrl } from "../../stores/browserPullSettings";
-import { errorText, fmt, t, T } from "../../i18n";
+import { errorText, fmt, t, T, text, tx, type Text } from "../../i18n";
 
 const TAG_STEP = 50;
 
 // One debounced, abortable, time-limited request per effect run. Results are
 // applied only while the run is current, even if fetch ignores the signal.
 function request<T>(delay: number, fetch: (signal: AbortSignal) => Promise<T>, apply: (value: T) => void,
-  setLoading: (v: boolean) => void, setError: (v: string) => void) {
+  setLoading: (v: boolean) => void, setError: (v: string | Text) => void) {
   const controller = new AbortController();
   let timeout: ReturnType<typeof setTimeout> | undefined;
   setLoading(true); setError("");
   const debounce = setTimeout(async () => {
     timeout = setTimeout(() => {
       controller.abort();
-      setError(t("image.search.timeout"));
+      setError(tx("image.search.timeout"));
       setLoading(false);
     }, 15000);
     try {
       const value = await fetch(controller.signal);
       if (!controller.signal.aborted) apply(value);
     } catch (e) {
-      if (!controller.signal.aborted) setError(e instanceof Error ? errorText(e) : t("image.search.failed"));
+      if (!controller.signal.aborted) setError(e instanceof Error ? () => errorText(e) : tx("image.search.failed"));
     } finally {
       clearTimeout(timeout);
       if (!controller.signal.aborted) setLoading(false);
@@ -48,9 +48,9 @@ const Skeleton: Component<{ rows: number }> = (props) => (
   </div>
 );
 
-const ErrorLine: Component<{ message: string; onRetry: () => void }> = (props) => (
+const ErrorLine: Component<{ message: string | Text; onRetry: () => void }> = (props) => (
   <div class="m-3 flex items-start gap-2 border border-red-900/50 bg-red-950/20 px-3 py-2 text-xs text-red-300">
-    <span class="min-w-0 flex-1 break-words">{props.message}</span>
+    <span class="min-w-0 flex-1 break-words">{text(props.message)}</span>
     <button type="button" class="shrink-0 text-indigo-400 hover:text-indigo-300" onClick={props.onRetry}>{t("common.action.retry")}</button>
   </div>
 );
@@ -98,10 +98,14 @@ export const RemoteImageSearch: Component<{
   const [repoMore, setRepoMore] = createSignal(false);
   const [repoTotal, setRepoTotal] = createSignal(0);
   const [repoLoading, setRepoLoading] = createSignal(false);
-  const [repoError, setRepoError] = createSignal("");
+  // Text, so a shown message follows a locale switch; set via setRepoError(() => v).
+  const [repoError, setRepoErrorRaw] = createSignal<string | Text>("");
+  const setRepoError = (v: string | Text) => setRepoErrorRaw(() => v);
   const [repoAttempt, setRepoAttempt] = createSignal(0);
   // Last Docker Hub login problem; search then ran anonymously.
-  const [hubError, setHubError] = createSignal("");
+  // Text, so a shown message follows a locale switch; set via setHubError(() => v).
+  const [hubError, setHubErrorRaw] = createSignal<string | Text>("");
+  const setHubError = (v: string | Text) => setHubErrorRaw(() => v);
   const hubUser = () => props.route.kind === "worker" ? props.route.creds?.["docker.io"]?.username ?? "" : "";
   // Routes serialized to just what each lookup uses, so unrelated edits
   // (another registry's account, a Worker setting in server mode) don't refetch.
@@ -122,7 +126,9 @@ export const RemoteImageSearch: Component<{
   const [tagFilter, setTagFilter] = createSignal("");
   const [tagShown, setTagShown] = createSignal(TAG_STEP);
   const [tagLoading, setTagLoading] = createSignal(false);
-  const [tagError, setTagError] = createSignal("");
+  // Text, so a shown message follows a locale switch; set via setTagError(() => v).
+  const [tagError, setTagErrorRaw] = createSignal<string | Text>("");
+  const setTagError = (v: string | Text) => setTagErrorRaw(() => v);
   const [tagAttempt, setTagAttempt] = createSignal(0);
 
   // Per-tag manifest/config details for registries without a Hub-style API.
@@ -135,7 +141,9 @@ export const RemoteImageSearch: Component<{
     const mine = credsFor(r.creds, tagTarget());
     return JSON.stringify({ kind: "worker", workerUrl: worker(), creds: mine ? Object.fromEntries(Object.entries(r.creds ?? {}).filter(([, c]) => c === mine)) : undefined });
   });
-  const [tagNotice, setTagNotice] = createSignal("");
+  // Text, so a shown message follows a locale switch; set via setTagNotice(() => v).
+  const [tagNotice, setTagNoticeRaw] = createSignal<string | Text>("");
+  const setTagNotice = (v: string | Text) => setTagNoticeRaw(() => v);
   // A changed endpoint/account restarts pagination as well as cancelling work.
   createEffect(on(repoRoute, () => { setRepoPage(1); setRepos([]); setHubError(""); }, { defer: true }));
   createEffect(on(tagRoute, resetTags, { defer: true }));
@@ -278,7 +286,7 @@ export const RemoteImageSearch: Component<{
               </>
             }>
               <span class="rounded bg-red-500/10 px-1.5 leading-5 text-red-300">{t("image.search.loginFailed")}</span>
-              <span class="min-w-0 break-words text-zinc-500">{t("image.search.loginFailedHint", { error: hubError() })}</span>
+              <span class="min-w-0 break-words text-zinc-500">{t("image.search.loginFailedHint", { error: text(hubError()) })}</span>
               <Show when={props.onAddAccount}>
                 <button type="button" class="text-indigo-400 hover:text-indigo-300" onClick={() => props.onAddAccount!("docker.io")}>{t("image.search.editAccount")}</button>
               </Show>
@@ -386,7 +394,7 @@ export const RemoteImageSearch: Component<{
                   )}
                 </Show>
                 <Show when={tagNotice() && !tagError()}>
-                  <p class="border-b border-amber-500/20 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-300">{tagNotice()}</p>
+                  <p class="border-b border-amber-500/20 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-300">{text(tagNotice())}</p>
                 </Show>
                 <Show when={tagError()}><ErrorLine message={tagError()} onRetry={() => setTagAttempt((n) => n + 1)} /></Show>
                 <Show when={tagLoading() && !tags().length}><Skeleton rows={8} /></Show>

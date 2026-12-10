@@ -7,7 +7,7 @@ import type { RegistryCreds } from "../api/registryPull";
 import { runBrowserPull, runBrowserPullCompose, runBrowserCreate, runBrowserUpgrade, runComposeUpdate, type BrowserPullCallbacks } from "./browserPull";
 import { runUpdateCheck } from "./updateCheck";
 import { toast } from "../components/shared/Toast";
-import { codeText, locale, t as tr, text, type Key, type Text } from "../i18n";
+import { codeOf, codeTx, joinTx, loadText, locale, storeText, t as tr, text, tx, type Key, type Text } from "../i18n";
 
 // Global queue for every server-mutating request (pull/upgrade/compose/
 // start/stop/delete/upload/rename/…). Lives at module scope, not inside a
@@ -31,8 +31,9 @@ export type TaskMeta = Record<string, string | string[] | boolean | undefined>;
 export interface TaskDetail { label: string; value: string | string[]; }
 
 export interface TaskSpec {
-  // A Text thunk follows the locale while the page lives; persisted history
-  // stores the text as it read at the last status change.
+  // A Text thunk follows the locale. Built with tx()/codeTx()/joinTx() it is
+  // persisted as a recipe and history re-renders after a reload too; any
+  // other thunk is stored as it read at the last status change.
   title: string | Text;
   method?: "POST" | "PUT" | "DELETE";
   url: string;
@@ -85,7 +86,7 @@ type Msg = string | Text;
 
 // Localizable sources of a task's notes and error. The store holds their
 // current-locale text (Task keeps plain strings for its readers); a locale
-// switch re-resolves them. In memory only: history keeps the text as shown.
+// switch re-resolves them, and persist() stores them via storeText().
 interface Sources { notes: Msg[]; error?: Msg; coded?: Coded }
 const sources = new Map<string, Sources>();
 const sourcesOf = (id: string) => {
@@ -95,6 +96,46 @@ const sourcesOf = (id: string) => {
 };
 
 const strings = (v: unknown): string[] => Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+// Stored texts (plain strings from older history, or recipes); invalid entries dropped.
+const msgs = (v: unknown): Msg[] => Array.isArray(v) ? v.map(loadText).filter((x): x is Msg => x !== undefined) : [];
+
+const noteText = (m: Msg) => text(m).slice(0, MAX_ERROR);
+const errorString = (m: Msg) => text(m).slice(0, MAX_ERROR);
+const storeMsg = (m: Msg) => { const v = storeText(m); return typeof v === "string" ? v.slice(0, MAX_ERROR) : v; };
+
+// A detail whose label (and localized value) are read at render time, so they
+// follow the locale; persist() stores their sources via storeText().
+type DetailValue = string | string[] | Text;
+const DETAIL_SRC = Symbol("detail.src");
+type DetailSrc = { label: Msg; value: DetailValue };
+function detail(label: Msg, value: DetailValue): TaskDetail {
+  const d = {
+    get label() { return text(label); },
+    get value() { return typeof value === "function" ? value() : value; },
+  };
+  // Non-enumerable: invisible to readers, equality checks and JSON.
+  return Object.defineProperty(d, DETAIL_SRC, { value: { label, value } satisfies DetailSrc });
+}
+const detailSrc = (d: TaskDetail): DetailSrc => (d as TaskDetail & { [DETAIL_SRC]?: DetailSrc })[DETAIL_SRC] ?? d;
+const storeDetail = (d: TaskDetail) => {
+  const { label, value } = detailSrc(d);
+  return { label: storeText(label), value: Array.isArray(value) ? value : storeText(value) };
+};
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function loadDetail(d: any): TaskDetail[] {
+  if (!d || typeof d !== "object") return [];
+  const label = loadText(d.label);
+  const value = Array.isArray(d.value) ? strings(d.value) : loadText(d.value);
+  return label === undefined || value === undefined ? [] : [detail(label, value)];
+}
+
+const LINK_SRC = Symbol("link.src");
+function link(l: TaskSpec["doneLink"]): Task["doneLink"] {
+  if (!l) return undefined;
+  const { href, label } = l;
+  return Object.defineProperty({ href, get label() { return text(label); } }, LINK_SRC, { value: label });
+}
+const linkLabel = (l: NonNullable<Task["doneLink"]>): Msg => (l as { [LINK_SRC]?: Msg })[LINK_SRC] ?? l.label;
 
 function load(): Task[] {
   try {
@@ -103,20 +144,31 @@ function load(): Task[] {
     const list = JSON.parse(raw);
     if (!Array.isArray(list)) return [];
     // History from older versions may lack fields or hold other shapes.
-    return list.filter((t) => t && typeof t === "object" && typeof t.id === "string").map((t: Task) => {
+    // Texts are StoredText (see persist()); older versions stored plain strings.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return list.filter((t) => t && typeof t === "object" && typeof t.id === "string").map((t: any) => {
+      const notes = msgs(t.notes);
+      const error = loadText(t.error) ?? "";
+      const src = sourcesOf(t.id);
+      src.notes = notes;
+      src.error = error;
+      const c = codeOf(error);
+      if (c) src.coded = c;
+      const label = loadText(t.doneLink?.label);
       const task: Task = {
         ...t,
-        title: typeof t.title === "string" ? t.title : "",
-        details: Array.isArray(t.details) ? t.details.filter((d) => d && typeof d.label === "string") : [],
+        title: loadText(t.title) ?? "",
+        details: Array.isArray(t.details) ? t.details.flatMap(loadDetail) : [],
         layers: [],
-        notes: strings(t.notes),
+        notes: notes.map(noteText),
         uploadPct: null,
-        error: typeof t.error === "string" ? t.error : "",
-        doneLink: t.doneLink && typeof t.doneLink.href === "string" ? { href: t.doneLink.href, label: String(t.doneLink.label ?? "") } : undefined,
+        error: errorString(error),
+        doneLink: t.doneLink && typeof t.doneLink.href === "string" ? link({ href: t.doneLink.href, label: label ?? "" }) : undefined,
       };
       if (!isActive(task.status)) return task;
-      const interrupted: Text = () => tr("task.queue.interrupted");
-      sourcesOf(task.id).error = interrupted;
+      const interrupted = tx("task.queue.interrupted");
+      src.error = interrupted;
+      src.coded = undefined;
       return { ...task, status: "interrupted" as const, error: interrupted(), finishedAt: task.finishedAt ?? Date.now() };
     });
   } catch { return []; }
@@ -133,8 +185,6 @@ function relocalize() {
 }
 createRoot(() => createEffect(on(locale, relocalize, { defer: true })));
 
-const noteText = (m: Msg) => text(m).slice(0, MAX_ERROR);
-const errorString = (m: Msg) => text(m).slice(0, MAX_ERROR);
 
 /** The failure of a settled task as an Error, keeping its backend code for errorText(). */
 export function taskError(task: Task): Error {
@@ -195,9 +245,20 @@ export function showTaskPanel(): void {
 function persist() {
   for (const id of sources.keys()) if (!find(id)) sources.delete(id);
   try {
-    const stored = tasks.list.slice(-MAX_STORED).map((t) => ({
-      ...unwrap(t), title: text(t.title), file: undefined, body: undefined, secret: undefined, result: undefined, meta: t.meta && JSON.parse(safeJSON(t.meta)), layers: [], notes: t.notes.slice(-MAX_STORED_NOTES),
-    }));
+    // Texts go through storeText(): recipes re-render in the reader's locale.
+    const stored = tasks.list.slice(-MAX_STORED).map((t) => {
+      const raw = unwrap(t);
+      const src = sources.get(t.id);
+      const notes: Msg[] = src?.notes.length === t.notes.length ? src.notes : t.notes;
+      return {
+        ...raw, title: storeText(raw.title), file: undefined, body: undefined, secret: undefined, result: undefined,
+        meta: t.meta && JSON.parse(safeJSON(t.meta)), layers: [],
+        details: raw.details.map(storeDetail),
+        notes: notes.slice(-MAX_STORED_NOTES).map(storeMsg),
+        error: storeMsg(src?.error ?? raw.error),
+        doneLink: raw.doneLink && { href: raw.doneLink.href, label: storeText(linkLabel(raw.doneLink)) },
+      };
+    });
     localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
   } catch { /* quota / private mode — the in-memory queue still works */ }
 }
@@ -234,8 +295,8 @@ const DETAIL_LABELS: Record<string, Key> = {
 };
 const HIDDEN_KEYS = /^(password|passwd|secret|token|authorization|auth|credentials?|registry_auth|(?:ca|cert|key)_pem)$/i;
 const URL_KEYS = /^(proxy_url|workerUrl)$/i;
-const hidden: Text = () => tr("task.detail.hidden");
-const envHidden = (value: unknown): Text => () => tr("task.detail.envHidden", { n: Array.isArray(value) ? value.length : 1 });
+const hidden = tx("task.detail.hidden");
+const envHidden = (value: unknown): Text => tx("task.detail.envHidden", { n: Array.isArray(value) ? value.length : 1 });
 function safeURL(value: unknown): string | Text {
   try {
     const url = new URL(String(value));
@@ -261,9 +322,9 @@ function safeDetailValue(key: string, value: unknown): string | string[] | Text 
   if (ENV_KEYS.test(key)) return envHidden(value);
   if (CONTENT_KEYS.test(key)) {
     const n = typeof value === "string" ? value.length : safeJSON(value).length;
-    return () => tr("task.detail.contentHidden", { n });
+    return tx("task.detail.contentHidden", { n });
   }
-  if (typeof value === "boolean") return value ? () => tr("common.choice.yes") : () => tr("common.choice.no");
+  if (typeof value === "boolean") return value ? tx("common.choice.yes") : tx("common.choice.no");
   if (Array.isArray(value)) {
     const values = value.map((v) => typeof v === "object" ? safeJSON(v) : String(v));
     return values.length ? values : undefined;
@@ -272,27 +333,18 @@ function safeDetailValue(key: string, value: unknown): string | string[] | Text 
   return String(value);
 }
 
-// A detail whose label (and localized value) are read at render time, so they
-// follow the locale; JSON.stringify (persist) stores them as then shown.
-function detail(label: Msg, value: string | string[] | Text): TaskDetail {
-  return {
-    get label() { return text(label); },
-    get value() { return typeof value === "function" ? value() : value; },
-  };
-}
-
 // Capture display-safe request facts before body/file are stripped from task
 // history. Unknown fields keep their API name so every operation still has a
 // useful audit trail without teaching the queue about every feature page.
 function taskDetails(spec: TaskSpec): TaskDetail[] {
   const details: TaskDetail[] = [];
   if (spec.file) {
-    details.push(detail(() => tr("task.detail.file"), spec.file.name));
-    details.push(detail(() => tr("task.detail.fileSize"), `${spec.file.size} B`));
+    details.push(detail(tx("task.detail.file"), spec.file.name));
+    details.push(detail(tx("task.detail.fileSize"), `${spec.file.size} B`));
   }
   if (typeof spec.body === "string") {
     const n = spec.body.length;
-    details.push(detail(() => tr("task.detail.contentSize"), () => tr("task.detail.chars", { n })));
+    details.push(detail(tx("task.detail.contentSize"), tx("task.detail.chars", { n })));
   }
   const body = spec.body && typeof spec.body === "object" && !Array.isArray(spec.body)
     ? spec.body as Record<string, unknown> : {};
@@ -302,15 +354,9 @@ function taskDetails(spec: TaskSpec): TaskDetail[] {
     const value = safeDetailValue(key, raw);
     const label = DETAIL_LABELS[key];
     // Every DETAIL_LABELS key is a plain label; the cast only picks t()'s no-params overload.
-    if (value !== undefined) details.push(detail(label ? () => tr(label as "task.detail.image") : key, value));
+    if (value !== undefined) details.push(detail(label ? tx(label as "task.detail.image") : key, value));
   }
   return details;
-}
-
-function link(l: TaskSpec["doneLink"]): Task["doneLink"] {
-  if (!l) return undefined;
-  const { href, label } = l;
-  return { href, get label() { return text(label); } };
 }
 
 export function enqueue(spec: TaskSpec): { id: string; done: Promise<Task> } {
@@ -378,14 +424,16 @@ export function clearFinished() {
 
 export const isPending = (pred: (t: Task) => boolean) => tasks.list.some((t) => isActive(t.status) && pred(t));
 
-const cancelled: Text = () => tr("common.state.cancelled");
+const cancelled = tx("common.state.cancelled");
 
-// A failure as a Msg: coded errors (ApiError, stream events) follow the locale.
+// A failure as a Msg: coded errors (ApiError, stream events) and textError()s follow the locale.
 function failureOf(e: unknown): { msg: Msg; coded?: Coded } {
   if (typeof e === "string" || typeof e === "function") return { msg: e as Msg };
+  const own = (e as { text?: unknown } | null)?.text;
+  if (typeof own === "function") return { msg: own as Text };
   const message = e instanceof Error ? e.message : typeof (e as { message?: unknown })?.message === "string" ? (e as { message: string }).message : String(e);
   const c = e && typeof e === "object" ? coded((e as Coded).code, (e as Coded).params) : {};
-  return c.code ? { msg: () => codeText(c.code, c.params, message), coded: c } : { msg: message };
+  return c.code ? { msg: codeTx(c.code, c.params, message), coded: c } : { msg: message };
 }
 
 function settle(id: string, status: TaskStatus, failure: unknown = "") {
@@ -401,7 +449,7 @@ function settle(id: string, status: TaskStatus, failure: unknown = "") {
   browserAborts.delete(id);
   persist();
   if (status === "error") {
-    toast.error(error ? (typeof msg === "function" ? msg : error) : () => tr("common.error.taskFailed"));
+    toast.error(error ? (typeof msg === "function" ? msg : error) : tx("common.error.taskFailed"));
     if (!panelHidden()) markFailuresSeen();
   }
   // Strip transient credentials before broadcasting: the snapshot goes to every
@@ -424,7 +472,7 @@ function pump() {
     if (t.key) busy.add(t.key);
     slots--;
     try { start(t.id); }
-    catch (error) { settle(t.id, "error", error instanceof Error ? error.message : String(error)); }
+    catch (error) { settle(t.id, "error", error); }
   }
 }
 
@@ -442,7 +490,7 @@ const eventErrorText = (evt: any): string => {
 const eventError = (evt: any): unknown => {
   const msg = eventErrorText(evt);
   if (msg) return Object.assign(new Error(msg), coded(evt.code, evt.params));
-  if (evt.errorDetail != null || (evt.error != null && evt.error !== "")) return () => tr("task.queue.opFailed");
+  if (evt.errorDetail != null || (evt.error != null && evt.error !== "")) return tx("task.queue.opFailed");
   return "";
 };
 
@@ -538,8 +586,8 @@ function startComposeUpdate(id: string) {
   ));
 }
 
-const lineTooLarge: Text = () => tr("task.queue.lineTooLarge");
-const invalidProgress: Text = () => tr("task.queue.invalidProgress");
+const lineTooLarge = tx("task.queue.lineTooLarge");
+const invalidProgress = tx("task.queue.invalidProgress");
 
 function start(id: string) {
   const t = find(id)!;
@@ -571,7 +619,7 @@ function start(id: string) {
   const fail = (e: unknown) => {
     if (!handedOff) { if (!err) err = e; return; }
     const { msg } = failureOf(e);
-    note(() => `✕ ${text(msg)}`);
+    note(joinTx("✕ ", msg));
   };
   // Cancelling the task stops the watch too (onabort below).
   const watch = new AbortController();
@@ -633,7 +681,7 @@ function start(id: string) {
   const consumeResponse = () => {
     if (isJSON()) return true;
     if (req.responseText.length > MAX_PROGRESS_RESPONSE) {
-      settle(id, "error", () => tr("task.queue.responseTooLarge"));
+      settle(id, "error", tx("task.queue.responseTooLarge"));
       req.abort();
       return false;
     }
@@ -661,7 +709,7 @@ function start(id: string) {
   req.onload = () => {
     if (req.status === 401) {
       if (token === getToken()) { setToken(null); window.dispatchEvent(new CustomEvent("phyless:unauthorized")); }
-      settle(id, "error", () => tr("task.queue.unauthorized"));
+      settle(id, "error", tx("task.queue.unauthorized"));
       return;
     }
     if (req.status >= 500 && !isJSON() && selfDisconnected()) return;

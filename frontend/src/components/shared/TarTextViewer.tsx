@@ -6,7 +6,7 @@ import { toast } from "./Toast";
 import { confirmAction } from "./ConfirmModal";
 import { fetchTarText, MAX_VIEW_BYTES, type TarText } from "../../api/textFile";
 import type { TarMeta } from "../../api/dockerTar";
-import { errorText, fmt, t } from "../../i18n";
+import { errorText, fmt, t, tx } from "../../i18n";
 
 const langOf = (p: string) => (/\.ya?ml$/i.test(p) ? "yaml" : /\.json$/i.test(p) ? "json" : "text");
 
@@ -57,7 +57,7 @@ export const TarTextViewer: Component<{
       if (await props.onSave(props.path, saved, cur.meta) === false) return;
       setResult({ ...cur, text: saved, size: new TextEncoder().encode(saved).byteLength });
       toast.success(() => t("common.state.saved"));
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
     finally { setSaving(false); }
   };
 
@@ -66,7 +66,7 @@ export const TarTextViewer: Component<{
     if (asking) return;
     if (dirty()) {
       asking = true;
-      const ok = await confirmAction(t("files.viewer.discardConfirm"), { title: t("files.viewer.discardTitle"), confirmText: t("files.viewer.discard"), danger: true });
+      const ok = await confirmAction(tx("files.viewer.discardConfirm"), { title: tx("files.viewer.discardTitle"), confirmText: tx("files.viewer.discard"), danger: true });
       asking = false;
       if (!ok) return;
     }

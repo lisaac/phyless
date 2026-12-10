@@ -4,7 +4,7 @@ import { confirmAction } from "./ConfirmModal";
 import { filesWindowUrl, openPopup, type FileSourceRef } from "../../api/fileSources";
 import { editPermissions, type ChmodBody } from "./PermissionModal";
 import { toast } from "./Toast";
-import { errorText, t, T } from "../../i18n";
+import { errorText, t, T, tx } from "../../i18n";
 
 function fmtSize(b: number): string {
   if (b < 1024) return `${b}B`;
@@ -234,7 +234,7 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
   };
 
   const doDelete = async (e: FileEntry) => {
-    if (!props.onDelete || !await confirmAction(t("files.browser.deleteConfirm", { name: e.name }), { title: t("files.browser.deleteTitle"), confirmText: t("common.action.delete"), danger: true })) return;
+    if (!props.onDelete || !await confirmAction(tx("files.browser.deleteConfirm", { name: e.name }), { title: tx("files.browser.deleteTitle"), confirmText: tx("common.action.delete"), danger: true })) return;
     await props.onDelete(join(e.name));
     refetch();
   };

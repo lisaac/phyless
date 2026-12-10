@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { text } from "../../i18n";
 
 const mock = vi.hoisted(() => ({ enqueue: vi.fn(), queued: vi.fn(), error: vi.fn(), success: vi.fn() }));
 vi.mock("../../stores/taskQueue", () => ({ enqueue: mock.enqueue, queued: mock.queued }));
@@ -25,12 +26,12 @@ it("does not create a container from a run command it cannot carry exactly", asy
   renderWith("docker run -d --restrat always nginx");
   fireEvent.click(createBtn());
   expect(mock.enqueue).not.toHaveBeenCalled();
-  expect(mock.error.mock.calls[0][0]).toContain("--restrat");
+  expect(text(mock.error.mock.calls[0][0])).toContain("--restrat");
 
   fireEvent.input(screen.getByLabelText("run"), { target: { value: "docker run -d --ulimit nofile=1024 nginx" } });
   fireEvent.click(createBtn());
   expect(mock.enqueue).not.toHaveBeenCalled();
-  expect(mock.error.mock.calls[1][0]).toContain("--ulimit");
+  expect(text(mock.error.mock.calls[1][0])).toContain("--ulimit");
 });
 
 it("creates exactly what a valid command says", async () => {

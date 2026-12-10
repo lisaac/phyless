@@ -12,7 +12,7 @@ import { toast } from "../shared/Toast";
 import { hasRole } from "../../stores/auth";
 import type { NetworkSummary } from "../../types";
 import { JsonView } from "../shared/JsonView";
-import { errorText, fmt, t, T } from "../../i18n";
+import { errorText, fmt, t, T, tx } from "../../i18n";
 
 const fmtDate = (s?: string): string => {
   if (!s) return "—";
@@ -56,16 +56,16 @@ export const NetworkListPage: Component = () => {
     if (f.gateway) body.gateway = f.gateway;
     if (f.parent) body.parent = f.parent;
     try {
-      await queued(() => t("network.create.task", { name: f.name }), "POST", "/api/networks", body);
+      await queued(tx("network.create.task", { name: f.name }), "POST", "/api/networks", body);
       setShow(false);
       setForm({ name: "", driver: "bridge", subnet: "", gateway: "", parent: "" });
       await store.refresh();
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
   };
   const remove = async (id: string, name: string) => {
-    if (!await confirmAction(t("network.delete.confirm", { name }), { title: t("network.delete.title"), confirmText: t("common.action.delete"), danger: true })) return;
-    try { await queued(() => t("network.delete.task", { name }), "DELETE", `/api/networks/${id}`); await store.refresh(); }
-    catch (e) { toast.error(errorText(e)); }
+    if (!await confirmAction(tx("network.delete.confirm", { name }), { title: tx("network.delete.title"), confirmText: tx("common.action.delete"), danger: true })) return;
+    try { await queued(tx("network.delete.task", { name }), "DELETE", `/api/networks/${id}`); await store.refresh(); }
+    catch (e) { toast.error(() => errorText(e)); }
   };
 
   return (

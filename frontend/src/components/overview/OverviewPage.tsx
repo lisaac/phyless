@@ -16,7 +16,7 @@ import { Tabs } from "../shared/Tabs";
 import { DiskTile } from "./DiskTile";
 import { Tile } from "./Tile";
 import type { ContainerSummary } from "../../types";
-import { fmt, t } from "../../i18n";
+import { fmt, t, tx } from "../../i18n";
 
 // Canvas strokes: 500-level tints read on both the dark and the light theme.
 const BLUE = "#3b82f6", GREEN = "#10b981", VIOLET = "#8b5cf6", AMBER = "#f59e0b";
@@ -72,11 +72,11 @@ export const OverviewPage: Component = () => {
   const label = (c: ContainerSummary) => containerName(c) || c.Id.slice(0, 12);
   const removeStopped = async () => {
     const list = stopped();
-    if (!list.length || !await confirmAction(t("overview.problems.confirmRemoveExited", { n: list.length, names: list.map(label).join(t("overview.problems.nameSep")) }), { title: t("overview.problems.deleteContainer"), confirmText: t("common.action.delete"), danger: true })) return;
+    if (!list.length || !await confirmAction(tx("overview.problems.confirmRemoveExited", { n: list.length, names: list.map(label).join(t("overview.problems.nameSep")) }), { title: tx("overview.problems.deleteContainer"), confirmText: tx("common.action.delete"), danger: true })) return;
     for (const c of list) void act(c.Id, "delete", containerName(c));
   };
   const removeOne = async (c: ContainerSummary) => {
-    if (await confirmAction(t("overview.problems.confirmRemoveOne", { name: label(c) }), { title: t("overview.problems.deleteContainer"), confirmText: t("common.action.delete"), danger: true })) void act(c.Id, "delete", containerName(c));
+    if (await confirmAction(tx("overview.problems.confirmRemoveOne", { name: label(c) }), { title: tx("overview.problems.deleteContainer"), confirmText: tx("common.action.delete"), danger: true })) void act(c.Id, "delete", containerName(c));
   };
   const names = createMemo(() => new Map(containers.items().map((c) => [c.Id, containerName(c)])));
   const [topBy, setTopBy] = createSignal<"cpu" | "mem" | "net">("cpu");

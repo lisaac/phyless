@@ -2,7 +2,7 @@ import { backendFetch, getToken, readSignal, setToken } from "./client";
 import { apiErrorFrom } from "./coded";
 import { readTarFirstFile, type TarMeta } from "./dockerTar";
 import { confirmAction } from "../components/shared/ConfirmModal";
-import { errorText, t } from "../i18n";
+import { errorText, tx } from "../i18n";
 
 // Extensions the CodeEditor/browser can render safely as text. Anything else
 // (images, archives, binaries…) gets a confirmation dialog first — the editor loads
@@ -89,7 +89,7 @@ export function decodeText(bytes: Uint8Array, size: number, truncated: boolean):
 
 // Shared "open anyway?" gate before showing a file that doesn't look like text.
 export async function confirmOpenText(path: string): Promise<boolean> {
-  return looksTextFile(path) || confirmAction(t("task.textFile.notText", { name: path.split("/").pop() ?? path }), { title: t("task.textFile.notTextTitle"), confirmText: t("task.textFile.openAnyway") });
+  return looksTextFile(path) || confirmAction(tx("task.textFile.notText", { name: path.split("/").pop() ?? path }), { title: tx("task.textFile.notTextTitle"), confirmText: tx("task.textFile.openAnyway") });
 }
 
 // Host-file writes (compose/config/fs) are format-checked server-side
@@ -113,8 +113,8 @@ export async function saveGuarded(save: (force: boolean) => Promise<void>): Prom
     return true;
   } catch (e) {
     if (!isValidationError(e)) throw e;
-    const ok = await confirmAction(t("task.textFile.invalidConfirm", { message: errorText(e) }), {
-      title: t("task.textFile.invalidTitle"), confirmText: t("task.textFile.saveAnyway"), danger: true,
+    const ok = await confirmAction(tx("task.textFile.invalidConfirm", { message: () => errorText(e) }), {
+      title: tx("task.textFile.invalidTitle"), confirmText: tx("task.textFile.saveAnyway"), danger: true,
     });
     if (!ok) return false;
     await save(true);

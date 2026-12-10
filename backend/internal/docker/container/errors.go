@@ -27,6 +27,7 @@ var (
 	ErrUpgradeDependentIncomplete = apierr.Def("container.upgrade_dependent_incomplete", "容器信息不完整")
 	ErrUpgradeInspectImage        = apierr.Def("container.upgrade_inspect_image_failed", "无法检查镜像: {{detail}}")
 	ErrRollbackRemoveReplacement  = apierr.Def("container.rollback_remove_replacement_failed", "清理替代容器失败: {{detail}}")
+	ErrUpgradeRollbackFailed      = apierr.Def("container.upgrade_rollback_failed", "{{cause}}\n回滚未完成：{{detail}}")
 	ErrRollbackRestart            = apierr.Def("container.rollback_restart_failed", "恢复原容器运行状态失败: {{detail}}")
 	ErrRestoreNetworkDisconnect   = apierr.Def("container.restore_network_disconnect_failed", "恢复网络 {{network}} 前断开旧端点失败: {{detail}}")
 	ErrRestoreNetworkConnect      = apierr.Def("container.restore_network_connect_failed", "恢复网络 {{network}} 端点失败: {{detail}}")

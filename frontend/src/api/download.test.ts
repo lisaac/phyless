@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DOWNLOAD_FALLBACK_LIMIT, streamDownload, createDownloadTask } from "./download";
 import { setToken } from "./client";
+import { text } from "../i18n";
 
 beforeEach(() => {
   setToken(null);
@@ -46,7 +47,8 @@ describe("createDownloadTask", () => {
 
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("boom", { status: 500 })));
     await task.start("/download", "other.tar");
-    expect(task.state()).toMatchObject({ filename: "other.tar", done: true, error: "boom" });
+    expect(task.state()).toMatchObject({ filename: "other.tar", done: true });
+    expect(text(task.state().error)).toBe("boom");
 
     task.cancel();
     expect(task.state().active).toBe(false);

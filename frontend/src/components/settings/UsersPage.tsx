@@ -6,7 +6,7 @@ import { Modal } from "../shared/Modal";
 import { queued } from "../../stores/taskQueue";
 import { toast } from "../shared/Toast";
 import type { User, Role } from "../../types";
-import { errorText, t } from "../../i18n";
+import { errorText, t, tx } from "../../i18n";
 
 export const UsersPage: Component = () => {
   const store = createResourceStore<User>("/api/users", "id");
@@ -24,22 +24,22 @@ export const UsersPage: Component = () => {
   const create = async () => {
     try {
       const username = form().username;
-      await queued(() => t("settings.users.task.create", { name: username }), "POST", "/api/users", form());
+      await queued(tx("settings.users.task.create", { name: username }), "POST", "/api/users", form());
       setShow(false); setForm({ username: "", password: "", role: "viewer" });
       await store.refresh();
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
   };
   const remove = async (id: string) => {
-    try { await queued(() => t("settings.users.task.delete"), "DELETE", `/api/users/${id}`); await store.refresh(); }
-    catch (e) { toast.error(errorText(e)); }
+    try { await queued(tx("settings.users.task.delete"), "DELETE", `/api/users/${id}`); await store.refresh(); }
+    catch (e) { toast.error(() => errorText(e)); }
   };
   const changePassword = async () => {
     const user = editing();
     if (!user) return;
     try {
-      await queued(() => t("settings.users.passwordTitle", { name: user.username }), "PUT", `/api/users/${user.id}`, { password: newPassword() });
+      await queued(tx("settings.users.passwordTitle", { name: user.username }), "PUT", `/api/users/${user.id}`, { password: newPassword() });
       closeEditor();
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
   };
 
   const columns = (): Column<User>[] => [

@@ -1,19 +1,26 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/image"
 	"github.com/moby/moby/client"
+	"phyless/backend/internal/apierr"
 	"phyless/backend/internal/audit"
 	"phyless/backend/internal/docker"
+	dockercontainer "phyless/backend/internal/docker/container"
+	"phyless/backend/internal/docker/self"
 	"phyless/backend/internal/models"
 	"phyless/backend/internal/store"
 )
@@ -70,13 +77,17 @@ func TestAutoUpdateLogKeepsTextTail(t *testing.T) {
 	for i := 0; i < autoLogLines+5; i++ {
 		io.WriteString(l, `{"stream":"x"}`+"\n")
 	}
-	if len(l.lines) != autoLogLines || l.lines[0] != "x" {
-		t.Fatalf("tail not bounded: %d %q", len(l.lines), l.lines[0])
+	if len(l.lines) != autoLogLines || l.lines[0].Text != "x" {
+		t.Fatalf("tail not bounded: %d %q", len(l.lines), l.lines[0].Text)
 	}
 	l = &autoUpdateLog{dst: io.Discard}
 	io.WriteString(l, `{"status":"Downloading","progress":"[==>  ]","id":"abc"}`+"\n"+`{"status":"Pull complete","id":"abc"}`+"\n"+
 		`{"stream":"hello"}`+"\n"+`{"status":"Status: Downloaded newer image for a:1"}`+"\n"+`{"error":"boom"}`+"\n")
-	if strings.Join(l.lines, "|") != "hello|Status: Downloaded newer image for a:1|boom" {
+	texts := []string{}
+	for _, x := range l.lines {
+		texts = append(texts, x.Text)
+	}
+	if strings.Join(texts, "|") != "hello|Status: Downloaded newer image for a:1|boom" {
 		t.Fatalf("got %q", l.lines)
 	}
 }
@@ -147,7 +158,7 @@ func TestAutoUpdateMissingFollowAndInterrupted(t *testing.T) {
 
 	// Only this server's leftover "running" runs are settled.
 	s.markInterruptedAutoUpdates()
-	if p := get("2"); p.LastStatus != autoInterrupted || p.LastUpdateStatus != autoInterrupted || !strings.HasPrefix(p.LastUpdateMessage, "x；") {
+	if p := get("2"); p.LastStatus != autoInterrupted || p.LastUpdateStatus != autoInterrupted || p.LastUpdateMessage != "x" || p.LastUpdateErrorCode != ErrAutoUpdateInterrupted.Code() {
 		t.Fatalf("interrupted: %+v", p)
 	}
 	if p := get("4"); p.LastStatus != autoRunning {
@@ -184,7 +195,90 @@ func TestAutoUpdateRecordsUpdateAttempt(t *testing.T) {
 	s.runAutoUpdate(context.Background(), p, io.Discard)
 	cfg, _ := s.store.Read()
 	got := cfg.AutoUpdates[0]
-	if got.LastUpdateStatus != autoFailed || got.LastUpdateAt == nil || !strings.Contains(got.LastUpdateMessage, "nginx:latest") || !strings.Contains(got.LastUpdateMessage, "失败") {
+	if got.LastUpdateStatus != autoFailed || got.LastUpdateAt == nil || got.LastUpdateMessageCode != MsgAutoUpdateImageChange.Code() ||
+		got.LastUpdateMessageParams["image"] != "nginx:latest" || got.LastUpdateError == "" {
 		t.Fatalf("update attempt: %+v", got)
+	}
+	// Editing the policy keeps its record.
+	p.Enabled, p.Schedule = true, models.Schedule{Kind: "daily", Time: "04:00"}
+	body, _ := json.Marshal(p)
+	rec := httptest.NewRecorder()
+	s.handlePutAutoUpdate(rec, httptest.NewRequest(http.MethodPut, "/api/auto-updates", bytes.NewReader(body)))
+	cfg, _ = s.store.Read()
+	if kept := cfg.AutoUpdates[0]; rec.Code != http.StatusOK || !kept.Enabled || kept.LastUpdateMessageCode != got.LastUpdateMessageCode || kept.LastUpdateError != got.LastUpdateError {
+		t.Fatalf("edit dropped record (%d %s): %+v", rec.Code, rec.Body, kept)
+	}
+}
+
+func TestMigrateLegacyUpdateMessage(t *testing.T) {
+	for _, tc := range []struct{ in, code, errCode, errText string }{
+		{"ghcr.io/lisaac/phyless:latest：d10c5d5c0a6c → 6dead4662d0d；执行中 phyless 停止，更新 phyless 自身时属正常，结果见审计日志", MsgAutoUpdateImageChange.Code(), ErrAutoUpdateInterrupted.Code(), ""},
+		{"服务 web, db；失败：boom", MsgAutoUpdateServices.Code(), "", "boom"},
+	} {
+		q := models.AutoUpdatePolicy{LastUpdateMessage: tc.in}
+		if !legacyUpdateMessage(&q) {
+			t.Fatalf("not legacy: %q", tc.in)
+		}
+		migrateUpdateMessage(&q)
+		if q.LastUpdateMessageCode != tc.code || q.LastUpdateErrorCode != tc.errCode || (tc.errText != "" && q.LastUpdateError != tc.errText) || legacyUpdateMessage(&q) {
+			t.Fatalf("%q → %+v", tc.in, q)
+		}
+	}
+	q := models.AutoUpdatePolicy{LastUpdateMessage: "ghcr.io/lisaac/phyless:latest：d10c5d5c0a6c → 6dead4662d0d"}
+	migrateUpdateMessage(&q)
+	if q.LastUpdateMessageParams["image"] != "ghcr.io/lisaac/phyless:latest" || q.LastUpdateMessageParams["to"] != "6dead4662d0d" {
+		t.Fatalf("params: %+v", q.LastUpdateMessageParams)
+	}
+}
+
+func TestApplyHelperResultSettlesSelfUpdate(t *testing.T) {
+	dir := t.TempDir()
+	s := &Server{store: store.New(filepath.Join(dir, "config.json")), serverID: "srv"}
+	at := time.Date(2026, 12, 8, 12, 0, 3, 0, time.UTC)
+	before := at.Add(-time.Hour)
+	if err := s.store.Update(func(c *store.Config) error {
+		c.AutoUpdates = []models.AutoUpdatePolicy{
+			{ID: "self", ServerID: "srv", LastUpdateAt: &at, LastStatus: autoHandedOff, LastUpdateStatus: autoHandedOff},
+			{ID: "legacy", ServerID: "srv", LastUpdateAt: &at, LastStatus: autoInterrupted, LastUpdateStatus: autoInterrupted, LastError: "x", LastUpdateError: "x"},
+			{ID: "stale", ServerID: "srv", LastUpdateAt: &at, LastUpdateStatus: autoHandedOff},
+			{ID: "other", ServerID: "srv", LastUpdateAt: &before, LastUpdateStatus: autoInterrupted},
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{"self": true, "legacy": true, "stale": true}
+	// A result older than the attempt belongs to another run.
+	s.applyHelperResult(self.Result{State: "ok", Finished: before.Format(time.RFC3339Nano)}, ids)
+	ids = map[string]bool{"self": true, "legacy": true}
+	s.applyHelperResult(self.Result{State: "ok", Finished: at.Add(20 * time.Second).Format(time.RFC3339Nano)}, ids)
+	cfg, _ := s.store.Read()
+	want := map[string]string{"self": autoUpdated, "legacy": autoUpdated, "stale": autoHandedOff, "other": autoInterrupted}
+	for _, p := range cfg.AutoUpdates {
+		if p.LastUpdateStatus != want[p.ID] {
+			t.Fatalf("%s: %+v", p.ID, p)
+		}
+		if p.ID == "legacy" && (p.LastStatus != autoUpdated || p.LastError != "" || p.LastUpdateError != "") {
+			t.Fatalf("legacy not cleared: %+v", p)
+		}
+	}
+	// A failed helper run is recorded as a failed update.
+	s.store.Update(func(c *store.Config) error { c.AutoUpdates[0].LastUpdateStatus = autoHandedOff; return nil })
+	s.applyHelperResult(self.Result{State: "failed", Error: "e", ErrorCode: "self.helper_exit", Finished: at.Add(time.Minute).Format(time.RFC3339Nano)}, map[string]bool{"self": true})
+	cfg, _ = s.store.Read()
+	if p := cfg.AutoUpdates[0]; p.LastUpdateStatus != autoFailed || p.LastUpdateErrorCode != "self.helper_exit" {
+		t.Fatalf("failed: %+v", p)
+	}
+}
+
+func TestAutoUpdateLogKeepsCodes(t *testing.T) {
+	l := &autoUpdateLog{dst: io.Discard}
+	dockercontainer.EmitMsg(l, MsgAutoUpdateLatest.New(apierr.P{"image": "a:1"}))
+	if len(l.lines) != 1 || l.lines[0].Code != MsgAutoUpdateLatest.Code() || l.lines[0].Params["image"] != "a:1" {
+		t.Fatalf("got %+v", l.lines)
+	}
+	var p models.AutoUpdatePolicy
+	if err := json.Unmarshal([]byte(`{"last_log":["legacy",{"text":"t","code":"c"}]}`), &p); err != nil || p.LastLog[0].Text != "legacy" || p.LastLog[1].Code != "c" {
+		t.Fatalf("decode: %v %+v", err, p.LastLog)
 	}
 }

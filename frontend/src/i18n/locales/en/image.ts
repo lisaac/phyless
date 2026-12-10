@@ -30,6 +30,8 @@ export default {
     tag: "Tag {{ ref }}",
     untag: "Untag {{ ref }}",
     pull: "Pull {{ ref }}",
+    load: "Load {{ name }}",
+    import: "Import {{ source }}",
     delete: (p: { n: number; force: boolean }) => `${p.force ? "Force delete" : "Delete"} ${plural(p.n, "image", "images")}`,
   },
   delete: {

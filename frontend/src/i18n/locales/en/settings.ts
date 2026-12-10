@@ -21,6 +21,9 @@ export default {
     },
     current: "current",
     localHost: "Local Docker",
+    // Display names for the unnamed default server (empty host / migrated legacy host).
+    localName: "Local Docker",
+    defaultName: "Default Docker",
     plain: "Plain",
     use: "Use",
     namePlaceholder: "Production",

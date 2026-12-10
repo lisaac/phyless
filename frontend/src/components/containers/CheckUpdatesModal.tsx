@@ -3,7 +3,7 @@ import { Button } from "../shared/Button";
 import { Modal } from "../shared/Modal";
 import { PullOptions, createPullOptions, isBrowserDownload, browserWorkerReady, browserSecret } from "../shared/PullOptions";
 import { enqueue } from "../../stores/taskQueue";
-import { t } from "../../i18n";
+import { t, tx } from "../../i18n";
 
 // Check-for-updates dialog: same pull options as the upgrade dialog, because
 // the check must reach the registry the same way the later pull will.
@@ -20,7 +20,7 @@ export const CheckUpdatesModal: Component<{
     if (!browserWorkerReady(pull.value)) return;
     const options = pull.payload();
     enqueue({
-      title: () => t("container.check.task", { n: ts.length }),
+      title: tx("container.check.task", { n: ts.length }),
       url: "",
       body: !browser && Object.keys(options).length > 0 ? options : undefined,
       meta: {

@@ -1,6 +1,9 @@
 package models
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 type Role string
 
@@ -99,16 +102,22 @@ type AutoUpdatePolicy struct {
 	// Code/params of LastError when phyless authored it (docs/i18n.md).
 	LastErrorCode   string            `json:"last_error_code,omitempty"`
 	LastErrorParams map[string]string `json:"last_error_params,omitempty"`
-	LastLog         []string          `json:"last_log,omitempty"`
+	LastLog         []LogLine         `json:"last_log,omitempty"`
 	// MissingSince is when a run first found the target gone. Policies are
 	// never deleted automatically: the same name may come back (docker rm +
 	// run, compose recreate), which clears it.
 	MissingSince *time.Time `json:"missing_since,omitempty"`
 	// The last actual update attempt, kept apart from Last*, which every
-	// check overwrites. Message says what changed, or why it failed.
-	LastUpdateAt      *time.Time `json:"last_update_at,omitempty"`
-	LastUpdateStatus  string     `json:"last_update_status,omitempty"`
-	LastUpdateMessage string     `json:"last_update_message,omitempty"`
+	// check overwrites. Message says what changed (zh fallback; Code/Params
+	// for the UI, docs/i18n.md); Error why it failed or was interrupted.
+	LastUpdateAt            *time.Time        `json:"last_update_at,omitempty"`
+	LastUpdateStatus        string            `json:"last_update_status,omitempty"`
+	LastUpdateMessage       string            `json:"last_update_message,omitempty"`
+	LastUpdateMessageCode   string            `json:"last_update_message_code,omitempty"`
+	LastUpdateMessageParams map[string]string `json:"last_update_message_params,omitempty"`
+	LastUpdateError         string            `json:"last_update_error,omitempty"`
+	LastUpdateErrorCode     string            `json:"last_update_error_code,omitempty"`
+	LastUpdateErrorParams   map[string]string `json:"last_update_error_params,omitempty"`
 }
 
 // Schedule: Kind picks the fields that apply.
@@ -123,4 +132,23 @@ type Schedule struct {
 	Time    string `json:"time,omitempty"`
 	Weekday int    `json:"weekday,omitempty"`
 	Day     int    `json:"day,omitempty"`
+}
+
+// LogLine is one kept progress line: Text (zh fallback for phyless-authored
+// lines, daemon text otherwise) and, when phyless authored it, Code/Params
+// (docs/i18n.md). Older configs stored bare strings, which still decode.
+type LogLine struct {
+	Text   string            `json:"text"`
+	Code   string            `json:"code,omitempty"`
+	Params map[string]string `json:"params,omitempty"`
+}
+
+func (l *LogLine) UnmarshalJSON(b []byte) error {
+	var s string
+	if json.Unmarshal(b, &s) == nil {
+		*l = LogLine{Text: s}
+		return nil
+	}
+	type plain LogLine
+	return json.Unmarshal(b, (*plain)(l))
 }

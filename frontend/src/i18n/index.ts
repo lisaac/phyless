@@ -5,3 +5,4 @@ export { LOCALES, type Locale, type LocalePref } from "./detect";
 export { fmt, type DateStyle } from "./format";
 export { errorText, codeText, type CodeParams } from "./errors";
 export { T } from "./rich";
+export { tx, codeTx, joinTx, textError, storeText, loadText, codeOf, type StoredText } from "./text";

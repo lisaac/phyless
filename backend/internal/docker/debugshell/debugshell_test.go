@@ -9,12 +9,14 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
@@ -206,6 +208,42 @@ func TestStartImportsBusyboxAndJoinsTargetNamespaces(t *testing.T) {
 	}
 	if !cfg.StdinOnce || !cfg.Tty || cfg.Labels["phyless.role"] != Role || cfg.Env[0] != "ROOT=/proc/1/root" {
 		t.Fatalf("config %+v", cfg)
+	}
+}
+
+func TestStartBannerIsLocaleNeutralMarkers(t *testing.T) {
+	f := &fakeClient{}
+	_, hj, err := Start(context.Background(), f, "target")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hj.Close()
+	var script string
+	for _, c := range f.creates {
+		if len(c.Cmd) == 4 && c.Cmd[1] == "sh" {
+			script = c.Cmd[3]
+		}
+	}
+	for _, r := range script {
+		if unicode.Is(unicode.Han, r) {
+			t.Fatalf("script contains localized text: %q", script)
+		}
+	}
+	// Run the marker helper as written in the script: the browser terminal
+	// parses exactly these bytes (components/containers/debugBanner.ts).
+	line := script[strings.Index(script, "m() {"):]
+	line = line[:strings.Index(line, "\n")]
+	out, err := exec.Command("sh", "-c", line+"\nm debug.chroot /proc/7/root/bin").Output()
+	if err != nil {
+		t.Skipf("no sh: %v", err)
+	}
+	if want := "\x1b]" + BannerMarker + ";debug.chroot;/proc/7/root/bin\x07"; string(out) != want {
+		t.Fatalf("marker = %q, want %q", out, want)
+	}
+	for _, event := range []string{"debug.start", "debug.chroot", "debug.fallback", "debug.cdFailed"} {
+		if !strings.Contains(script, "m "+event+" ") {
+			t.Fatalf("script misses %s", event)
+		}
 	}
 }
 

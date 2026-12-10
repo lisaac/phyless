@@ -167,6 +167,13 @@ export default {
   },
   terminal: {
     wsKind: "Terminal live connection",
+    // Debug-shell banner (distroless targets); lines split on "\n".
+    debug: {
+      start: "[phyless] No shell in the container; debug mode: a busybox debug container shares the target's PID and network namespaces\nHelper container {{ helper }} is removed when you exit the shell or close the terminal",
+      chroot: "Chrooted into the target filesystem (/ is the target's /); busybox is at {{ path }}",
+      fallback: "chroot failed; fell back: the target filesystem is at {{ root }}",
+      cdFailed: "Cannot enter {{ root }}",
+    },
   },
   console: {
     title: "Console — {{ name }}",

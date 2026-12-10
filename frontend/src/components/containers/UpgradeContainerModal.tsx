@@ -12,7 +12,7 @@ import { UPGRADE_IMAGE_REF_LABEL, containerImageRef, type EnvCandidate } from ".
 import { containerName } from "./containerActions";
 import { RemoveOldImageCheckbox, getRemoveOldImage, setRemoveOldImageDefault } from "../shared/RemoveOldImage";
 import type { ContainerSummary } from "../../types";
-import { t, T } from "../../i18n";
+import { t, T, tx } from "../../i18n";
 
 export interface UpgradeTarget {
   id: string;
@@ -104,7 +104,7 @@ export const UpgradeContainerModal: Component<{
       const localOnly = check(target)?.status === "local-newer";
       if (browser && !localOnly) {
         enqueue({
-          title: () => t("container.upgrade.task", { name }),
+          title: tx("container.upgrade.task", { name }),
           url: "",
           key: id,
           meta: {
@@ -121,7 +121,7 @@ export const UpgradeContainerModal: Component<{
         ...(removeOld() ? { remove_old_image: true } : {}),
       };
       enqueue({
-        title: () => t("container.upgrade.task", { name }),
+        title: tx("container.upgrade.task", { name }),
         url: `/api/containers/${id}/upgrade`,
         body: Object.keys(body).length ? body : undefined,
         key: id,

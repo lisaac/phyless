@@ -1,13 +1,13 @@
 import { Component, For, Show, createSignal, onMount } from "solid-js";
 import { request } from "../../api/client";
 import { queued } from "../../stores/taskQueue";
-import { cancelDockerServerRequests, dockerServerChanged } from "../../stores/dockerServer";
+import { cancelDockerServerRequests, dockerServerChanged, dockerServerName } from "../../stores/dockerServer";
 import { toast } from "../shared/Toast";
 import { Button, PageHeader, fieldCls } from "../shared/Button";
 import { Modal } from "../shared/Modal";
 import { Table, type Column } from "../shared/Table";
 import type { DockerServer, DockerSettings } from "../../types";
-import { errorText, t, type Key } from "../../i18n";
+import { errorText, t, type Key, tx } from "../../i18n";
 
 type Form = { name: string; host: string; tls: boolean; ca_pem: string; cert_pem: string; key_pem: string };
 
@@ -28,7 +28,7 @@ export const DockerSettingsPage: Component = () => {
 
   const load = async () => {
     try { setSettings(await request<DockerSettings>("GET", "/api/settings/docker")); }
-    catch (e) { toast.error(errorText(e)); }
+    catch (e) { toast.error(() => errorText(e)); }
   };
   onMount(() => { void load(); });
 
@@ -62,7 +62,7 @@ export const DockerSettingsPage: Component = () => {
     if (updatesActiveServer) cancelDockerServerRequests();
     try {
       await queued(
-        current ? () => t("settings.docker.task.save") : () => t("settings.docker.task.add"),
+        current ? tx("settings.docker.task.save") : tx("settings.docker.task.add"),
         current ? "PUT" : "POST",
         current ? "/api/settings/docker/servers/" + current.id : "/api/settings/docker/servers",
         body,
@@ -75,27 +75,27 @@ export const DockerSettingsPage: Component = () => {
       }
       await load();
       toast.success(() => t("common.state.saved"));
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
   };
   const select = async (server: DockerServer) => {
     cancelDockerServerRequests();
     try {
-      await queued(() => t("settings.docker.task.select"), "POST", "/api/settings/docker/servers/" + server.id + "/select");
+      await queued(tx("settings.docker.task.select"), "POST", "/api/settings/docker/servers/" + server.id + "/select");
       dockerServerChanged();
       toast.success(() => t("settings.docker.switched"));
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
   };
   const remove = async (server: DockerServer) => {
     try {
-      await queued(() => t("settings.docker.task.delete"), "DELETE", "/api/settings/docker/servers/" + server.id);
+      await queued(tx("settings.docker.task.delete"), "DELETE", "/api/settings/docker/servers/" + server.id);
       await load();
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
   };
 
   const columns = (): Column<DockerServer>[] => [
     {
       header: t("settings.docker.col.server"),
-      cell: (server) => <div class="flex items-center gap-2"><span class="font-medium">{server.name}</span><Show when={isActive(server)}><span class="text-xs text-emerald-400">{t("settings.docker.current")}</span></Show></div>,
+      cell: (server) => <div class="flex items-center gap-2"><span class="font-medium">{dockerServerName(server)}</span><Show when={isActive(server)}><span class="text-xs text-emerald-400">{t("settings.docker.current")}</span></Show></div>,
     },
     { header: "Docker API", cell: (server) => <code class="text-xs text-zinc-400">{server.host || t("settings.docker.localHost")}</code> },
     { header: t("settings.docker.col.connection"), cell: (server) => <span>{server.tls ? "TLS" : t("settings.docker.plain")}</span> },
@@ -112,6 +112,11 @@ export const DockerSettingsPage: Component = () => {
   ];
 
   const saved = () => editing();
+  // Editing the unnamed default server: hint the label an empty name renders as.
+  const namePlaceholder = () => {
+    const server = editing();
+    return server && !server.name ? dockerServerName(server) : t("settings.docker.namePlaceholder");
+  };
   return (
     <div class="max-w-5xl">
       <PageHeader title={t("nav.link.dockerSettings")} description={t("settings.docker.description")}>
@@ -122,7 +127,7 @@ export const DockerSettingsPage: Component = () => {
       <Modal open={show()} onClose={close} title={editing() ? t("settings.docker.editTitle") : t("settings.docker.addTitle")}>
         <label class="mb-3 block text-sm text-zinc-300">
           {t("common.field.name")}
-          <input class={`mt-1 ${fieldCls}`} placeholder={t("settings.docker.namePlaceholder")} value={form().name} onInput={(e) => setText("name", e.currentTarget.value)} />
+          <input class={`mt-1 ${fieldCls}`} placeholder={namePlaceholder()} value={form().name} onInput={(e) => setText("name", e.currentTarget.value)} />
         </label>
         <label class="mb-3 block text-sm text-zinc-300">
           {t("settings.docker.hostLabel")}

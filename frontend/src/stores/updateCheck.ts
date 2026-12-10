@@ -4,7 +4,7 @@ import { coded } from "../api/coded";
 import { resolveImage, matchesRemote, remoteDigests, credsFor, type Creds, type RegistryCreds, type RemoteDigests } from "../api/registryPull";
 import { upgradeImageRef, imagePlatform, envDifferingFromImage, type EnvCandidate } from "../api/inspect";
 import type { BrowserPullCallbacks } from "./browserPull";
-import { codeText, errorText, t } from "../i18n";
+import { codeText, errorText, loadText, storeText, t, text, tx, textError, type StoredText } from "../i18n";
 
 // "Is there a newer image?" results, keyed by container id. Server mode asks
 // POST /api/containers/check-updates (same network path as a pull with the
@@ -18,7 +18,10 @@ export interface UpdateCheck {
   status: UpdateStatus;
   local_id: string;
   remote_id?: string;
-  error?: string;
+  // Plain text (server results, daemon errors, older records) or, for a
+  // phyless-authored browser-mode failure, a StoredText recipe re-rendered in
+  // the current locale (docs/i18n.md).
+  error?: StoredText;
   // Code/params of error when phyless authored it (server results, local rules).
   error_code?: string;
   error_params?: Record<string, string>;
@@ -69,7 +72,10 @@ const UPDATE_LABEL_KEY = {
 export const updateLabelText = (s: UpdateStatus): string => t(UPDATE_LABEL_KEY[s]);
 
 /** Why a check failed or was unsupported, in the current locale. */
-export const updateCheckError = (c: UpdateCheck): string => codeText(c.error_code, c.error_params, c.error ?? "");
+export const updateCheckError = (c: UpdateCheck): string => {
+  const fallback = text(loadText(c.error) ?? "");
+  return codeText(c.error_code, c.error_params, fallback);
+};
 
 // Earlier phyless upgrades copied the whole Config, including the previous
 // image's ENV, into the replacement. On such a container (marked by the pin
@@ -126,10 +132,10 @@ const tagRef = (ref: string) => !!ref && !ref.startsWith("sha256:") && !ref.incl
 
 
 export async function runUpdateCheck(p: UpdateCheckParams, cb: BrowserPullCallbacks, deps: UpdateCheckDeps = defaultUpdateCheckDeps): Promise<void> {
-  const aborted = () => { if (cb.signal.aborted) throw new Error(t("common.state.cancelled")); };
+  const aborted = () => { if (cb.signal.aborted) throw textError(tx("common.state.cancelled")); };
   let results: Omit<UpdateCheck, "checkedAt">[];
   if (p.mode === "server") {
-    cb.note(() => t("task.update.serverChecking", { n: p.ids.length }));
+    cb.note(tx("task.update.serverChecking", { n: p.ids.length }));
     // Keep the code/params only when well-formed.
     results = (await deps.post({ ids: p.ids, ...p.pullOptions }, cb.signal)).map((r) => {
       const { error_code, error_params, ...rest } = r;
@@ -137,7 +143,7 @@ export async function runUpdateCheck(p: UpdateCheckParams, cb: BrowserPullCallba
       return c.code ? { ...rest, error_code: c.code, error_params: { ...c.params } } : rest;
     });
   } else {
-    if (!p.workerUrl?.trim()) throw new Error(t("task.update.noWorker"));
+    if (!p.workerUrl?.trim()) throw textError(tx("task.update.noWorker"));
     results = [];
     const remotes = new Map<string, Promise<RemoteDigests>>();
     // Containers commonly share images and tags; inspect each once.
@@ -157,12 +163,12 @@ export async function runUpdateCheck(p: UpdateCheckParams, cb: BrowserPullCallba
         r.ref = upgradeImageRef(info);
         if (!tagRef(r.ref) || r.ref === r.local_id) { r.status = "unsupported"; setCoded(r, "image.update_not_tag_ref"); continue; }
         const cur = await inspectImage(r.local_id);
-        if (!cur?.Id) throw new Error(t("task.update.cannotReadImage"));
+        if (!cur?.Id) throw textError(tx("task.update.cannotReadImage"));
         const platform = imagePlatform(cur);
         const key = `${r.ref}|${platform}`;
         {
           const ref = r.ref, n = i + 1;
-          cb.note(() => t("task.update.checking", { i: n, n: p.ids.length, ref }));
+          cb.note(tx("task.update.checking", { i: n, n: p.ids.length, ref }));
         }
         const tag = await inspectImage(r.ref);
         const tagMoved = !!tag?.Id && tag.Id !== r.local_id;
@@ -180,7 +186,9 @@ export async function runUpdateCheck(p: UpdateCheckParams, cb: BrowserPullCallba
       } catch (e) {
         aborted();
         r.status = "error";
-        r.error = errorText(e);
+        // textError()s (registry, local rules) keep their recipe; others read as now.
+        const txt = (e as { text?: unknown })?.text;
+        r.error = typeof txt === "function" ? storeText(txt as () => string) : errorText(e);
         const c = coded((e as { code?: unknown })?.code, (e as { params?: unknown })?.params);
         if (c.code) { r.error = e instanceof Error ? e.message : r.error; r.error_code = c.code; r.error_params = { ...c.params }; }
       }
@@ -190,5 +198,5 @@ export async function runUpdateCheck(p: UpdateCheckParams, cb: BrowserPullCallba
   recordChecks(results);
   const n = (s: UpdateStatus) => results.filter((r) => r.status === s).length;
   const counts = { update: n("update") + n("local-newer"), latest: n("latest"), unsupported: n("unsupported"), error: n("error") };
-  cb.note(() => t("task.update.summary", counts));
+  cb.note(tx("task.update.summary", counts));
 }

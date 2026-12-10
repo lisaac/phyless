@@ -16,6 +16,7 @@ export type ErrorCode =
   | "autoupdate.container_missing"
   | "autoupdate.container_unavailable"
   | "autoupdate.env_review"
+  | "autoupdate.image_change"
   | "autoupdate.interrupted"
   | "autoupdate.invalid_kind"
   | "autoupdate.invalid_mode"
@@ -25,6 +26,7 @@ export type ErrorCode =
   | "autoupdate.project_not_running"
   | "autoupdate.service_available"
   | "autoupdate.service_unchecked"
+  | "autoupdate.services"
   | "autoupdate.target_required"
   | "common.chmod_invalid_mode"
   | "common.chmod_invalid_owner"
@@ -153,6 +155,7 @@ export type ErrorCode =
   | "container.upgrade_recreate_dependent"
   | "container.upgrade_recreate_dependent_failed"
   | "container.upgrade_recreate_env"
+  | "container.upgrade_rollback_failed"
   | "container.upgrade_start_failed"
   | "container.upgrade_stash_name_failed"
   | "container.upgrade_stop_failed"
@@ -280,6 +283,7 @@ export const ERROR_PARAMS: { [K in ErrorCode]: readonly string[] } = {
   "autoupdate.container_missing": ["name"],
   "autoupdate.container_unavailable": ["detail", "name"],
   "autoupdate.env_review": [],
+  "autoupdate.image_change": ["from", "image", "to"],
   "autoupdate.interrupted": [],
   "autoupdate.invalid_kind": [],
   "autoupdate.invalid_mode": [],
@@ -289,6 +293,7 @@ export const ERROR_PARAMS: { [K in ErrorCode]: readonly string[] } = {
   "autoupdate.project_not_running": [],
   "autoupdate.service_available": ["image", "service"],
   "autoupdate.service_unchecked": ["detail", "service"],
+  "autoupdate.services": ["services"],
   "autoupdate.target_required": [],
   "common.chmod_invalid_mode": [],
   "common.chmod_invalid_owner": [],
@@ -417,6 +422,7 @@ export const ERROR_PARAMS: { [K in ErrorCode]: readonly string[] } = {
   "container.upgrade_recreate_dependent": ["name"],
   "container.upgrade_recreate_dependent_failed": ["detail", "name"],
   "container.upgrade_recreate_env": [],
+  "container.upgrade_rollback_failed": ["cause", "detail"],
   "container.upgrade_start_failed": ["detail"],
   "container.upgrade_stash_name_failed": ["detail"],
   "container.upgrade_stop_failed": ["detail"],
@@ -545,6 +551,7 @@ export const ERROR_ZH: Record<ErrorCode, string> = {
   "autoupdate.container_missing": "目标容器 {{name}} 不存在",
   "autoupdate.container_unavailable": "目标容器 {{name}} 不可用：{{detail}}",
   "autoupdate.env_review": "容器带有旧版升级残留的环境变量，需手动升级一次以确认",
+  "autoupdate.image_change": "{{image}}：{{from}} → {{to}}",
   "autoupdate.interrupted": "phyless 在执行中停止（重启或切换了 Docker 服务器）",
   "autoupdate.invalid_kind": "kind 须为 container 或 compose",
   "autoupdate.invalid_mode": "mode 须为 check 或 update",
@@ -554,6 +561,7 @@ export const ERROR_ZH: Record<ErrorCode, string> = {
   "autoupdate.project_not_running": "项目未运行，没有可检查的容器",
   "autoupdate.service_available": "服务 {{service}}（{{image}}）有新版本",
   "autoupdate.service_unchecked": "服务 {{service}} 未检查：{{detail}}",
+  "autoupdate.services": "服务 {{services}}",
   "autoupdate.target_required": "请选择目标",
   "common.chmod_invalid_mode": "权限须为 3 或 4 位八进制数",
   "common.chmod_invalid_owner": "属主须为数字 uid 或 uid:gid",
@@ -682,6 +690,7 @@ export const ERROR_ZH: Record<ErrorCode, string> = {
   "container.upgrade_recreate_dependent": "重建共享本容器网络的 {{name}} …",
   "container.upgrade_recreate_dependent_failed": "⚠ {{name}} 重建失败，请手动重建：{{detail}}",
   "container.upgrade_recreate_env": "镜像已是最新，按所选环境变量重建容器…",
+  "container.upgrade_rollback_failed": "{{cause}}\n回滚未完成：{{detail}}",
   "container.upgrade_start_failed": "启动容器失败: {{detail}}",
   "container.upgrade_stash_name_failed": "暂存原容器名称失败: {{detail}}",
   "container.upgrade_stop_failed": "停止容器失败: {{detail}}",

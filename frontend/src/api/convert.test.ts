@@ -10,6 +10,18 @@ describe("runToCompose", () => {
   it("throws a readable error on garbage input", () => {
     expect(() => runToCompose("")).toThrow();
   });
+  it("its error follows a locale switch", async () => {
+    const { errorText, setLocale } = await import("../i18n");
+    let err: unknown;
+    try { runToCompose(""); } catch (e) { err = e; }
+    expect(errorText(err)).toBe("命令为空");
+    await setLocale("en");
+    try {
+      expect(errorText(err)).toBe("Empty command");
+    } finally {
+      await setLocale("zh");
+    }
+  });
 });
 
 describe("composeToRun", () => {

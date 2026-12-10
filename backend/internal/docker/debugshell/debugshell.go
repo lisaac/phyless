@@ -14,6 +14,10 @@ import (
 	"phyless/backend/internal/docker"
 )
 
+// BannerMarker is the OSC number of the debug-shell banner markers; the
+// frontend terminal (components/containers/debugBanner.ts) must match it.
+const BannerMarker = "7337"
+
 // Start creates the debug container for target and attaches to its shell.
 // The shell is the container's main process (beside a sleep that anchors
 // /proc/<pid>/root) and stdin is StdinOnce, so closing resp (or phyless dying)
@@ -33,18 +37,24 @@ func Start(ctx context.Context, cli client.APIClient, target string) (string, cl
 	// chroot, since the target's /proc shows the shared PID namespace. Hard
 	// links, not -s: absolute symlinks would resolve inside the target. If
 	// chroot fails (no /proc in the target, say), fall back to cd "$ROOT".
+	//
+	// The banner is locale-neutral: the script prints BannerMarker OSC
+	// sequences (ESC ] 7337 ; <event> ; <arg> BEL) that the browser terminal
+	// replaces with localized yellow text; other terminals ignore unknown OSCs.
+	// Events: debug.start (arg: helper name), debug.chroot (busybox dir),
+	// debug.fallback (target root), debug.cdFailed (target root).
 	script := `/bin/busybox --install /bin
 sleep 2147483647 & K=$!
 B=/proc/$K/root/bin
-printf '\033[33m[phyless] 容器内没有 shell，已进入调试模式：busybox 调试容器共享目标的进程与网络命名空间\033[0m\n'
-printf '\033[33m辅助容器 %s，退出 shell 或关闭终端后自动删除\033[0m\n' "$HELPER"
+m() { printf '\033]` + BannerMarker + `;%s;%s\007' "$1" "$2"; }
+m debug.start "$HELPER"
 if chroot "$ROOT" $B/busybox true 2>/dev/null; then
-  printf '\033[33m已 chroot 到目标文件系统（/ 即目标的 /），busybox 位于 %s\033[0m\n' "$B"
+  m debug.chroot "$B"
   PATH=$B:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin exec chroot "$ROOT" $B/busybox sh
 fi
 kill $K
-printf '\033[33mchroot 失败，已回退：目标文件系统位于 %s\033[0m\n' "$ROOT"
-cd "$ROOT" 2>/dev/null || echo "无法进入 $ROOT"
+m debug.fallback "$ROOT"
+cd "$ROOT" 2>/dev/null || m debug.cdFailed "$ROOT"
 exec sh`
 	name := HelperName("shell", t.Name)
 	cfg := &container.Config{

@@ -17,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/gorilla/websocket"
 
+	"phyless/backend/internal/apierr"
 	"phyless/backend/internal/docker"
 	"phyless/backend/internal/docker/debugshell"
 )
@@ -44,6 +45,33 @@ func WriteMessage(conn *websocket.Conn, messageType int, data []byte) error {
 		return err
 	}
 	return conn.WriteMessage(messageType, data)
+}
+
+// ErrorFrame is the text frame a terminal/log stream sends when it fails.
+// Output always travels in binary frames, so a text frame is a control frame:
+// {"type":"error","error":"<zh fallback>","code":…,"params":…}, the same
+// fields as an HTTP error body, so the browser renders it via errorText.
+type ErrorFrame struct {
+	Type   string   `json:"type"`
+	Error  string   `json:"error"`
+	Code   string   `json:"code,omitempty"`
+	Params apierr.P `json:"params,omitempty"`
+}
+
+// NewErrorFrame encodes err as an ErrorFrame (code/params from the first
+// *apierr.Error on the chain, like writeErr).
+func NewErrorFrame(err error) []byte {
+	frame := ErrorFrame{Type: "error", Error: err.Error()}
+	if ae := apierr.Of(err); ae != nil {
+		frame.Code, frame.Params = ae.Code(), ae.Params()
+	}
+	data, _ := json.Marshal(frame) // strings only: cannot fail
+	return data
+}
+
+// WriteError sends err as an ErrorFrame text message.
+func WriteError(conn *websocket.Conn, err error) error {
+	return WriteMessage(conn, websocket.TextMessage, NewErrorFrame(err))
 }
 
 // MonitorConnection consumes control frames so close/ping handling keeps
@@ -90,7 +118,7 @@ func Logs(cli *docker.Client) http.HandlerFunc {
 
 		info, err := cli.InspectContainer(ctx, id)
 		if err != nil {
-			_ = WriteMessage(conn, websocket.TextMessage, []byte("error: "+err.Error()))
+			_ = WriteError(conn, err)
 			return
 		}
 		q := r.URL.Query()
@@ -99,7 +127,7 @@ func Logs(cli *docker.Client) http.HandlerFunc {
 			Since: q.Get("since"), Until: q.Get("until"), Tail: LiveTail(q),
 		})
 		if err != nil {
-			_ = WriteMessage(conn, websocket.TextMessage, []byte("error: "+err.Error()))
+			_ = WriteError(conn, err)
 			return
 		}
 		defer rc.Close()
@@ -159,7 +187,7 @@ func Terminal(cli *docker.Client) http.HandlerFunc {
 			var debugID string
 			debugID, resp, err = debugshell.Start(ctx, cli, id)
 			if err != nil {
-				_ = WriteMessage(conn, websocket.TextMessage, []byte("error: "+err.Error()))
+				_ = WriteError(conn, err)
 				return
 			}
 			// Closing the attach already ends the shell (StdinOnce + AutoRemove);
@@ -169,7 +197,7 @@ func Terminal(cli *docker.Client) http.HandlerFunc {
 		} else {
 			resp, resize, err = cli.ExecTTY(ctx, id, cmd, r.URL.Query().Get("user"))
 			if err != nil {
-				_ = WriteMessage(conn, websocket.TextMessage, []byte("error: "+err.Error()))
+				_ = WriteError(conn, err)
 				return
 			}
 		}

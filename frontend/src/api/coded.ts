@@ -1,7 +1,7 @@
 // Backend error codes on the wire (docs/i18n.md): validated code/params,
 // ApiError and the texts built from them. Kept out of client.ts so modules
 // importing these are unaffected by tests that mock api/client.
-import { codeText, type CodeParams, type Text } from "../i18n";
+import { codeTx, type CodeParams, type Text } from "../i18n";
 
 /** code/params of a backend-coded body, stream event or result field. */
 export interface Coded { code?: string; params?: CodeParams }
@@ -20,7 +20,7 @@ export function coded(code: unknown, params: unknown): Coded {
 /** Text of a possibly coded message: a thunk following the locale when coded, else `fallback`. */
 export function codedMsg(code: unknown, params: unknown, fallback: string): string | Text {
   const c = coded(code, params);
-  return c.code ? () => codeText(c.code, c.params, fallback) : fallback;
+  return c.code ? codeTx(c.code, c.params, fallback) : fallback;
 }
 
 export class ApiError extends Error {

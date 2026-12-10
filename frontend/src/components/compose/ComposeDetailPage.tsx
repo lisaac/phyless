@@ -4,7 +4,7 @@ import { get, imageInspectUrl, isApiNotFound } from "../../api/client";
 import { inspectToRunCmd } from "../../api/inspect";
 import { entriesFromContainers } from "../shared/composeImages";
 import { confirmOpenText, fetchTextFile, saveGuarded, withForce } from "../../api/textFile";
-import { streamDownload } from "../../api/download";
+import { createDownloadTask } from "../../api/download";
 import { createResourceStore, settled } from "../../stores/resource";
 import { canSaveFile, createLatestFileRequest } from "../../stores/latestFile";
 import { createTabState, removeTab, setTabLabel } from "../../stores/tabs";
@@ -32,7 +32,7 @@ import { ComposeActionModal, isComposeRunning, requestComposeAction, type Compos
 import { queued } from "../../stores/taskQueue";
 import type { ComposeProject, ContainerSummary } from "../../types";
 import { JsonView } from "../shared/JsonView";
-import { codeText, errorText, fmt, t, type Text } from "../../i18n";
+import { codeText, errorText, fmt, t, text, type Text, tx } from "../../i18n";
 
 type Tab = "info" | "inspect" | "files" | "logs";
 const TABS: { key: Tab; label: Text }[] = [
@@ -126,7 +126,8 @@ export const ComposeDetailPage: Component = () => {
   const [fileContent, setFileContent] = createSignal("");
   const [fileTruncated, setFileTruncated] = createSignal(false);
   const [fileLoading, setFileLoading] = createSignal(false);
-  const [fileLoadError, setFileLoadError] = createSignal("");
+  // Text, so a shown error follows a locale switch (setter needs the () => wrap).
+  const [fileLoadError, setFileLoadError] = createSignal<string | Text>("");
   const [loadedFile, setLoadedFile] = createSignal<{ id: string; path: string }>();
   const [savingFile, setSavingFile] = createSignal(false);
 
@@ -148,31 +149,11 @@ export const ComposeDetailPage: Component = () => {
   // for upload (XHR, since fetch() has no upload-progress events), and the
   // new tar-streaming endpoint for download (fetch + a reader loop, since
   // the exact tar size isn't known upfront to compute a percentage).
-  const [downloadState, setDownloadState] = createSignal({ active: false, filename: "", bytes: 0, done: false, error: "" });
-  let downloadController: AbortController | undefined;
-  let downloadGeneration = 0;
-  const downloadFile = async (sub: string, name: string) => {
-    downloadController?.abort();
-    const generation = ++downloadGeneration;
-    const controller = new AbortController();
-    const filename = `${name}.tar`;
-    downloadController = controller;
-    setDownloadState({ active: true, filename, bytes: 0, done: false, error: "" });
-    try {
-      await streamDownload(
-        `/api/compose/files/download?id=${encodeURIComponent(id())}&path=${encodeURIComponent(sub)}`,
-        filename,
-        (bytes) => setDownloadState((s) => ({ ...s, bytes })),
-        controller.signal,
-      );
-      if (generation === downloadGeneration) setDownloadState((s) => ({ ...s, done: true }));
-    } catch (e) {
-      if (generation === downloadGeneration) setDownloadState((s) => ({ ...s, done: true, error: errorText(e) }));
-    } finally {
-      if (downloadController === controller) downloadController = undefined;
-    }
-  };
-  onCleanup(() => { downloadGeneration++; downloadController?.abort(); });
+  const download = createDownloadTask();
+  const downloadState = download.state;
+  const downloadFile = (sub: string, name: string) =>
+    download.start(`/api/compose/files/download?id=${encodeURIComponent(id())}&path=${encodeURIComponent(sub)}`, `${name}.tar`);
+  onCleanup(download.cancel);
 
   // Auto-select the compose file once per project tab — only while nothing
   // was ever chosen, so store polling (which changes project()'s identity
@@ -210,7 +191,7 @@ export const ComposeDetailPage: Component = () => {
         const result = await fetchTextFile(`/api/compose/files/content?id=${encodeURIComponent(projectId)}&path=${encodeURIComponent(path)}`, request.signal);
         if (!fileRequest.isCurrent(request)) return;
         if (!result) {
-          setFileLoadError(t("compose.editor.unauthorized"));
+          setFileLoadError(() => tx("compose.editor.unauthorized"));
           return;
         }
         setFileContent(result.text);
@@ -218,8 +199,8 @@ export const ComposeDetailPage: Component = () => {
         setLoadedFile(request.target);
       } catch (e) {
         if (fileRequest.isCurrent(request)) {
-          setFileLoadError(errorText(e));
-          toast.error(errorText(e));
+          setFileLoadError(() => () => errorText(e));
+          toast.error(() => errorText(e));
         }
       } finally {
         if (fileRequest.isCurrent(request)) setFileLoading(false);
@@ -237,7 +218,7 @@ export const ComposeDetailPage: Component = () => {
 
   const saveSelectedFile = async () => {
     const loaded = loadedFile();
-    if (!loaded || !canSaveFile(loaded, { id: id(), path: selectedFile() ?? "" }, fileLoading(), fileLoadError(), fileTruncated())) {
+    if (!loaded || !canSaveFile(loaded, { id: id(), path: selectedFile() ?? "" }, fileLoading(), text(fileLoadError()), fileTruncated())) {
       const loading = fileLoading(), tooLarge = fileTruncated();
       toast.error(() => t(loading ? "compose.editor.stillLoading" : tooLarge ? "compose.editor.tooLarge" : "compose.editor.loadFailed"));
       return;
@@ -246,10 +227,10 @@ export const ComposeDetailPage: Component = () => {
     try {
       const url = `/api/compose/files/content?id=${encodeURIComponent(loaded.id)}&path=${encodeURIComponent(loaded.path)}`;
       const body = fileContent();
-      if (await saveGuarded((force) => queued(() => t("compose.editor.saveTask", { path: loaded.path }), "PUT", withForce(url, force), body, { key: `compose:${loaded.id}` }))) {
+      if (await saveGuarded((force) => queued(tx("compose.editor.saveTask", { path: loaded.path }), "PUT", withForce(url, force), body, { key: `compose:${loaded.id}` }))) {
         toast.success(() => t("common.state.saved"));
       }
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
     finally { setSavingFile(false); }
   };
 
@@ -401,8 +382,8 @@ export const ComposeDetailPage: Component = () => {
               <Show when={hasRole("operator") && selectedFile()}>
                 <Button
                   variant="primary"
-                  disabled={savingFile() || !canSaveFile(loadedFile(), { id: id(), path: selectedFile() ?? "" }, fileLoading(), fileLoadError(), fileTruncated())}
-                  title={fileTruncated() ? t("compose.editor.truncatedTitle") : fileLoading() ? t("compose.editor.loadingTitle") : fileLoadError() || undefined}
+                  disabled={savingFile() || !canSaveFile(loadedFile(), { id: id(), path: selectedFile() ?? "" }, fileLoading(), text(fileLoadError()), fileTruncated())}
+                  title={fileTruncated() ? t("compose.editor.truncatedTitle") : fileLoading() ? t("compose.editor.loadingTitle") : text(fileLoadError()) || undefined}
                   onClick={saveSelectedFile}
                 >{t("common.action.save")}</Button>
               </Show>
@@ -411,7 +392,7 @@ export const ComposeDetailPage: Component = () => {
               <p class="mb-1 text-xs text-amber-400">{t("compose.editor.truncatedNote")}</p>
             </Show>
             <Show when={fileLoading()}><p class="mb-1 text-xs text-zinc-500">{t("compose.editor.loadingNote")}</p></Show>
-            <Show when={fileLoadError()}><p class="mb-1 text-xs text-red-400">{fileLoadError()}</p></Show>
+            <Show when={fileLoadError()}><p class="mb-1 text-xs text-red-400">{text(fileLoadError())}</p></Show>
             <div class="min-h-0 flex-1">
               <Show when={selectedFile()} fallback={<div class="flex h-full items-center justify-center text-xs text-zinc-500">{t("compose.editor.pickHint")}</div>}>
                 <CodeEditor value={fileContent()} onChange={setFileContent} language={fileLang()} onSave={() => !savingFile() && saveSelectedFile()} />
@@ -444,7 +425,7 @@ export const ComposeDetailPage: Component = () => {
         bytesLabel={fmt.bytes(downloadState().bytes)}
         done={downloadState().done}
         error={downloadState().error}
-        onClose={() => { downloadGeneration++; downloadController?.abort(); setDownloadState((s) => ({ ...s, active: false })); }}
+        onClose={download.cancel}
       />
     </div>
     </Show>

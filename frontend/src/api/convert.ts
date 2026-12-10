@@ -1,29 +1,29 @@
 import composerize from "composerize";
 import decomposerize from "decomposerize";
 import YAML from "yaml";
-import { t } from "../i18n";
+import { errorText, textError, tx } from "../i18n";
 
 export function runToCompose(cmd: string): string {
   const trimmed = cmd.trim();
-  if (!trimmed) throw new Error(t("task.convert.emptyCommand"));
+  if (!trimmed) throw textError(tx("task.convert.emptyCommand"));
   try {
     const yaml = composerize(trimmed);
-    if (!yaml || !yaml.includes("services:")) throw new Error(t("task.convert.noComposeOutput"));
+    if (!yaml || !yaml.includes("services:")) throw textError(tx("task.convert.noComposeOutput"));
     return yaml;
   } catch (e) {
-    throw new Error(t("task.convert.toComposeFailed", { detail: (e as Error).message }));
+    throw textError(tx("task.convert.toComposeFailed", { detail: () => errorText(e) }));
   }
 }
 
 export function composeToRun(yaml: string): string {
   const trimmed = yaml.trim();
-  if (!trimmed) throw new Error(t("task.convert.emptyCompose"));
+  if (!trimmed) throw textError(tx("task.convert.emptyCompose"));
   try {
     const out = decomposerize(trimmed);
-    if (!out || !out.includes("docker run")) throw new Error(t("task.convert.noCommand"));
+    if (!out || !out.includes("docker run")) throw textError(tx("task.convert.noCommand"));
     return out;
   } catch (e) {
-    throw new Error(t("task.convert.toRunFailed", { detail: (e as Error).message }));
+    throw textError(tx("task.convert.toRunFailed", { detail: () => errorText(e) }));
   }
 }
 
@@ -102,30 +102,30 @@ export function mergeComposeYamls(yamls: string[]): string {
   const volumes: Record<string, unknown> = {};
   for (const yaml of yamls) {
     let parsed: unknown;
-    try { parsed = YAML.parse(yaml); } catch (e) { throw new Error(t("task.convert.invalidYaml", { detail: (e as Error).message })); }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(t("task.convert.invalidDoc"));
+    try { parsed = YAML.parse(yaml); } catch (e) { throw textError(tx("task.convert.invalidYaml", { detail: () => errorText(e) })); }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw textError(tx("task.convert.invalidDoc"));
     const doc = parsed as Record<string, unknown>;
     const docServices = doc.services;
     if (!docServices || typeof docServices !== "object" || Array.isArray(docServices)) {
-      throw new Error(t("task.convert.noValidServices"));
+      throw textError(tx("task.convert.noValidServices"));
     }
     for (const [name, service] of Object.entries(docServices as Record<string, unknown>)) {
-      if (!service || typeof service !== "object" || Array.isArray(service)) throw new Error(t("task.convert.invalidService", { name }));
-      if (name in services) throw new Error(t("task.convert.duplicateService", { name }));
+      if (!service || typeof service !== "object" || Array.isArray(service)) throw textError(tx("task.convert.invalidService", { name }));
+      if (name in services) throw textError(tx("task.convert.duplicateService", { name }));
       services[name] = service;
     }
     const docNetworks = doc.networks;
     if (docNetworks !== undefined) {
-      if (!docNetworks || typeof docNetworks !== "object" || Array.isArray(docNetworks)) throw new Error(t("task.convert.invalidNetworks"));
+      if (!docNetworks || typeof docNetworks !== "object" || Array.isArray(docNetworks)) throw textError(tx("task.convert.invalidNetworks"));
       Object.assign(networks, docNetworks);
     }
     const docVolumes = doc.volumes;
     if (docVolumes !== undefined) {
-      if (!docVolumes || typeof docVolumes !== "object" || Array.isArray(docVolumes)) throw new Error(t("task.convert.invalidVolumes"));
+      if (!docVolumes || typeof docVolumes !== "object" || Array.isArray(docVolumes)) throw textError(tx("task.convert.invalidVolumes"));
       Object.assign(volumes, docVolumes);
     }
   }
-  if (Object.keys(services).length === 0) throw new Error(t("task.convert.noServices"));
+  if (Object.keys(services).length === 0) throw textError(tx("task.convert.noServices"));
   const out: Record<string, unknown> = { services };
   if (Object.keys(networks).length > 0) out.networks = networks;
   if (Object.keys(volumes).length > 0) out.volumes = volumes;
@@ -144,13 +144,13 @@ export function splitRunCmds(text: string): string[] {
 
 export function cliToCompose(text: string): string {
   const cmds = splitRunCmds(text);
-  if (cmds.length === 0) throw new Error(t("task.convert.noRunCmd"));
+  if (cmds.length === 0) throw textError(tx("task.convert.noRunCmd"));
   return mergeComposeYamls(cmds.map(runToCompose));
 }
 
 export function composeToCli(yaml: string): string {
   const cmds = composeToRuns(yaml);
-  if (cmds.length === 0) throw new Error(t("task.convert.servicesNotFound"));
+  if (cmds.length === 0) throw textError(tx("task.convert.servicesNotFound"));
   // Multi-line per command for readability. splitRunCmds (the reverse
   // direction) already un-wraps "\\\n"-continued lines back to one line per
   // command before re-parsing, so this round-trips cleanly.

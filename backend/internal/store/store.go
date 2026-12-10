@@ -153,7 +153,7 @@ func emptyConfig() *Config {
 		Users:                []models.User{},
 		ComposeProjects:      []models.ComposeProject{},
 		Registries:           []models.Registry{},
-		DockerServers:        []models.DockerServer{{ID: models.LocalDockerServerID, Name: "本机 Docker"}},
+		DockerServers:        []models.DockerServer{{ID: models.LocalDockerServerID}},
 		ComposeDirs:          []string{"/srv"},
 		Templates:            []models.Template{},
 		ActiveDockerServerID: models.LocalDockerServerID,
@@ -171,22 +171,31 @@ func (cfg *Config) ActiveDockerServer() (models.DockerServer, error) {
 	return models.DockerServer{}, fmt.Errorf("store: active Docker server not found")
 }
 
+// legacyDefaultServerNames are the names older versions generated for the
+// default server.
+var legacyDefaultServerNames = map[string]bool{"本机 Docker": true, "默认 Docker": true}
+
 func normalizeDockerServers(cfg *Config) {
 	if cfg.DockerServers == nil {
 		cfg.DockerServers = []models.DockerServer{}
 	}
 	if len(cfg.DockerServers) == 0 {
-		name := "本机 Docker"
+		// The default server has no stored name: the frontend renders a
+		// localized "local"/"default" label from whether Host is empty.
 		endpoint := models.DockerEndpoint{}
 		if cfg.LegacyDocker != nil {
 			endpoint = *cfg.LegacyDocker
-			if endpoint != (models.DockerEndpoint{}) {
-				name = "默认 Docker"
-			}
 		}
 		cfg.DockerServers = append(cfg.DockerServers, models.DockerServer{
-			ID: models.LocalDockerServerID, Name: name, DockerEndpoint: endpoint,
+			ID: models.LocalDockerServerID, DockerEndpoint: endpoint,
 		})
+	}
+	// Older versions persisted the default server's name as Chinese text,
+	// which leaked into the English UI. Clear exactly those generated names.
+	for i := range cfg.DockerServers {
+		if cfg.DockerServers[i].ID == models.LocalDockerServerID && legacyDefaultServerNames[cfg.DockerServers[i].Name] {
+			cfg.DockerServers[i].Name = ""
+		}
 	}
 	cfg.LegacyDocker = nil
 	// Compose directories used to be per server; fold them into the global list once.

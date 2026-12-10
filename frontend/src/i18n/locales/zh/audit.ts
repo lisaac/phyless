@@ -17,6 +17,20 @@ export default {
   // Backend action codes (auditFromCtx / audit.Log). Grouped types (container,
   // compose, image, network, volume, registry) sit next to their type column,
   // so they read as bare verbs; the rest name their object.
+  // Results other than "ok" (see AuditPage RESULT_KEYS); "HTTP 401" → http.
+  result: {
+    failed: "失败",
+    canceled: "已取消",
+    unreachable: "无法连接",
+    http: "HTTP {{ status }}",
+    handedOff: "已交给 helper",
+    latest: "已是最新",
+    available: "有新版本",
+    updated: "已更新",
+    skipped: "已跳过",
+    missing: "目标不存在",
+    error: "出错",
+  },
   action: {
     "container.create": "创建",
     "container.delete": "删除",

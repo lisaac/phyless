@@ -1090,6 +1090,8 @@ type composeTask struct {
 	// services, when set, limits the operation to these services: exactly
 	// them for a pull, with their dependencies otherwise.
 	services []string
+	// onHandoff runs just before phyless's own project goes to the helper.
+	onHandoff func()
 }
 
 // composeRun is one Compose operation shared by the HTTP handler and
@@ -1255,6 +1257,9 @@ func (s *Server) composeHandoff(ctx context.Context, w io.Writer, output *docker
 	output.Flush()
 	stops := operation == "stop" || operation == "down"
 	args := append([]string{"--user", c.user, "compose", operation, c.id}, c.services...)
+	if c.onHandoff != nil {
+		c.onHandoff()
+	}
 	return self.Launch(ctx, s.docker, selfID, s.dataDir, w, stops, args...)
 }
 
@@ -1676,7 +1681,7 @@ func (s *Server) handleComposeLogsWS(w http.ResponseWriter, r *http.Request) {
 
 	service, err := s.composeRuntime.NewService(ctx, dockercompose.ServiceOptions{})
 	if err != nil {
-		_ = phyWS.WriteMessage(conn, websocket.TextMessage, []byte("error: "+err.Error()))
+		_ = phyWS.WriteError(conn, err)
 		return
 	}
 	project, err := s.loadResolvedComposeProject(ctx, resolved)
@@ -1685,7 +1690,7 @@ func (s *Server) handleComposeLogsWS(w http.ResponseWriter, r *http.Request) {
 		err = nil
 	}
 	if err != nil {
-		_ = phyWS.WriteMessage(conn, websocket.TextMessage, []byte("error: "+err.Error()))
+		_ = phyWS.WriteError(conn, err)
 		return
 	}
 	projectName := resolved.effective.Name
@@ -1703,7 +1708,7 @@ func (s *Server) handleComposeLogsWS(w http.ResponseWriter, r *http.Request) {
 		Tail:  phyWS.LiveTail(r.URL.Query()),
 	})
 	if err != nil && consumer.WriteErr() == nil && ctx.Err() == nil {
-		consumer.send("error: " + err.Error() + "\n")
+		consumer.sendError(err)
 	}
 }
 
@@ -1733,6 +1738,19 @@ func (c *composeLogConsumer) send(message string) {
 		return
 	}
 	if err := phyWS.WriteMessage(c.conn, websocket.BinaryMessage, []byte(message)); err != nil {
+		c.err = err
+		c.cancel()
+	}
+}
+
+// sendError ends the stream with a structured error frame (see phyWS.ErrorFrame).
+func (c *composeLogConsumer) sendError(streamErr error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
+		return
+	}
+	if err := phyWS.WriteError(c.conn, streamErr); err != nil {
 		c.err = err
 		c.cancel()
 	}

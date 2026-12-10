@@ -4,7 +4,7 @@ import { selfContainerId } from "../../api/selfRestart";
 import { confirmAction } from "../shared/ConfirmModal";
 import { toast } from "../shared/Toast";
 import type { ContainerSummary } from "../../types";
-import { fmt, t, type Key } from "../../i18n";
+import { fmt, t, type Key, tx } from "../../i18n";
 
 export function containerName(c: ContainerSummary): string {
   return (c.Names[0] ?? "").replace(/^\//, "");
@@ -37,6 +37,8 @@ const VERB_KEY: Record<string, Key> = {
 
 /** Label for a container verb in the current locale (the verb itself if unknown). */
 export const verbLabel = (verb: string): string => (VERB_KEY[verb] ? t(VERB_KEY[verb]) : verb);
+/** verbLabel as a persistable Text (task titles). The cast only picks tx()'s no-params overload. */
+const verbText = (verb: string) => (VERB_KEY[verb] ? tx(VERB_KEY[verb] as "common.action.start") : verb);
 
 // Per-container start/stop/pause/kill/delete through the global task queue
 // (stores/taskQueue.ts): same container id = same key, so verbs on one
@@ -58,11 +60,11 @@ export function createContainerActions() {
     const self = (verb === "pause" || verb in SELF_WARNING) && await selfContainerId() === id;
     // Same text as the backend's refusal; checked here so nothing is queued.
     if (self && verb === "pause") { toast.error(() => t("errors.container.pause_self")); return; }
-    if (self && !await confirmAction(t(SELF_WARNING[verb as keyof typeof SELF_WARNING], { name: shown }), {
+    if (self && !await confirmAction(tx(SELF_WARNING[verb as keyof typeof SELF_WARNING], { name: shown }), {
       title: t("container.action.selfTitle", { verb: verbLabel(verb) }), confirmText: verbLabel(verb), danger: true,
     })) return;
     await enqueue({
-      title: () => t("container.action.task", { verb: verbLabel(verb), name: shown }),
+      title: tx("container.action.task", { verb: verbText(verb), name: shown }),
       method: verb === "delete" ? "DELETE" : "POST",
       url: verb === "delete" ? `/api/containers/${id}` : `/api/containers/${id}/${verb}`,
       key: id,

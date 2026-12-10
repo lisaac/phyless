@@ -4,6 +4,7 @@ const confirm = vi.hoisted(() => vi.fn());
 vi.mock("../components/shared/ConfirmModal", () => ({ confirmAction: confirm }));
 
 import { saveGuarded, withForce } from "./textFile";
+import { text } from "../i18n";
 
 const rejected = Object.assign(new Error("格式校验失败：YAML line 3: did not find expected key"), { code: "files.validation_yaml", params: { detail: "line 3: did not find expected key" } });
 
@@ -27,7 +28,7 @@ it("on a format rejection, forces only after the user confirms", async () => {
   const save = vi.fn().mockRejectedValueOnce(rejected).mockResolvedValueOnce(undefined);
   expect(await saveGuarded(save)).toBe(true);
   expect(save.mock.calls).toEqual([[false], [true]]);
-  expect(confirm.mock.calls[0][0]).toContain("did not find expected key");
+  expect(text(confirm.mock.calls[0][0])).toContain("did not find expected key");
 });
 
 it("resolves false without forcing when the user declines", async () => {
@@ -42,7 +43,7 @@ it("recognizes the rejection by its code, whatever the message says", async () =
   const coded = Object.assign(new Error("x"), { code: "files.validation_yaml", params: { detail: "line 3: bad" } });
   const save = vi.fn().mockRejectedValueOnce(coded).mockResolvedValueOnce(undefined);
   expect(await saveGuarded(save)).toBe(true);
-  expect(confirm.mock.calls[0][0]).toContain("格式校验失败：YAML line 3: bad");
+  expect(text(confirm.mock.calls[0][0])).toContain("格式校验失败：YAML line 3: bad");
   // Another code never opens the gate, even with the zh prefix in its text.
   const other = Object.assign(new Error("格式校验失败：x"), { code: "common.invalid_path" });
   await expect(saveGuarded(vi.fn().mockRejectedValue(other))).rejects.toBe(other);

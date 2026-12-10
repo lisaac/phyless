@@ -8,7 +8,7 @@ import { IBtn } from "../shared/ActionButton";
 import { confirmAction } from "../shared/ConfirmModal";
 import { createListView, SearchBox, LoadMore, SortHead, More, by, ListFrame } from "../shared/ListView";
 import { STATE_DOT, fmtRelTime } from "../containers/containerActions";
-import { t, type Key } from "../../i18n";
+import { t, type Key, tx } from "../../i18n";
 import type { Pod } from "../../types";
 
 // libpod pod status → the container state whose dot colour fits, plus a label.
@@ -33,7 +33,7 @@ export const PodListPage: Component = () => {
   // pod so verbs on it run in order; the list refreshes itself on settle.
   const pending = (p: Pod, verb: string) => isPending((t) => t.meta?.podId === p.Id && t.meta?.verb === verb);
   const act = (p: Pod, verb: string) => enqueue({
-    title: () => t("podman.pod.task", { verb, name: p.Name }),
+    title: tx("podman.pod.task", { verb, name: p.Name }),
     method: verb === "delete" ? "DELETE" : "POST",
     url: `/api/podman/pods/${encodeURIComponent(p.Name)}${verb === "delete" ? "?force=1" : `/${verb}`}`,
     key: p.Id,
@@ -41,7 +41,7 @@ export const PodListPage: Component = () => {
   });
   const remove = async (p: Pod) => {
     const n = (p.Containers ?? []).length;
-    if (await confirmAction(t("podman.pod.confirmDelete", { name: p.Name, n }), { title: t("podman.pod.delete"), confirmText: t("common.action.delete"), danger: true })) act(p, "delete");
+    if (await confirmAction(tx("podman.pod.confirmDelete", { name: p.Name, n }), { title: tx("podman.pod.delete"), confirmText: tx("common.action.delete"), danger: true })) act(p, "delete");
   };
 
   return (

@@ -80,12 +80,12 @@ func (r *dockerRuntime) reload() error {
 func (r *dockerRuntime) newState(server models.DockerServer) (*dockerRuntimeState, error) {
 	client, err := docker.NewClient(server.DockerEndpoint)
 	if err != nil {
-		return nil, fmt.Errorf("initialize Docker server %q: %w", server.Name, err)
+		return nil, fmt.Errorf("initialize Docker server %q: %w", dockerServerLabel(server), err)
 	}
 	composeRuntime, err := dockercompose.NewRuntime(client)
 	if err != nil {
 		_ = client.Close()
-		return nil, fmt.Errorf("initialize Compose for Docker server %q: %w", server.Name, err)
+		return nil, fmt.Errorf("initialize Compose for Docker server %q: %w", dockerServerLabel(server), err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	fs := fsbrowse.New(client)
@@ -103,7 +103,7 @@ func (r *dockerRuntime) newState(server models.DockerServer) (*dockerRuntimeStat
 		reloadDocker:   r.reload,
 		serverID:       server.ID,
 	}
-	srv.autoUpdater = srv.newAutoUpdater()
+	srv.autoUpdater = srv.newAutoUpdater(ctx)
 	go srv.autoUpdater.Loop(ctx)
 	return &dockerRuntimeState{handler: srv.routes(), ctx: ctx, cancel: cancel, client: client}, nil
 }

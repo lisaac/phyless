@@ -7,10 +7,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -21,6 +21,7 @@ import (
 	"phyless/backend/internal/docker"
 	dockercompose "phyless/backend/internal/docker/compose"
 	dockercontainer "phyless/backend/internal/docker/container"
+	"phyless/backend/internal/docker/self"
 	"phyless/backend/internal/models"
 	"phyless/backend/internal/store"
 )
@@ -54,8 +55,9 @@ func (s *Server) mountAutoUpdateRoutes(r chi.Router) {
 
 // newAutoUpdater runs this Docker server's policies; one per runtime, so a
 // server switch stops it with the runtime context.
-func (s *Server) newAutoUpdater() *autoupdate.Runner {
+func (s *Server) newAutoUpdater(ctx context.Context) *autoupdate.Runner {
 	s.markInterruptedAutoUpdates()
+	go s.settleHandedOffAutoUpdates(ctx)
 	return autoupdate.New(s.autoUpdatePolicies, func(ctx context.Context, p models.AutoUpdatePolicy) {
 		s.runAutoUpdate(ctx, p, io.Discard)
 	})
@@ -80,7 +82,7 @@ func (s *Server) autoUpdatePolicies() ([]models.AutoUpdatePolicy, error) {
 func (s *Server) markInterruptedAutoUpdates() {
 	ps, err := s.autoUpdatePolicies()
 	if err != nil || !slices.ContainsFunc(ps, func(p models.AutoUpdatePolicy) bool {
-		return p.LastStatus == autoRunning || p.LastUpdateStatus == autoRunning
+		return p.LastStatus == autoRunning || p.LastUpdateStatus == autoRunning || legacyUpdateMessage(&p)
 	}) {
 		return
 	}
@@ -90,19 +92,147 @@ func (s *Server) markInterruptedAutoUpdates() {
 			if q.ServerID != s.serverID {
 				continue
 			}
+			if legacyUpdateMessage(q) {
+				migrateUpdateMessage(q)
+			}
 			if q.LastStatus == autoRunning {
 				q.LastStatus = autoInterrupted
 				setAutoUpdateError(q, ErrAutoUpdateInterrupted.New(nil))
 			}
 			if q.LastUpdateStatus == autoRunning {
 				q.LastUpdateStatus = autoInterrupted
-				q.LastUpdateMessage += "；执行中 phyless 停止，升级 phyless 自身时属正常，结果见审计日志"
+				setAutoUpdateFailure(q, ErrAutoUpdateInterrupted.New(nil))
 			}
 		}
 		return nil
 	})
 	if err != nil {
 		log.Printf("autoupdate: mark interrupted: %v", err)
+	}
+}
+
+// Records written before update messages carried codes: one zh string,
+// "<detail>[；失败：<error>][；执行中 phyless 停止…]".
+var (
+	legacyImageChange = regexp.MustCompile(`^(.+)：(\S+) → (\S+)$`)
+	legacyServices    = regexp.MustCompile(`^服务 (.+)$`)
+)
+
+func legacyUpdateMessage(q *models.AutoUpdatePolicy) bool {
+	return q.LastUpdateMessage != "" && q.LastUpdateMessageCode == "" && q.LastUpdateError == ""
+}
+
+// migrateUpdateMessage splits a legacy message into coded detail and error.
+func migrateUpdateMessage(q *models.AutoUpdatePolicy) {
+	msg := q.LastUpdateMessage
+	if i := strings.Index(msg, "；执行中 phyless 停止"); i >= 0 {
+		msg = msg[:i]
+		setAutoUpdateFailure(q, ErrAutoUpdateInterrupted.New(nil))
+	}
+	if i := strings.Index(msg, "；失败："); i >= 0 {
+		q.LastUpdateError = msg[i+len("；失败："):]
+		msg = msg[:i]
+	}
+	var d *apierr.Error
+	if m := legacyImageChange.FindStringSubmatch(msg); m != nil {
+		d = MsgAutoUpdateImageChange.New(apierr.P{"image": m[1], "from": m[2], "to": m[3]})
+	} else if m := legacyServices.FindStringSubmatch(msg); m != nil {
+		d = MsgAutoUpdateServices.New(apierr.P{"services": m[1]})
+	}
+	q.LastUpdateMessage = msg
+	if d != nil {
+		q.LastUpdateMessage, q.LastUpdateMessageCode, q.LastUpdateMessageParams = d.Error(), d.Code(), d.Params()
+	}
+}
+
+// settleHandedOffAutoUpdates turns an update of phyless itself into its
+// real outcome once the helper that did it has finished: the helper's result
+// outlives the restart (self.LastResult), so updating phyless is recorded
+// like any other target, not as an interruption. Besides handed-off records
+// this settles "interrupted" ones that target phyless (written before the
+// handoff was recorded up front).
+func (s *Server) settleHandedOffAutoUpdates(ctx context.Context) {
+	ps, err := s.autoUpdatePolicies()
+	if err != nil {
+		return
+	}
+	ids := map[string]bool{}
+	for _, p := range ps {
+		if p.LastUpdateStatus == autoHandedOff || p.LastUpdateStatus == autoInterrupted && s.autoUpdateTargetsSelf(ctx, p) {
+			ids[p.ID] = true
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	// The helper may still be finishing (it starts us before it exits).
+	tick := time.NewTicker(5 * time.Second)
+	defer tick.Stop()
+	deadline := time.Now().Add(10 * time.Minute)
+	for {
+		res, err := self.LastResult(ctx, s.docker, s.dataDir)
+		if err == nil && res.State != "running" {
+			s.applyHelperResult(res, ids)
+			return
+		}
+		if time.Now().After(deadline) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func (s *Server) autoUpdateTargetsSelf(ctx context.Context, p models.AutoUpdatePolicy) bool {
+	sid := s.selfID(ctx)
+	if sid == "" {
+		return false
+	}
+	if p.Kind == "compose" {
+		r, err := s.resolveCompose(ctx, p.Target)
+		return err == nil && s.composeSelf(ctx, r.projectName, "up") != ""
+	}
+	info, err := s.docker.InspectContainer(ctx, p.Target)
+	return err == nil && info.ID == sid
+}
+
+// applyHelperResult settles the records in ids that the helper result is
+// newer than; an older result (or none) belongs to some other run.
+func (s *Server) applyHelperResult(res self.Result, ids map[string]bool) {
+	finished, err := time.Parse(time.RFC3339Nano, res.Finished)
+	if err != nil || (res.State != "ok" && res.State != "failed") {
+		return
+	}
+	settled := func(st string) bool { return st == autoHandedOff || st == autoInterrupted }
+	err = s.store.Update(func(cfg *store.Config) error {
+		for i := range cfg.AutoUpdates {
+			q := &cfg.AutoUpdates[i]
+			if !ids[q.ID] || !settled(q.LastUpdateStatus) || q.LastUpdateAt == nil || finished.Before(*q.LastUpdateAt) {
+				continue
+			}
+			if res.State == "ok" {
+				q.LastUpdateStatus = autoUpdated
+				setAutoUpdateFailure(q, nil)
+				if settled(q.LastStatus) {
+					q.LastStatus = autoUpdated
+					setAutoUpdateError(q, nil)
+				}
+				continue
+			}
+			q.LastUpdateStatus = autoFailed
+			q.LastUpdateError, q.LastUpdateErrorCode, q.LastUpdateErrorParams = res.Error, res.ErrorCode, res.ErrorParams
+			if settled(q.LastStatus) {
+				q.LastStatus = autoError
+				q.LastError, q.LastErrorCode, q.LastErrorParams = res.Error, res.ErrorCode, res.ErrorParams
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		log.Printf("autoupdate: settle handed-off: %v", err)
 	}
 }
 
@@ -189,8 +319,11 @@ func (s *Server) handlePutAutoUpdate(w http.ResponseWriter, r *http.Request) {
 			next.ID = newPolicyID()
 			cfg.AutoUpdates = append(cfg.AutoUpdates, next)
 		} else {
-			old := cfg.AutoUpdates[i]
-			next.ID, next.LastRunAt, next.LastStatus, next.LastError, next.LastLog = old.ID, old.LastRunAt, old.LastStatus, old.LastError, old.LastLog
+			// Settings change; the run/update record stays.
+			rec := cfg.AutoUpdates[i]
+			rec.Kind, rec.Target, rec.Enabled, rec.Mode, rec.Schedule = next.Kind, next.Target, next.Enabled, next.Mode, next.Schedule
+			rec.ProxyURL, rec.RegistryIDs, rec.RemoveOldImage, rec.UpdatedAt = next.ProxyURL, next.RegistryIDs, next.RemoveOldImage, next.UpdatedAt
+			next = rec
 			cfg.AutoUpdates[i] = next
 		}
 		saved = next
@@ -274,27 +407,40 @@ func (s *Server) runAutoUpdate(ctx context.Context, p models.AutoUpdatePolicy, w
 	defer cancel()
 	// attempt marks the point of no return: from here the outcome is an
 	// update result, recorded apart from routine checks.
-	var detail string
-	attempt := func(d string) {
-		detail = d
+	attempted := false
+	attempt := func(d *apierr.Error) {
+		attempted = true
 		now := time.Now()
 		s.recordAutoUpdate(p.ID, func(q *models.AutoUpdatePolicy) {
-			q.LastUpdateAt, q.LastUpdateStatus, q.LastUpdateMessage = &now, autoRunning, d
+			q.LastUpdateAt, q.LastUpdateStatus = &now, autoRunning
+			q.LastUpdateMessage, q.LastUpdateMessageCode, q.LastUpdateMessageParams = d.Error(), d.Code(), d.Params()
+			setAutoUpdateFailure(q, nil)
+		})
+	}
+	// handoff runs just before phyless hands its own update to the helper,
+	// which then stops this process: record and audit it while we still can.
+	handoff := func() {
+		if err := s.audit.Log(autoUpdateUser, "autoupdate."+p.Kind, p.Target, autoHandedOff); err != nil {
+			log.Printf("audit: write failed: %v", err)
+		}
+		s.recordAutoUpdate(p.ID, func(q *models.AutoUpdatePolicy) {
+			q.LastStatus, q.LastLog = autoHandedOff, out.lines
+			if q.LastUpdateStatus == autoRunning {
+				q.LastUpdateStatus = autoHandedOff
+			}
 		})
 	}
 	var status string
 	var err error
 	if p.Kind == "compose" {
-		status, err = s.autoUpdateCompose(ctx, p, out, cancel, attempt)
+		status, err = s.autoUpdateCompose(ctx, p, out, cancel, attempt, handoff)
 	} else {
-		status, err = s.autoUpdateContainer(ctx, p, out, attempt)
+		status, err = s.autoUpdateContainer(ctx, p, out, attempt, handoff)
 	}
 	if status == "" {
 		status = autoError
 	}
-	msg := ""
 	if err != nil {
-		msg = err.Error()
 		dockercontainer.EmitError(out, err)
 	}
 	runErr := err
@@ -309,12 +455,13 @@ func (s *Server) runAutoUpdate(ctx context.Context, p models.AutoUpdatePolicy, w
 		} else if q.MissingSince == nil {
 			q.MissingSince = &start
 		}
-		if detail == "" {
+		if !attempted {
 			return
 		}
 		switch {
-		case err != nil:
-			q.LastUpdateStatus, q.LastUpdateMessage = autoFailed, detail+"；失败："+msg
+		case runErr != nil:
+			q.LastUpdateStatus = autoFailed
+			setAutoUpdateFailure(q, runErr)
 		case status == autoHandedOff:
 			q.LastUpdateStatus = autoHandedOff
 		default:
@@ -336,6 +483,18 @@ func setAutoUpdateError(q *models.AutoUpdatePolicy, err error) {
 	}
 }
 
+// setAutoUpdateFailure records why the last update failed (nil clears it).
+func setAutoUpdateFailure(q *models.AutoUpdatePolicy, err error) {
+	q.LastUpdateError, q.LastUpdateErrorCode, q.LastUpdateErrorParams = "", "", nil
+	if err == nil {
+		return
+	}
+	q.LastUpdateError = err.Error()
+	if ae := apierr.Of(err); ae != nil {
+		q.LastUpdateErrorCode, q.LastUpdateErrorParams = ae.Code(), ae.Params()
+	}
+}
+
 func (s *Server) recordAutoUpdate(id string, fn func(*models.AutoUpdatePolicy)) {
 	err := s.store.Update(func(cfg *store.Config) error {
 		if i := slices.IndexFunc(cfg.AutoUpdates, func(p models.AutoUpdatePolicy) bool { return p.ID == id }); i >= 0 {
@@ -349,7 +508,7 @@ func (s *Server) recordAutoUpdate(id string, fn func(*models.AutoUpdatePolicy)) 
 }
 
 // autoUpdateContainer returns the outcome; for skipped, err says why.
-func (s *Server) autoUpdateContainer(ctx context.Context, p models.AutoUpdatePolicy, w io.Writer, attempt func(string)) (string, error) {
+func (s *Server) autoUpdateContainer(ctx context.Context, p models.AutoUpdatePolicy, w io.Writer, attempt func(*apierr.Error), handoff func()) (string, error) {
 	info, err := s.docker.InspectContainer(ctx, p.Target)
 	if docker.IsNotFound(err) {
 		return autoMissing, ErrAutoUpdateNoContainer.New(apierr.P{"name": p.Target})
@@ -392,9 +551,9 @@ func (s *Server) autoUpdateContainer(ctx context.Context, p models.AutoUpdatePol
 	if err != nil {
 		return "", err
 	}
-	attempt(fmt.Sprintf("%s：%s → %s", res.Ref, shortImageID(res.LocalID), shortImageID(res.RemoteID)))
+	attempt(MsgAutoUpdateImageChange.New(apierr.P{"image": res.Ref, "from": shortImageID(res.LocalID), "to": shortImageID(res.RemoteID)}))
 	handedOff, err := s.upgradeContainer(ctx, info, containerUpgrade{
-		user: autoUpdateUser, auth: auth, skipPull: skipPull, removeOldImage: p.RemoveOldImage,
+		user: autoUpdateUser, auth: auth, skipPull: skipPull, removeOldImage: p.RemoveOldImage, onHandoff: handoff,
 	}, w)
 	switch {
 	case err != nil:
@@ -409,7 +568,7 @@ func (s *Server) autoUpdateContainer(ctx context.Context, p models.AutoUpdatePol
 // service is behind, pulls only those services and runs `up`, which
 // recreates just the services whose image changed. Build services are not
 // rebuilt.
-func (s *Server) autoUpdateCompose(ctx context.Context, p models.AutoUpdatePolicy, w io.Writer, cancel context.CancelFunc, attempt func(string)) (string, error) {
+func (s *Server) autoUpdateCompose(ctx context.Context, p models.AutoUpdatePolicy, w io.Writer, cancel context.CancelFunc, attempt func(*apierr.Error), handoff func()) (string, error) {
 	resolved, err := s.resolveCompose(ctx, p.Target)
 	if lookupErr := (*composeLookupError)(nil); errors.As(err, &lookupErr) && lookupErr.status == http.StatusNotFound {
 		return autoMissing, ErrAutoUpdateNoProject.New(apierr.P{"name": p.Target})
@@ -462,7 +621,15 @@ func (s *Server) autoUpdateCompose(ctx context.Context, p models.AutoUpdatePolic
 			dockercontainer.EmitMsg(w, MsgAutoUpdateServiceBehind.New(apierr.P{"service": svc, "image": r.Ref}))
 		case updateUnsupported, updateError:
 			failed++
-			dockercontainer.EmitMsg(w, MsgAutoUpdateServiceError.New(apierr.P{"service": svc, "detail": r.Error}))
+			// The reason nests (apierr.Nest) so it is rendered in the reader's language.
+			p := apierr.P{"service": svc, "detail": r.Error}
+			if r.ErrorCode != "" {
+				p["detail.code"] = r.ErrorCode
+				for k, v := range r.ErrorParams {
+					p["detail."+k] = v
+				}
+			}
+			dockercontainer.EmitMsg(w, MsgAutoUpdateServiceError.New(p))
 		}
 	}
 	if len(behind) == 0 {
@@ -479,13 +646,14 @@ func (s *Server) autoUpdateCompose(ctx context.Context, p models.AutoUpdatePolic
 	if err != nil {
 		return "", err
 	}
-	attempt("服务 " + strings.Join(behind, ", "))
+	attempt(MsgAutoUpdateServices.New(apierr.P{"services": strings.Join(behind, ", ")}))
 	output := dockercompose.NewNDJSONWriter(w, cancel)
 	defer output.Flush()
 	task := composeTask{
 		id: p.Target, user: autoUpdateUser,
-		options: requestPullOptions{ProxyURL: p.ProxyURL, RegistryIDs: p.RegistryIDs},
-		request: dockercompose.ServiceOptions{Output: output, AuthConfigs: auths},
+		options:   requestPullOptions{ProxyURL: p.ProxyURL, RegistryIDs: p.RegistryIDs},
+		request:   dockercompose.ServiceOptions{Output: output, AuthConfigs: auths},
+		onHandoff: handoff,
 	}
 	if len(pull) > 0 {
 		task.operation, task.services = "pull", pull
@@ -511,11 +679,11 @@ func (s *Server) autoUpdateCompose(ctx context.Context, p models.AutoUpdatePolic
 }
 
 // autoUpdateLog forwards progress to dst (flushing like an HTTP stream) and
-// keeps the last lines as text for the policy's LastLog.
+// keeps the last lines (text plus code/params) for the policy's LastLog.
 type autoUpdateLog struct {
 	dst     io.Writer
 	partial []byte
-	lines   []string
+	lines   []models.LogLine
 }
 
 func (l *autoUpdateLog) Write(p []byte) (int, error) {
@@ -544,7 +712,9 @@ func (l *autoUpdateLog) Flush() {
 func (l *autoUpdateLog) add(line []byte) {
 	var m struct {
 		Stream, Error, Status, Progress string
-		ID                              string `json:"id"`
+		ID                              string            `json:"id"`
+		Code                            string            `json:"code"`
+		Params                          map[string]string `json:"params"`
 	}
 	if json.Unmarshal(line, &m) != nil {
 		return
@@ -566,5 +736,5 @@ func (l *autoUpdateLog) add(line []byte) {
 	if len(l.lines) == autoLogLines {
 		l.lines = append(l.lines[:0], l.lines[1:]...)
 	}
-	l.lines = append(l.lines, text)
+	l.lines = append(l.lines, models.LogLine{Text: text, Code: m.Code, Params: m.Params})
 }

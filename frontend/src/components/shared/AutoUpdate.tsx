@@ -11,10 +11,10 @@ import { confirmAction } from "./ConfirmModal";
 import { toast } from "./Toast";
 import { hasRole } from "../../stores/auth";
 import {
-  autoUpdateFor, statusTone, deleteAutoUpdate, runAutoUpdate, saveAutoUpdate, lastErrorText,
+  autoUpdateFor, statusTone, deleteAutoUpdate, runAutoUpdate, saveAutoUpdate, lastErrorText, lastUpdateMessageText, lastUpdateErrorText, lastLogText,
   type AutoUpdateKind, type AutoUpdatePolicy, type Schedule, type ScheduleKind,
 } from "../../stores/autoUpdate";
-import { errorText, fmt, t, type Key } from "../../i18n";
+import { errorText, fmt, t, tx, type Key } from "../../i18n";
 
 // The one auto-update UI for containers and Compose projects: a header badge,
 // the settings dialog and the run/update record shared with the global page.
@@ -97,16 +97,17 @@ export const AutoUpdateRecord: Component<{ policy: AutoUpdatePolicy; log?: boole
           {updateStatusText(props.policy.last_update_status)}
         </span>
         <Show when={props.policy.last_update_message}>
-          <div class={`break-all ${statusTone(props.policy.last_update_status) === "bad" ? "text-red-400" : "text-zinc-400"}`}>
-            {props.policy.last_update_message}
-          </div>
+          <div class="break-all text-zinc-400">{lastUpdateMessageText(props.policy)}</div>
+        </Show>
+        <Show when={props.policy.last_update_error}>
+          <div class="whitespace-pre-line break-all text-red-400">{lastUpdateErrorText(props.policy)}</div>
         </Show>
       </Show>
     </div>
     <Show when={props.log && props.policy.last_log?.length}>
       <details>
         <summary class="cursor-pointer text-zinc-500">{t("shared.autoUpdate.lastLog")}</summary>
-        <pre class="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all bg-zinc-950 p-2 font-mono text-[11px] text-zinc-400">{props.policy.last_log!.join("\n")}</pre>
+        <pre class="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all bg-zinc-950 p-2 font-mono text-[11px] text-zinc-400">{lastLogText(props.policy)}</pre>
       </details>
     </Show>
   </div>
@@ -191,14 +192,14 @@ export const AutoUpdateModal: Component<{
         remove_old_image: mode() === "update" && removeOld(),
       });
       close();
-    } catch (e) { toast.error(errorText(e)); }
+    } catch (e) { toast.error(() => errorText(e)); }
     finally { setBusy(false); }
   };
 
   const remove = async () => {
     const p = policy();
-    if (!p || !await confirmAction(t("shared.autoUpdate.confirmDelete", { target: props.title }), { title: t("shared.autoUpdate.confirmDeleteTitle"), confirmText: t("common.action.delete") })) return;
-    try { await deleteAutoUpdate(p); close(); } catch (e) { toast.error(errorText(e)); }
+    if (!p || !await confirmAction(tx("shared.autoUpdate.confirmDelete", { target: props.title }), { title: tx("shared.autoUpdate.confirmDeleteTitle"), confirmText: tx("common.action.delete") })) return;
+    try { await deleteAutoUpdate(p); close(); } catch (e) { toast.error(() => errorText(e)); }
   };
 
   return (

@@ -2,7 +2,7 @@ import { Component, createSignal } from "solid-js";
 import { Modal } from "../shared/Modal";
 import { Button, fieldCls } from "../shared/Button";
 import { enqueue } from "../../stores/taskQueue";
-import { t } from "../../i18n";
+import { t, tx } from "../../i18n";
 
 // Imports a container filesystem tar (the reverse of ContainerDetailPage's
 // "导出 tar" / `docker export`) via the existing /api/containers/import
@@ -19,7 +19,7 @@ export const ImportContainerModal: Component<{ open: boolean; onClose: () => voi
     const f = file();
     if (!f || !ref().trim()) return;
     const r = ref();
-    enqueue({ title: () => t("container.import.task", { file: f.name, ref: r }), url: `/api/containers/import?ref=${encodeURIComponent(ref())}`, file: f });
+    enqueue({ title: tx("container.import.task", { file: f.name, ref: r }), url: `/api/containers/import?ref=${encodeURIComponent(ref())}`, file: f });
     setRef(""); setFile(undefined);
     props.onClose();
   };

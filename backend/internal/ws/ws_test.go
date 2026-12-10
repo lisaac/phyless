@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +16,8 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/moby/moby/api/pkg/stdcopy"
+
+	"phyless/backend/internal/docker/debugshell"
 )
 
 func TestCopyContainerLogsDemuxesNonTTYFrames(t *testing.T) {
@@ -132,5 +136,24 @@ func TestEventsRejectsBadFiltersBeforeUpgrade(t *testing.T) {
 	Events(nil)(rec, httptest.NewRequest(http.MethodGet, "/ws/events?type=bogus", nil))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+}
+
+func TestErrorFrameCarriesCodeAndParams(t *testing.T) {
+	var coded ErrorFrame
+	if err := json.Unmarshal(NewErrorFrame(debugshell.ErrDebugNotRunning.New(nil)), &coded); err != nil {
+		t.Fatal(err)
+	}
+	if coded.Type != "error" || coded.Code != debugshell.ErrDebugNotRunning.Code() || coded.Error == "" {
+		t.Fatalf("coded frame = %+v", coded)
+	}
+
+	var plain map[string]any
+	if err := json.Unmarshal(NewErrorFrame(errors.New("No such container: x")), &plain); err != nil {
+		t.Fatal(err)
+	}
+	// Daemon errors have no code: only the raw text, shown as is.
+	if plain["type"] != "error" || plain["error"] != "No such container: x" || plain["code"] != nil || plain["params"] != nil {
+		t.Fatalf("plain frame = %v", plain)
 	}
 }

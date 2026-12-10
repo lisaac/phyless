@@ -1,7 +1,7 @@
 import { Component, Show } from "solid-js";
 import { useFloatingSlot } from "../../stores/floatingStack";
 import { type createDownloadTask } from "../../api/download";
-import { fmt, t } from "../../i18n";
+import { fmt, t, text, type Text } from "../../i18n";
 
 // Non-blocking floating status card for file transfer progress — matches
 // PullStatusWidget's shell, but driven by XHR/fetch progress events instead
@@ -18,7 +18,7 @@ export const UploadStatusWidget: Component<{
   progress?: number;
   bytesLabel?: string;
   done: boolean;
-  error: string;
+  error: string | Text;
   onClose: () => void;
 }> = (props) => {
   const { setRef, offset } = useFloatingSlot(() => props.active);
@@ -64,7 +64,7 @@ export const UploadStatusWidget: Component<{
           </Show>
         </div>
         <Show when={props.error}>
-          <p class="border-t border-zinc-800 px-3 py-1.5 text-xs text-red-400">{props.error}</p>
+          <p class="border-t border-zinc-800 px-3 py-1.5 text-xs text-red-400">{text(props.error)}</p>
         </Show>
       </div>
     </Show>

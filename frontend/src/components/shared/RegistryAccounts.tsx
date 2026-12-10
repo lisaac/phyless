@@ -12,7 +12,7 @@ import { confirmAction } from "./ConfirmModal";
 import { browserAccount, type CredEntry, persistBrowserAccounts, type PullOptionsState } from "./PullOptions";
 import { settled } from "../../stores/resource";
 import { joinNames, serviceUsageText } from "./composeImages";
-import { t, text, errorText, type Text } from "../../i18n";
+import { t, text, errorText, type Text, tx } from "../../i18n";
 
 const KNOWN: Record<string, { label: string; cls: string }> = {
   "docker.io": { label: "Docker Hub", cls: "bg-sky-500/15 text-sky-300" },
@@ -437,8 +437,8 @@ export const ServerAccounts: Component<{ options: PullOptionsState; focus?: stri
     if (!draft.username || (!original && !draft.secret)) return t("pull.account.missingCreds");
     const body = { url: host, username: draft.username, password: draft.secret };
     try {
-      if (original) await queued(() => t("pull.account.taskUpdate", { host }), "PUT", `/api/registries/${encodeURIComponent(original.id)}`, body);
-      else await queued(() => t("pull.account.taskAdd", { host }), "POST", "/api/registries", body);
+      if (original) await queued(tx("pull.account.taskUpdate", { host }), "PUT", `/api/registries/${encodeURIComponent(original.id)}`, body);
+      else await queued(tx("pull.account.taskAdd", { host }), "POST", "/api/registries", body);
     } catch (e) {
       return text(failText(e, () => t("pull.account.saveFailed")));
     }
@@ -454,10 +454,10 @@ export const ServerAccounts: Component<{ options: PullOptionsState; focus?: stri
   };
 
   const remove = async (r: Registry) => {
-    if (!await confirmAction(t("pull.account.confirmDelete", { host: hostOf(r), user: r.username }), { title: t("pull.account.confirmDeleteTitle"), confirmText: t("common.action.delete"), danger: true })) return;
+    if (!await confirmAction(tx("pull.account.confirmDelete", { host: hostOf(r), user: r.username }), { title: tx("pull.account.confirmDeleteTitle"), confirmText: tx("common.action.delete"), danger: true })) return;
     try {
       const host = hostOf(r);
-      await queued(() => t("pull.account.taskDelete", { host }), "DELETE", `/api/registries/${encodeURIComponent(r.id)}`);
+      await queued(tx("pull.account.taskDelete", { host }), "DELETE", `/api/registries/${encodeURIComponent(r.id)}`);
       set("registryIds", (ids) => ids.filter((x) => x !== r.id));
       setStatus(r.id, undefined);
       await refetch();

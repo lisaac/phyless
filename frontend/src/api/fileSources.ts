@@ -1,6 +1,6 @@
 import { get, getToken, request } from "./client";
 import { enqueue, queued, taskError } from "../stores/taskQueue";
-import { t } from "../i18n";
+import { t, tx } from "../i18n";
 import type { FileEntry, FileListing } from "../types";
 import type { ChmodBody } from "../components/shared/PermissionModal";
 import type { TarMeta } from "./dockerTar";
@@ -76,16 +76,16 @@ export function fileSource(kind: FileSourceKind, id: string, opts: { stopped?: b
     },
     // Creating is a PUT with empty content — same endpoint the editors save through.
     create: kind === "compose" || kind === "config"
-      ? async (path: string) => { await queued(() => t("task.files.create", { path }), "PUT", withForce(url("/content", `path=${e(path)}`), true), "", { key }); }
+      ? async (path: string) => { await queued(tx("task.files.create", { path }), "PUT", withForce(url("/content", `path=${e(path)}`), true), "", { key }); }
       : undefined,
     remove: !writable ? undefined : async (path: string) => {
-      await queued(() => t("task.files.delete", { path }), "DELETE", url("", `path=${e(path)}`), undefined, { key });
+      await queued(tx("task.files.delete", { path }), "DELETE", url("", `path=${e(path)}`), undefined, { key });
     },
     rename: !writable ? undefined : async (oldPath: string, newPath: string) => {
-      await queued(() => t("task.files.rename", { path: oldPath }), "POST", url("/rename"), { old_path: oldPath, new_path: newPath }, { key });
+      await queued(tx("task.files.rename", { path: oldPath }), "POST", url("/rename"), { old_path: oldPath, new_path: newPath }, { key });
     },
     chmod: !writable ? undefined : async (body: ChmodBody) => {
-      await queued(() => t("task.files.chmod", { path: body.path }), "POST", url("/chmod"), body, { key });
+      await queued(tx("task.files.chmod", { path: body.path }), "POST", url("/chmod"), body, { key });
     },
     // Writes reach only entries inside a mount (FileEntry.mount).
     mountsOnly: kind === "container" && !!opts.stopped,
