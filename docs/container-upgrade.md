@@ -42,7 +42,7 @@ phyless.local/<kind>/<完整引用>     例：phyless.local/registry/docker.io/l
 
 一个镜像名的来源（`ImageSource` / `TagSources`）按顺序判断：该名字的 `build` 标记 → `registry` 标记 → RepoDigests 中有同一 repository → 否则 `local`。只认完全相同的名字，retag 或 FROM 出的子镜像不继承。同名 tag 被重新导入/构建时，标记随 Docker 的 tag 移动；容器仍用旧镜像时按该名字当前指向的镜像判断。
 
-`local` / `build` 来源：检查不访问 registry（tag 已指向别的本地镜像时为「待重建」，否则为 `unsupported` 并注明原因）；手动升级与自动升级都不拉取，只用本地镜像。标记 tag 在所有接口与事件中隐藏；删除 tag / 按 ID 删除镜像时一并移除，清理镜像前先回收失去对应名字的孤儿标记。标记格式、解析与判断只在 `backend/internal/docker/imagesource`。
+`local` / `build` 来源：检查不访问 registry（tag 已指向别的本地镜像时为「待重建」，否则为 `unsupported` 并注明原因）；手动升级与自动升级都不拉取，只用本地镜像。`phyless.local` 为保留名，`POST /api/images/tag` 拒绝打到这里的 tag（否则可伪造来源，且该 tag 在所有列表中不可见）。标记 tag 在所有接口与事件中隐藏；删除 tag / 按 ID 删除镜像时一并移除，清理镜像前先回收失去对应名字的孤儿标记。标记格式、解析与判断只在 `backend/internal/docker/imagesource`。
 
 已有镜像不迁移：此前经代理或浏览器导入的镜像会显示为「本地镜像」，重新拉取一次后恢复为 registry 来源。带端口的 registry（如 `localhost:5000/app`）无法构成合法的标记引用，不做标记。浏览器拉取时若本地已是最新、没有实际导入，也不会补打标记。Docker 使用 containerd 镜像存储时，CLI 直接 `docker build` / `docker load` 的镜像可能也带 RepoDigests，会被判为 registry 来源（未在真实环境验证）。
 

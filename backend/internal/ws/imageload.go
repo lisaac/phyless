@@ -44,6 +44,9 @@ var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 // maxExpect bounds ?expect=: config, manifest and index digests.
 const maxExpect = 4
 
+// markTimeout bounds marking the loaded tags after a load.
+const markTimeout = 30 * time.Second
+
 // registryExpect parses the opt-in ?source=registry&expect=<digest>[,…] the
 // browser pull sends: the digests it received from the registry. nil means
 // a plain tar upload, which is never marked.
@@ -131,7 +134,11 @@ func ImageLoad(cli imageLoader) http.HandlerFunc {
 		switch {
 		case readErr == nil && loadErr == nil:
 			if expect != nil && !sink.errored {
-				markLoaded(context.WithoutCancel(ctx), cli, sink.loaded, expect)
+				// The load is done even if the client left: mark anyway, but
+				// bounded, so a stuck daemon cannot pin this handler.
+				mctx, mcancel := context.WithTimeout(context.WithoutCancel(ctx), markTimeout)
+				markLoaded(mctx, cli, sink.loaded, expect)
+				mcancel()
 			}
 			_ = WriteMessage(conn, websocket.TextMessage, []byte(`{"status":"done"}`))
 		case !sink.errored:

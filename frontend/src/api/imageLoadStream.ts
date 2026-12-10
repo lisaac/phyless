@@ -123,9 +123,15 @@ async function pump(
   }
 }
 
-/** Appends the opt-in registry-source params (unique digests). */
+// The server's rule for ?expect= (ws/imageload.go): sha256 digests, at most 4.
+// It rejects the whole load otherwise, so anything else (a sha512 manifest
+// digest, say) is dropped here: the tag then just stays unmarked.
+const EXPECT_DIGEST = /^sha256:[0-9a-f]{64}$/;
+const MAX_EXPECT = 4;
+
+/** Appends the opt-in registry-source params (unique, valid digests). */
 export function withRegistrySource(url: string, digests?: string[]): string {
-  const expect = [...new Set((digests ?? []).filter(Boolean))];
+  const expect = [...new Set((digests ?? []).filter((d) => EXPECT_DIGEST.test(d)))].slice(0, MAX_EXPECT);
   if (!expect.length) return url;
   return `${url}${url.includes("?") ? "&" : "?"}source=registry&expect=${encodeURIComponent(expect.join(","))}`;
 }

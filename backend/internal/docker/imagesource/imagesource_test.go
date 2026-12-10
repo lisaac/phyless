@@ -226,3 +226,35 @@ func TestGCOrphans(t *testing.T) {
 		t.Fatalf("GCOrphans = %d %v removed=%v", n, err, f.removed)
 	}
 }
+
+// ctxAPI fails a tag call on a done context, like the real client.
+type ctxAPI struct{ *fakeAPI }
+
+func (c ctxAPI) ImageTag(ctx context.Context, o client.ImageTagOptions) (client.ImageTagResult, error) {
+	if err := ctx.Err(); err != nil {
+		return client.ImageTagResult{}, err
+	}
+	return c.fakeAPI.ImageTag(ctx, o)
+}
+
+// A delete usually fails because the request went away: the markers must
+// still come back, or a registry image would silently turn "local".
+func TestRestoreOutlivesCanceledContext(t *testing.T) {
+	f := ctxAPI{&fakeAPI{images: map[string]*image.InspectResponse{
+		"sha256:a": {ID: "sha256:a", RepoTags: []string{"app:v1"}},
+	}}}
+	ctx, cancel := context.WithCancel(context.Background())
+	if err := MarkRef(ctx, f, "app:v1", Registry); err != nil {
+		t.Fatal(err)
+	}
+	removed, err := UntagMarkersFor(ctx, f, "app:v1")
+	if err != nil || removed.Len() != 1 {
+		t.Fatalf("untag: %v %d", err, removed.Len())
+	}
+	cancel()
+	removed.Restore(ctx, f)
+	m, _ := Marker(Registry, "app:v1")
+	if !slices.Contains(f.images["sha256:a"].RepoTags, m) {
+		t.Fatalf("marker not restored: %v", f.images["sha256:a"].RepoTags)
+	}
+}

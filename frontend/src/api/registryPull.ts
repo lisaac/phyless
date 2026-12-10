@@ -108,36 +108,39 @@ export function registryCredsHost(host: string): string {
  *  when it is not a pullable name (empty, an image ID). A digest is ignored. */
 export function imageRegistryHost(ref: string): string {
   const name = ref.trim().split("@")[0];
-  if (!name || /^(sha256:)?[0-9a-f]{12,64}$/i.test(name)) return "";
+  if (!name || isImageId(name)) return "";
   try {
-    const host = parseImageRef(name).registryHost;
-    return host === "registry-1.docker.io" ? "docker.io" : host.toLowerCase();
+    return credsHostOf(parseImageRef(name));
   } catch {
     return "";
   }
 }
 
+/** An image ID ("sha256:<hex>" or a bare 12–64 hex prefix), not a name. The
+ *  one test for it, as the backend's isImageID. */
+export const isImageId = (ref: string): boolean => /^(sha256:)?[0-9a-f]{12,64}$/i.test(ref.trim());
+
+const credsHostOf = (p: ParsedRef) => (p.registryHost === "registry-1.docker.io" ? "docker.io" : p.registryHost.toLowerCase());
+
 /** A ref spelled out the way Docker resolves it: registry (docker.io when
  *  omitted), library/ for official Hub images and :latest when untagged, e.g.
- *  "nginx" → "docker.io/library/nginx:latest". IDs and blanks come back as is. */
+ *  "nginx" → "docker.io/library/nginx:latest". IDs, blanks and unparsable
+ *  refs come back as is. */
 export function fullImageRef(ref: string): string {
   const raw = ref.trim();
-  if (!raw || /^(sha256:)?[0-9a-f]{12,64}$/i.test(raw)) return raw;
+  if (!raw || isImageId(raw)) return raw;
   const at = raw.indexOf("@");
   const name = at >= 0 ? raw.slice(0, at) : raw;
   const digest = at >= 0 ? raw.slice(at) : "";
-  const slash = name.indexOf("/");
-  const first = slash >= 0 ? name.slice(0, slash) : "";
-  let host = "docker.io";
-  let rest = name;
-  if (first && (first.includes(".") || first.includes(":") || first === "localhost")) {
-    host = first.toLowerCase();
-    rest = name.slice(slash + 1);
+  let p: ParsedRef;
+  try {
+    p = parseImageRef(name);
+  } catch {
+    return raw;
   }
-  if (host === "index.docker.io" || host === "registry-1.docker.io") host = "docker.io";
-  if (host === "docker.io" && !rest.includes("/")) rest = `library/${rest}`;
-  const tagged = rest.lastIndexOf(":") > rest.lastIndexOf("/");
-  return `${host}/${rest}${tagged || digest ? "" : ":latest"}${digest}`;
+  // A digest without an explicit tag stays untagged (no implied :latest).
+  const tagged = name.lastIndexOf(":") > name.lastIndexOf("/");
+  return `${credsHostOf(p)}/${p.repository}${tagged || !digest ? `:${p.tag}` : ""}${digest}`;
 }
 
 /** Only the credentials of the registry a ref lives on — never another one's. */

@@ -1,5 +1,6 @@
 import type { ImageSource } from "../types";
 import { shellQuote as q } from "./shell";
+import { isImageId } from "./registryPull";
 
 /**
  * Convert docker container inspect + image inspect JSON into a docker run command.
@@ -47,7 +48,7 @@ export function upgradeImageRef(info: RefInspect): string {
 /** The same pull reference from a container list entry; "" for an untagged image. */
 export function containerImageRef(c: { Image?: string; Labels?: Record<string, string> | null }): string {
   const img = c.Image ?? "";
-  return c.Labels?.[UPGRADE_IMAGE_REF_LABEL] || (img.startsWith("sha256:") ? "" : img);
+  return c.Labels?.[UPGRADE_IMAGE_REF_LABEL] || (isImageId(img) ? "" : img);
 }
 
 /** A local or phyless-built image: never pulled or checked against a

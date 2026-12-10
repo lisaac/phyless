@@ -18,6 +18,7 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/distribution/reference"
 	"github.com/moby/moby/client"
@@ -299,9 +300,19 @@ type Removed struct {
 // Len is how many markers were removed.
 func (r Removed) Len() int { return len(r.markers) }
 
+// restoreTimeout bounds Restore once it is detached from the caller.
+const restoreTimeout = 30 * time.Second
+
 // Restore re-tags the removed markers (best effort, e.g. after the delete
-// they made way for failed).
+// they made way for failed). It outlives ctx's cancellation: the delete
+// usually fails because the request went away, and a lost registry marker
+// would silently turn the image "local" and stop its upgrades.
 func (r Removed) Restore(ctx context.Context, api API) {
+	if len(r.markers) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), restoreTimeout)
+	defer cancel()
 	for _, m := range r.markers {
 		if _, err := api.ImageTag(ctx, client.ImageTagOptions{Source: r.imageID, Target: m}); err != nil {
 			log.Printf("imagesource: cannot restore marker %s: %v", m, err)

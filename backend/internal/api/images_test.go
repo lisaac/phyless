@@ -111,7 +111,7 @@ func (c *imageActionClient) ImageTag(_ context.Context, opts client.ImageTagOpti
 func TestImageTagRequiresValidJSONAndTag(t *testing.T) {
 	client := &imageActionClient{}
 	server := &Server{docker: &docker.Client{APIClient: client}}
-	for _, body := range []string{"", "{}", `{"tag":"   "}`, "not-json"} {
+	for _, body := range []string{"", "{}", `{"tag":"   "}`, "not-json", `{"tag":" phyless.local/registry/docker.io/library/nginx:latest "}`} {
 		response := httptest.NewRecorder()
 		server.handleImageTag(response, httptest.NewRequest(http.MethodPost, "/api/images/tag?id=image", strings.NewReader(body)))
 		if response.Code != http.StatusBadRequest {

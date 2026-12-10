@@ -300,6 +300,12 @@ func (s *Server) handleImageTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body.Tag = strings.TrimSpace(body.Tag)
+	// The marker registry is phyless's own: a user tag there would forge an
+	// image's provenance and be hidden from every list.
+	if imagesource.IsMarker(body.Tag) {
+		writeError(w, http.StatusBadRequest, imagesource.Domain+" 为 phyless 保留，不能用作 tag")
+		return
+	}
 	if err := s.docker.TagImage(r.Context(), id, body.Tag); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
