@@ -5,7 +5,6 @@ import { Button } from "./Button";
 import { PullOptions, createPullOptions } from "./PullOptions";
 import { RemoveOldImageCheckbox } from "./RemoveOldImage";
 import { ImageRef } from "./ImageRef";
-import { registryRefs, uniqueSourcedRefs, type SourcedRef } from "../../api/inspect";
 import { ComposeImageList } from "./ComposeImageList";
 import { composeImageFocus, type ComposeImageEntry } from "./composeImages";
 import { confirmAction } from "./ConfirmModal";
@@ -115,7 +114,7 @@ export const AutoUpdateRecord: Component<{ policy: AutoUpdatePolicy; log?: boole
 
 /** Small marker next to a container/project name; nothing without a policy.
  *  Operators can click it to open the settings dialog. */
-export const AutoUpdateBadge: Component<{ kind: AutoUpdateKind; target?: string; title?: string; images?: SourcedRef[]; composeImages?: ComposeImageEntry[] }> = (props) => {
+export const AutoUpdateBadge: Component<{ kind: AutoUpdateKind; target?: string; title?: string; images?: string[]; composeImages?: ComposeImageEntry[] }> = (props) => {
   const p = () => autoUpdateFor(props.kind, props.target);
   const tone = () => (p()?.enabled ? toneCls(p()?.last_status) : "text-zinc-500");
   const [open, setOpen] = createSignal(false);
@@ -142,7 +141,7 @@ export const AutoUpdateModal: Component<{
   target: string | null; // container name or Compose project id; null = closed
   title: string;
   /** Image refs of the target, for showing only their registries' accounts. */
-  images?: SourcedRef[];
+  images?: string[];
   /** Compose: the running services' images (what auto-upgrade checks). */
   composeImages?: ComposeImageEntry[];
   onClose: () => void;
@@ -168,7 +167,7 @@ export const AutoUpdateModal: Component<{
   }));
 
   const close = () => { pull.reset(); props.onClose(); };
-  const targetImages = () => uniqueSourcedRefs(props.images ?? []);
+  const targetImages = () => [...new Set((props.images ?? []).filter(Boolean))];
   const compose = () => (props.kind === "compose" ? props.composeImages : undefined);
   const focus = createMemo(() => { const c = compose(); return c ? composeImageFocus(c) : undefined; });
 
@@ -209,7 +208,7 @@ export const AutoUpdateModal: Component<{
           <Show when={targetImages().length}>
             <div>
               <div class="mb-1 text-zinc-500">{t("shared.autoUpdate.images")}</div>
-              <div class="space-y-0.5"><For each={targetImages()}>{(img) => <ImageRef image={img.ref} source={img.source} class="block" />}</For></div>
+              <div class="space-y-0.5"><For each={targetImages()}>{(img) => <ImageRef image={img} class="block" />}</For></div>
             </div>
           </Show>
         }>
@@ -284,7 +283,7 @@ export const AutoUpdateModal: Component<{
 
         <div>
           <div class="mb-1 text-zinc-500">{t("shared.autoUpdate.pullMethod")}</div>
-          <PullOptions options={pull} images={focus()?.refs ?? registryRefs(targetImages())} usage={focus()?.usage} />
+          <PullOptions options={pull} images={focus()?.refs ?? props.images} usage={focus()?.usage} />
         </div>
 
         <Show when={mode() === "update"}>

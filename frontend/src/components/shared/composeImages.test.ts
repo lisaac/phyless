@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   composeImageFocus, composeImageSummary, entriesFromContainers, entriesFromPlan, groupComposeImages, isLocalBuildRef, serviceUsageText, verbBuilds,
 } from "./composeImages";
-import type { ContainerSummary, ImageSource } from "../../types";
+import type { ContainerSummary } from "../../types";
 
 const plan = {
   images: [
@@ -101,29 +101,6 @@ describe("entriesFromContainers", () => {
     // Local build images never add a registry to the account filter.
     expect(composeImageFocus(e).focus).toEqual(["docker.io", "lscr.io"]);
     expect(composeImageFocus(e).usage["docker.io"]).toEqual(["pinned"]);
-  });
-
-  it("follows the backend's ImageSource over the name heuristic", () => {
-    const withSource = (service: string, image: string, source: ImageSource) => ({ ...ctr(service, image), ImageSource: source });
-    const e = entriesFromContainers([
-      withSource("web", "ghcr.io/org/web:v1", "build"), // image: next to build:, built by phyless
-      withSource("tool", "someuser/app", "local"), // loaded/built outside phyless
-      withSource("app", "media-app", "registry"), // the default build name, but pulled
-      withSource("cache", "redis:7", "registry"),
-    ]);
-    expect(e.map((x) => [x.service, x.kind, x.source])).toEqual([
-      ["web", "local", "build"], ["tool", "local", "local"], ["app", "image", "registry"], ["cache", "image", "registry"],
-    ]);
-    // Only registry-sourced images drive the account filter.
-    expect(composeImageFocus(e).focus).toEqual(["docker.io"]);
-    expect(composeImageFocus(e).usage["docker.io"]).toEqual(["app", "cache"]);
-    const local = groupComposeImages(e).find((g) => g.host === "")!;
-    expect(local.rows.map((r) => [r.services[0], r.source])).toEqual([["tool", "local"], ["web", "build"]]);
-  });
-
-  it("falls back to the name heuristic without ImageSource", () => {
-    const e = entriesFromContainers([ctr("app", "media-app"), ctr("cache", "redis:7")]);
-    expect(e.map((x) => [x.service, x.kind, x.source])).toEqual([["app", "local", "build"], ["cache", "image", undefined]]);
   });
 
   it("isLocalBuildRef matches only compose's default build name", () => {

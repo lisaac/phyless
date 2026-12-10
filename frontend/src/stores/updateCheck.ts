@@ -2,8 +2,7 @@ import { createSignal } from "solid-js";
 import { get, imageInspectUrl, request } from "../api/client";
 import { coded } from "../api/coded";
 import { resolveImage, matchesRemote, remoteDigests, credsFor, type Creds, type RegistryCreds, type RemoteDigests } from "../api/registryPull";
-import { upgradeImageRef, imagePlatform, envDifferingFromImage, isLocalSource, type EnvCandidate } from "../api/inspect";
-import type { ImageSource } from "../types";
+import { upgradeImageRef, imagePlatform, envDifferingFromImage, type EnvCandidate } from "../api/inspect";
 import type { BrowserPullCallbacks } from "./browserPull";
 import { codeText, errorText, t } from "../i18n";
 
@@ -97,13 +96,10 @@ export interface UpdateCheckParams {
   creds?: RegistryCreds;
 }
 
-type Inspect = { Id?: string; Image?: string; Config?: { Image?: string; Labels?: Record<string, string> }; ImageSource?: ImageSource };
-
-// The server's code for an image it never checks against a registry.
-const LOCAL_SOURCE_CODE = { build: "image.update_build_source", local: "image.update_local_source" } as const;
+type Inspect = { Id?: string; Image?: string; Config?: { Image?: string; Labels?: Record<string, string> } };
 
 // Sets a backend-coded reason (the same codes the server check uses).
-function setCoded(r: Omit<UpdateCheck, "checkedAt">, code: "image.update_not_tag_ref" | (typeof LOCAL_SOURCE_CODE)[keyof typeof LOCAL_SOURCE_CODE]) {
+function setCoded(r: Omit<UpdateCheck, "checkedAt">, code: "image.update_not_tag_ref") {
   r.error_code = code;
   r.error = t(`errors.${code}`);
 }
@@ -170,13 +166,6 @@ export async function runUpdateCheck(p: UpdateCheckParams, cb: BrowserPullCallba
         }
         const tag = await inspectImage(r.ref);
         const tagMoved = !!tag?.Id && tag.Id !== r.local_id;
-        // Same rule as the server: a local or phyless-built image is never
-        // compared with (or fetched from) a registry.
-        if (isLocalSource(info.ImageSource)) {
-          if (tagMoved) r.status = "local-newer";
-          else { r.status = "unsupported"; setCoded(r, LOCAL_SOURCE_CODE[info.ImageSource as keyof typeof LOCAL_SOURCE_CODE]); }
-          continue;
-        }
         let remote: RemoteDigests;
         try {
           if (!remotes.has(key)) remotes.set(key, deps.resolve(r.ref, platform, p.workerUrl, credsFor(p.creds, r.ref), cb.signal));

@@ -8,8 +8,7 @@ import { streamTarToDaemon } from "../api/imageLoadStream";
 import { backendFetch, get, imageInspectUrl } from "../api/client";
 import { apiErrorFrom, codedError, codedMsg } from "../api/coded";
 import { awaitHelper, helperStops, isHelperEvent } from "../api/selfRestart";
-import { upgradeImageRef, imagePlatform, isLocalSource } from "../api/inspect";
-import type { ImageSource } from "../types";
+import { upgradeImageRef, imagePlatform } from "../api/inspect";
 import { errorText, t, text, type Text } from "../i18n";
 
 // A progress message: a Text follows the locale (task notes re-render).
@@ -108,10 +107,7 @@ export async function runBrowserPull(params: BrowserPullParams, cb: BrowserPullC
     platform: img.platform,
     openLayer: (i) => deps.openLayer(img, i, params.workerUrl, cb.signal, credsFor(params.creds, params.ref)),
   });
-  // Every digest we got from the registry: the server marks the loaded tag
-  // as registry-sourced only when the daemon's image ID is one of them.
-  const d = remoteDigests(img);
-  await deps.streamTarToDaemon({ tar, token: params.token, onProgress: cb.progress, signal: cb.signal, registryDigests: [d.config, d.manifest, d.digest] });
+  await deps.streamTarToDaemon({ tar, token: params.token, onProgress: cb.progress, signal: cb.signal });
 }
 
 // --- Compose: preload every project image, then orchestrate locally ---
@@ -355,7 +351,6 @@ export async function runBrowserCreate(
 type UpgradeInspect = {
   Image?: string;
   Config?: { Image?: string; Labels?: Record<string, string> };
-  ImageSource?: ImageSource;
 };
 type ImageInspect = { Os?: string; Architecture?: string; Variant?: string };
 
@@ -402,23 +397,14 @@ export async function runBrowserUpgrade(
   const image = await deps.inspectImage(imageID, cb.signal);
   if (cb.signal.aborted) throw new Error(t("common.state.cancelled"));
   const target = upgradeTarget(info, image);
-  const body = {
-    pull_policy: "never",
-    ...(params.envFromImage?.length ? { env_from_image: params.envFromImage } : {}),
-    ...(params.removeOldImage ? { remove_old_image: true } : {}),
-  };
-  const path = `/api/containers/${encodeURIComponent(params.id)}/upgrade`;
-  if (isLocalSource(info.ImageSource)) {
-    // A local or phyless-built image has no registry: never download a
-    // same-named image from one; upgrade from the local image only.
-    cb.note(() => t("task.pull.upgradeLocalSource"));
-    await deps.streamPost(path, { body, token: params.token, onProgress: cb.progress, signal: cb.signal });
-    return;
-  }
   await runBrowserAction({
     pull: { ref: target.ref, platform: target.platform, workerUrl: params.workerUrl, token: params.token, creds: params.creds },
-    path,
-    body,
+    path: `/api/containers/${encodeURIComponent(params.id)}/upgrade`,
+    body: {
+      pull_policy: "never",
+      ...(params.envFromImage?.length ? { env_from_image: params.envFromImage } : {}),
+      ...(params.removeOldImage ? { remove_old_image: true } : {}),
+    },
     note: () => t("task.pull.upgradeLocal"),
   }, cb, deps);
 }

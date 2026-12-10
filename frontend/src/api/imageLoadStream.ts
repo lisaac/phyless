@@ -24,11 +24,6 @@ export interface StreamOpts {
   token: string;
   onProgress?: (line: string) => void;
   signal?: AbortSignal;
-  /** Digests the browser received from the registry (config, manifest, index).
-   *  Sent as ?source=registry&expect=…: the server marks the loaded tag as
-   *  registry-sourced only if its image ID is one of them. Omit for a plain
-   *  tar upload, which is never marked. */
-  registryDigests?: string[];
   // Test seams:
   wsUrl?: string;
   WebSocketCtor?: new (url: string) => SocketLike;
@@ -39,7 +34,7 @@ export interface StreamOpts {
 export function streamTarToDaemon(opts: StreamOpts): Promise<void> {
   const threshold = opts.bufferedThreshold ?? 4 << 20;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const url = withRegistrySource(opts.wsUrl ?? defaultWsUrl(opts.token), opts.registryDigests);
+  const url = opts.wsUrl ?? defaultWsUrl(opts.token);
   const Ctor = (opts.WebSocketCtor ?? (WebSocket as unknown)) as new (url: string) => SocketLike;
   const socket = new Ctor(url);
   socket.binaryType = "arraybuffer";
@@ -124,19 +119,6 @@ async function pump(
   } finally {
     reader.releaseLock();
   }
-}
-
-// The server's rule for ?expect= (ws/imageload.go): sha256 digests, at most 4.
-// It rejects the whole load otherwise, so anything else (a sha512 manifest
-// digest, say) is dropped here: the tag then just stays unmarked.
-const EXPECT_DIGEST = /^sha256:[0-9a-f]{64}$/;
-const MAX_EXPECT = 4;
-
-/** Appends the opt-in registry-source params (unique, valid digests). */
-export function withRegistrySource(url: string, digests?: string[]): string {
-  const expect = [...new Set((digests ?? []).filter((d) => EXPECT_DIGEST.test(d)))].slice(0, MAX_EXPECT);
-  if (!expect.length) return url;
-  return `${url}${url.includes("?") ? "&" : "?"}source=registry&expect=${encodeURIComponent(expect.join(","))}`;
 }
 
 function defaultWsUrl(token: string): string {

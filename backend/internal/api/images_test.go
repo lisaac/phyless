@@ -111,7 +111,7 @@ func (c *imageActionClient) ImageTag(_ context.Context, opts client.ImageTagOpti
 func TestImageTagRequiresValidJSONAndTag(t *testing.T) {
 	client := &imageActionClient{}
 	server := &Server{docker: &docker.Client{APIClient: client}}
-	for _, body := range []string{"", "{}", `{"tag":"   "}`, "not-json", `{"tag":" phyless.local/registry/docker.io/library/nginx:latest "}`} {
+	for _, body := range []string{"", "{}", `{"tag":"   "}`, "not-json"} {
 		response := httptest.NewRecorder()
 		server.handleImageTag(response, httptest.NewRequest(http.MethodPost, "/api/images/tag?id=image", strings.NewReader(body)))
 		if response.Code != http.StatusBadRequest {
@@ -188,10 +188,6 @@ type imageHelperClientList struct {
 	client.APIClient
 }
 
-func (c *imageHelperClientList) ImageList(context.Context, client.ImageListOptions) (client.ImageListResult, error) {
-	return client.ImageListResult{}, nil
-}
-
 func (c *imageHelperClientList) ContainerList(context.Context, client.ContainerListOptions) (client.ContainerListResult, error) {
 	return client.ContainerListResult{Items: []container.Summary{
 		{ID: "app1", Names: []string{"/app"}},
@@ -247,10 +243,6 @@ func TestListImagesReportsCachedPlatform(t *testing.T) {
 type movedTagClient struct {
 	client.APIClient
 	inspects int
-}
-
-func (c *movedTagClient) ImageList(context.Context, client.ImageListOptions) (client.ImageListResult, error) {
-	return client.ImageListResult{}, nil
 }
 
 func (c *movedTagClient) ContainerList(context.Context, client.ContainerListOptions) (client.ContainerListResult, error) {

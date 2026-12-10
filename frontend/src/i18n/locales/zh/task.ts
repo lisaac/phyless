@@ -157,7 +157,6 @@ export default {
     createLocal: "创建容器（使用本地镜像）…",
     noUpgradeRef: "容器缺少可升级的镜像引用",
     readingContainer: "读取容器镜像信息…",
-    upgradeLocalSource: "本地镜像，不从 registry 下载；升级容器（使用本地镜像）…",
     upgradeLocal: "升级容器（使用本地镜像）…",
     building: "构建镜像…",
     pulling: "拉取镜像…",

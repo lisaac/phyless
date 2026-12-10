@@ -157,7 +157,6 @@ export default {
     createLocal: "Creating container (local image)…",
     noUpgradeRef: "The container has no image reference to upgrade",
     readingContainer: "Reading the container's image…",
-    upgradeLocalSource: "Local image, not downloaded from a registry; upgrading container (local image)…",
     upgradeLocal: "Upgrading container (local image)…",
     building: "Building images…",
     pulling: "Pulling images…",

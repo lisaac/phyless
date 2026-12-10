@@ -36,12 +36,6 @@ type pipelineAPIClient struct {
 	load    func(context.Context, io.Reader) (dockerclient.ImageLoadResult, error)
 	pull    func(context.Context, string, dockerclient.ImagePullOptions) (dockerclient.ImagePullResponse, error)
 	inspect func(context.Context, string) (image.InspectResponse, error)
-	tagged  []string // ImageTag source→target
-}
-
-func (c *pipelineAPIClient) ImageTag(_ context.Context, o dockerclient.ImageTagOptions) (dockerclient.ImageTagResult, error) {
-	c.tagged = append(c.tagged, o.Source+"→"+o.Target)
-	return dockerclient.ImageTagResult{}, nil
 }
 
 func (c *pipelineAPIClient) ImageLoad(ctx context.Context, input io.Reader, _ ...dockerclient.ImageLoadOption) (dockerclient.ImageLoadResult, error) {
@@ -759,7 +753,7 @@ func TestVerifyLoadedRequiresNormalizedPlatformMetadata(t *testing.T) {
 			api := &pipelineAPIClient{inspect: func(_ context.Context, _ string) (image.InspectResponse, error) {
 				return got, nil
 			}}
-			if _, err := verifyLoaded(context.Background(), api, tag, expectedImage{config: expected}, tc.platform); err == nil || !strings.Contains(err.Error(), tc.want) {
+			if err := verifyLoaded(context.Background(), api, tag, expectedImage{config: expected}, tc.platform); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("verifyLoaded error = %v, want %q", err, tc.want)
 			}
 		})
@@ -771,7 +765,7 @@ func TestVerifyLoadedRequiresNormalizedPlatformMetadata(t *testing.T) {
 	api := &pipelineAPIClient{inspect: func(_ context.Context, _ string) (image.InspectResponse, error) {
 		return base, nil
 	}}
-	if _, err := verifyLoaded(context.Background(), api, tag, expectedImage{config: expected}, platform); err != nil {
+	if err := verifyLoaded(context.Background(), api, tag, expectedImage{config: expected}, platform); err != nil {
 		t.Fatalf("normalized equivalent platform rejected: %v", err)
 	}
 	// arm/v6 picked from an index whose config omits variant (Docker would
@@ -781,7 +775,7 @@ func TestVerifyLoadedRequiresNormalizedPlatformMetadata(t *testing.T) {
 	api = &pipelineAPIClient{inspect: func(_ context.Context, _ string) (image.InspectResponse, error) {
 		return armNoVariant, nil
 	}}
-	if _, err := verifyLoaded(context.Background(), api, tag, expectedImage{config: expected}, v1.Platform{OS: "linux", Architecture: "arm", Variant: "v6"}); err != nil {
+	if err := verifyLoaded(context.Background(), api, tag, expectedImage{config: expected}, v1.Platform{OS: "linux", Architecture: "arm", Variant: "v6"}); err != nil {
 		t.Fatalf("loaded image without variant rejected: %v", err)
 	}
 }
@@ -1124,37 +1118,3 @@ func TestWriteImageTarStoresRepeatedLayerOnce(t *testing.T) {
 type dupLayerImage struct{ *staticTestImage }
 
 func (d dupLayerImage) Layers() ([]v1.Layer, error) { return []v1.Layer{d.layer, d.layer}, nil }
-
-func TestPullPipelineMarksVerifiedImageAsRegistry(t *testing.T) {
-	ctx := context.Background()
-	pullCtx, pullCancel := context.WithCancel(ctx)
-	defer pullCancel()
-	img, expected := newStaticTestImage(t, nil)
-	tag, err := name.NewTag("registry.example/repo:test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	api := &pipelineAPIClient{
-		load: func(_ context.Context, input io.Reader) (dockerclient.ImageLoadResult, error) {
-			if _, err := io.Copy(io.Discard, input); err != nil {
-				return nil, err
-			}
-			return io.NopCloser(strings.NewReader(`{"stream":"Loaded image: registry.example/repo:test\n"}` + "\n")), nil
-		},
-		inspect: func(context.Context, string) (image.InspectResponse, error) {
-			return image.InspectResponse{ID: expected.String(), RepoTags: []string{"registry.example/repo:test"}, Os: "linux", Architecture: "amd64"}, nil
-		},
-	}
-	rc, err := startPullPipeline(ctx, pullCtx, pullCancel, api, tag, img, expectedImage{config: expected}, v1.Platform{OS: "linux", Architecture: "amd64"}, (&http.Transport{}).Clone())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.ReadAll(rc); err != nil {
-		t.Fatalf("pull: %v", err)
-	}
-	_ = rc.Close()
-	want := expected.String() + "→phyless.local/registry/registry.example/repo:test"
-	if len(api.tagged) != 1 || api.tagged[0] != want {
-		t.Fatalf("tagged = %v, want %s", api.tagged, want)
-	}
-}

@@ -11,7 +11,7 @@ import { ConsoleModal } from "./ConsoleModal";
 import { ViewCmdModal } from "./ViewCmdModal";
 import { ContainerRow, ContainerRowHeader, containerSorts } from "./ContainerRow";
 import { UpgradeContainerModal, toUpgradeTarget, type UpgradeTarget } from "./UpgradeContainerModal";
-import { CheckUpdatesModal, type CheckTarget } from "./CheckUpdatesModal";
+import { CheckUpdatesModal } from "./CheckUpdatesModal";
 import { updateCheckFor, isUpgradable } from "../../stores/updateCheck";
 import { ImportContainerModal } from "./ImportContainerModal";
 import { Btn } from "../shared/ActionButton";
@@ -56,7 +56,7 @@ export const ContainerListPage: Component = () => {
   const [runTarget, setRunTarget] = createSignal<{ id: string; name: string } | null>(null);
   const [consoleTarget, setConsoleTarget] = createSignal<{ id: string; name: string } | null>(null);
   const [upgradeTargets, setUpgradeTargets] = createSignal<UpgradeTarget[] | null>(null);
-  const [checkTargets, setCheckTargets] = createSignal<CheckTarget[] | null>(null);
+  const [checkTargets, setCheckTargets] = createSignal<{ id: string; name: string; image?: string }[] | null>(null);
   // Bulk Run/Compose no longer opens a separate read-only viewer — it feeds
   // the same CreateContainerModal used for "+新建容器", which detects (from
   // the compose.yaml content itself) whether this is one service or many
@@ -93,7 +93,7 @@ export const ContainerListPage: Component = () => {
   const openCheck = () => {
     const sel = selected();
     const pool = sel.size ? store.items().filter((c) => sel.has(c.Id)) : store.items();
-    setCheckTargets(pool.map((c) => ({ id: c.Id, name: containerName(c) || c.Id.slice(0, 8), image: containerImageRef(c), source: c.ImageSource })));
+    setCheckTargets(pool.map((c) => ({ id: c.Id, name: containerName(c) || c.Id.slice(0, 8), image: containerImageRef(c) })));
   };
   const openBulkUpgrade = () => {
     const sel = selected();

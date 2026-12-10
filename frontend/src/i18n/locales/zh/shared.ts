@@ -4,17 +4,12 @@ export default {
     title: "确认操作",
   },
   // Separator for short inline lists of names (services, registries).
-  // ImageRef / ImageSourceChip: provenance of a local image.
-  imageSource: {
-    build: "本地构建",
-    buildTitle: "phyless 构建的镜像：不从 registry 检查或拉取，升级只使用本地镜像",
-    local: "本地镜像",
-    localTitle: "没有 registry 来源的本地镜像：不从 registry 检查或拉取，升级只使用本地镜像",
-  },
   // ComposeImageList / composeImages.ts.
   composeImages: {
     kindBuild: "build",
     kindBuildTitle: "由 Dockerfile 构建；只拉取其 FROM 基础镜像",
+    kindLocal: "本地构建",
+    kindLocalTitle: "本地构建的镜像，无法从 registry 升级",
     kindDigest: "固定 digest",
     kindDigestTitle: "按 digest 固定，拉到的始终是同一镜像",
     localGroup: "构建 / 本地镜像",

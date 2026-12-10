@@ -1,6 +1,4 @@
-import type { ImageSource } from "../types";
 import { shellQuote as q } from "./shell";
-import { isImageId } from "./registryPull";
 
 /**
  * Convert docker container inspect + image inspect JSON into a docker run command.
@@ -48,29 +46,8 @@ export function upgradeImageRef(info: RefInspect): string {
 /** The same pull reference from a container list entry; "" for an untagged image. */
 export function containerImageRef(c: { Image?: string; Labels?: Record<string, string> | null }): string {
   const img = c.Image ?? "";
-  return c.Labels?.[UPGRADE_IMAGE_REF_LABEL] || (isImageId(img) ? "" : img);
+  return c.Labels?.[UPGRADE_IMAGE_REF_LABEL] || (img.startsWith("sha256:") ? "" : img);
 }
-
-/** A local or phyless-built image: never pulled or checked against a
- *  registry. Unknown (older backend) keeps today's registry behavior. */
-export const isLocalSource = (source?: ImageSource | null): boolean => source === "local" || source === "build";
-
-/** An image reference with the backend's verdict on where it came from. */
-export interface SourcedRef { ref: string; source?: ImageSource }
-
-export const containerSourcedRef = (c: { Image?: string; Labels?: Record<string, string> | null; ImageSource?: ImageSource }): SourcedRef =>
-  ({ ref: containerImageRef(c), source: c.ImageSource });
-
-/** Non-empty refs, first occurrence of each. */
-export const uniqueSourcedRefs = (items: readonly SourcedRef[]): SourcedRef[] => {
-  const seen = new Set<string>();
-  return items.filter((i) => i.ref && !seen.has(i.ref) && !!seen.add(i.ref));
-};
-
-/** Refs a pull may reach a registry for (the account filter): local and
- *  phyless-built images are dropped. */
-export const registryRefs = (items: readonly SourcedRef[]): string[] =>
-  items.filter((i) => i.ref && !isLocalSource(i.source)).map((i) => i.ref);
 
 export interface EnvCandidate { key: string; current: string; image: string }
 

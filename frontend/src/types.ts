@@ -31,10 +31,6 @@ export interface User {
   role: Role;
 }
 
-/** Where an image tag came from, decided by the backend (marker tags /
- *  RepoDigests): registry pulls, phyless builds, anything else. */
-export type ImageSource = "registry" | "build" | "local";
-
 export interface ContainerSummary {
   Id: string;
   Names: string[];
@@ -48,8 +44,6 @@ export interface ContainerSummary {
   Command: string;
   NetworkSettings?: { Networks: Record<string, { IPAddress: string }> };
   Labels?: Record<string, string>;
-  /** phyless: provenance of the container's image reference. */
-  ImageSource?: ImageSource;
 }
 
 export interface ImageSummary {
@@ -60,8 +54,6 @@ export interface ImageSummary {
   Created: number;
   UsedBy?: { Id: string; Name: string }[];
   Platform?: string; // "os/arch[/variant]"
-  /** phyless: provenance of each tag in RepoTags. */
-  TagSources?: Record<string, ImageSource>;
 }
 
 export interface NetworkSummary {

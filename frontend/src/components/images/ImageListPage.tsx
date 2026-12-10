@@ -3,7 +3,6 @@ import { enqueue, queued, isPending, SETTLED_EVENT, type Task } from "../../stor
 import { A } from "@solidjs/router";
 import { createResourceStore } from "../../stores/resource";
 import { Modal } from "../shared/Modal";
-import { ImageSourceChip } from "../shared/ImageRef";
 import { Button, PageHeader, buttonCls, fieldCls } from "../shared/Button";
 import { confirmAction } from "../shared/ConfirmModal";
 import { PullOptions, createPullOptions, isBrowserDownload, browserPullSpec, browserWorkerReady, browserCreds } from "../shared/PullOptions";
@@ -90,8 +89,6 @@ const TagChip: Component<{
           title={t("image.tag.remove")}
           onClick={untag}
         >×</button>
-        {/* After ×, so × stays next to the tag it removes. */}
-        <ImageSourceChip source={p.img.TagSources?.[p.tag]} />
       </span>
     }>
       <input

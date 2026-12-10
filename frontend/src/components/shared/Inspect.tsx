@@ -1,10 +1,10 @@
-import { ImageRef, ImageSourceChip } from "./ImageRef";
+import { ImageRef } from "./ImageRef";
 import { Component, JSX, For, Show, createSignal, createResource, createEffect, on } from "solid-js";
 import { A, useLocation } from "@solidjs/router";
 import { get, imageInspectUrl } from "../../api/client";
 import { displayImage } from "../../api/inspect";
 import { settled } from "../../stores/resource";
-import type { ContainerSummary, ImageSource } from "../../types";
+import type { ContainerSummary } from "../../types";
 import { JsonView } from "./JsonView";
 import { Modal } from "./Modal";
 import { errorText, fmt, t } from "../../i18n";
@@ -63,20 +63,18 @@ export const openImageInspect = (ref: string) => setImageRef(ref);
 /** Image name + short id, both opening the image inspect. */
 /** `wrap`: detail pages show the whole name (wrapping); lists truncate to keep rows one line. */
 /** `full`: spell the label out with its registry (docker.io when omitted), as upgrade lists do. */
-export const ImageLink: Component<{ id?: string; label: string; class?: string; wrap?: boolean; full?: boolean; /** full mode: shown as named with a chip when local. */ source?: ImageSource }> = (p) => {
+export const ImageLink: Component<{ id?: string; label: string; class?: string; wrap?: boolean; full?: boolean }> = (p) => {
   const open = (e: MouseEvent) => { e.stopPropagation(); openImageInspect(p.id || p.label); };
   return (
     <span class={`inline-flex min-w-0 max-w-full items-baseline gap-1.5 ${p.wrap ? "flex-wrap" : ""} ${p.class ?? ""}`}>
       <button type="button" class={`min-w-0 text-left transition-colors hover:text-indigo-400 hover:underline ${p.wrap ? "break-all" : "truncate"}`} title={t("files.inspect.viewImage", { name: p.label })} onClick={open}>
-        <Show when={p.full} fallback={p.label}><ImageRef image={p.label} size="" source={p.source} chip={false} /></Show>
+        <Show when={p.full} fallback={p.label}><ImageRef image={p.label} size="" /></Show>
       </button>
       <Show when={p.id}>
         <button type="button" class="shrink-0 font-mono text-zinc-500 transition-colors hover:text-indigo-400 hover:underline" title={p.id} onClick={open}>
           {shortId(p.id)}
         </button>
       </Show>
-      {/* After the name + id pair, not between them. */}
-      <Show when={p.full}><ImageSourceChip source={p.source} /></Show>
     </span>
   );
 };

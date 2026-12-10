@@ -117,9 +117,6 @@ func (s *Server) handleSystemPrune(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, d := r.Context(), s.docker
-	if in.Images != "none" {
-		s.gcSourceMarkers(ctx)
-	}
 	unused := in.Images == "unused" // like `docker system prune -a`: also all unused build cache
 	steps := []struct {
 		key string

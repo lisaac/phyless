@@ -3,16 +3,12 @@ import { Button } from "../shared/Button";
 import { Modal } from "../shared/Modal";
 import { PullOptions, createPullOptions, isBrowserDownload, browserWorkerReady, browserSecret } from "../shared/PullOptions";
 import { enqueue } from "../../stores/taskQueue";
-import { registryRefs } from "../../api/inspect";
-import type { ImageSource } from "../../types";
 import { t } from "../../i18n";
 
 // Check-for-updates dialog: same pull options as the upgrade dialog, because
 // the check must reach the registry the same way the later pull will.
-export interface CheckTarget { id: string; name: string; image?: string; source?: ImageSource }
-
 export const CheckUpdatesModal: Component<{
-  targets: CheckTarget[] | null;
+  targets: { id: string; name: string; image?: string }[] | null;
   onClose: () => void;
 }> = (props) => {
   const pull = createPullOptions();
@@ -43,7 +39,7 @@ export const CheckUpdatesModal: Component<{
         <p class="mb-3 text-xs text-zinc-500">
           {t("container.check.hint", { n: props.targets!.length })}
         </p>
-        <PullOptions options={pull} allowBrowser images={registryRefs(props.targets!.map((x) => ({ ref: x.image ?? "", source: x.source })))} />
+        <PullOptions options={pull} allowBrowser images={props.targets!.map((x) => x.image ?? "")} />
         <div class="mt-4 flex justify-end gap-2">
           <Button onClick={close}>{t("common.action.cancel")}</Button>
           <Button variant="primary" onClick={start}>{t("container.check.start")}</Button>

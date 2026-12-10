@@ -4,16 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
-	"regexp"
-	"slices"
-	"strings"
 	"time"
 
 	"phyless/backend/internal/docker"
-	"phyless/backend/internal/docker/imagesource"
 
 	"github.com/gorilla/websocket"
 	"phyless/backend/internal/apierr"
@@ -32,56 +27,11 @@ const (
 	imageLoadIdleTimeout = 2 * time.Minute
 )
 
-// imageLoader is what this endpoint needs: the load itself, plus the plain
-// inspect/tag calls for source markers. *docker.Client satisfies it.
+// imageLoader is the only Docker method this endpoint needs. Narrowing the
+// dependency keeps the handler testable with a tiny fake; *docker.Client
+// satisfies it.
 type imageLoader interface {
 	LoadImage(ctx context.Context, tar io.Reader) (io.ReadCloser, error)
-	imagesource.API
-}
-
-var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
-
-// maxExpect bounds ?expect=: config, manifest and index digests.
-const maxExpect = 4
-
-// markTimeout bounds marking the loaded tags after a load.
-const markTimeout = 30 * time.Second
-
-// registryExpect parses the opt-in ?source=registry&expect=<digest>[,…] the
-// browser pull sends: the digests it received from the registry. nil means
-// a plain tar upload, which is never marked.
-func registryExpect(q map[string][]string) ([]string, error) {
-	source := strings.Join(q["source"], "")
-	if source == "" {
-		return nil, nil
-	}
-	if source != string(imagesource.Registry) {
-		return nil, errors.New("invalid source")
-	}
-	expect := strings.Split(strings.Join(q["expect"], ","), ",")
-	if len(expect) > maxExpect {
-		return nil, errors.New("too many expect digests")
-	}
-	for _, d := range expect {
-		if !digestPattern.MatchString(d) {
-			return nil, errors.New("invalid expect digest")
-		}
-	}
-	return expect, nil
-}
-
-// markLoaded marks each loaded tag as registry-sourced when its image ID is
-// one of the digests the browser got from the registry: the config digest
-// (classic store) or the manifest/index digest (containerd store). Anything
-// else (a different tar than announced) stays unmarked.
-func markLoaded(ctx context.Context, cli imagesource.API, tags, expect []string) {
-	for _, tag := range tags {
-		img, err := cli.ImageInspect(ctx, tag)
-		if err != nil || !slices.Contains(expect, img.ID) {
-			continue
-		}
-		imagesource.LogMark(tag, imagesource.Registry, imagesource.Mark(ctx, cli, img.ID, tag, imagesource.Registry))
-	}
 }
 
 // ImageLoad streams a browser-assembled docker-load tar into the daemon over a
@@ -89,11 +39,6 @@ func markLoaded(ctx context.Context, cli imagesource.API, tags, expect []string)
 // or disk, and daemon progress is forwarded back (with error events redacted).
 func ImageLoad(cli imageLoader) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		expect, err := registryExpect(r.URL.Query())
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
 		conn, err := upgrader.Upgrade(w, r, nil)
 		if err != nil {
 			return
@@ -133,13 +78,6 @@ func ImageLoad(cli imageLoader) http.HandlerFunc {
 		// during streaming, then this line after <-done. Never concurrently.
 		switch {
 		case readErr == nil && loadErr == nil:
-			if expect != nil && !sink.errored {
-				// The load is done even if the client left: mark anyway, but
-				// bounded, so a stuck daemon cannot pin this handler.
-				mctx, mcancel := context.WithTimeout(context.WithoutCancel(ctx), markTimeout)
-				markLoaded(mctx, cli, sink.loaded, expect)
-				mcancel()
-			}
 			_ = WriteMessage(conn, websocket.TextMessage, []byte(`{"status":"done"}`))
 		case !sink.errored:
 			_ = WriteMessage(conn, websocket.TextMessage, redactedError())
@@ -180,7 +118,6 @@ func readFramesToPipe(conn *websocket.Conn, pw *io.PipeWriter) error {
 type loadProgressSink struct {
 	conn    *websocket.Conn
 	errored bool
-	loaded  []string // tags from "Loaded image: X"
 }
 
 func (s *loadProgressSink) Write(p []byte) (int, error) {
@@ -197,14 +134,6 @@ func (s *loadProgressSink) Write(p []byte) (int, error) {
 			return 0, err
 		}
 		return len(p), nil
-	}
-	var progress struct {
-		Stream string `json:"stream"`
-	}
-	if json.Unmarshal(line, &progress) == nil {
-		if tag, ok := strings.CutPrefix(strings.TrimSpace(progress.Stream), "Loaded image: "); ok && tag != "" {
-			s.loaded = append(s.loaded, tag)
-		}
 	}
 	if err := WriteMessage(s.conn, websocket.TextMessage, line); err != nil {
 		return 0, err

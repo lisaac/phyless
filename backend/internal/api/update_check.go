@@ -13,7 +13,6 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	"phyless/backend/internal/docker"
 	dockercontainer "phyless/backend/internal/docker/container"
-	"phyless/backend/internal/docker/imagesource"
 )
 
 const (
@@ -188,17 +187,6 @@ func (s *Server) checkUpdates(ctx context.Context, ids, registryIDs []string) ([
 		t.current, err = inspectImage(info.Image)
 		if err != nil || t.current.ID == "" {
 			t.result.setError(ErrUpdateInspect.New(nil))
-			continue
-		}
-		// Only a registry-sourced tag is compared with a registry: a local or
-		// phyless-built name may belong to a stranger there.
-		if kind := refSource(t.result.Ref, info.Image, inspectImage); kind != imagesource.Registry {
-			if tag, tagErr := inspectImage(t.result.Ref); tagErr == nil && tag.ID != "" && tag.ID != t.current.ID {
-				t.result.Status = updateLocalNewer
-			} else {
-				t.result.Status = updateUnsupported
-				t.result.setError(localSourceReason(kind))
-			}
 			continue
 		}
 		t.platform = dockercontainer.ImagePlatform(t.current)

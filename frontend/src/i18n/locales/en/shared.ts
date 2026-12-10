@@ -7,15 +7,11 @@ export default {
   confirm: {
     title: "Confirm",
   },
-  imageSource: {
-    build: "Built locally",
-    buildTitle: "Built by phyless: never checked or pulled from a registry; upgrades use the local image only",
-    local: "Local image",
-    localTitle: "Local image with no registry source: never checked or pulled from a registry; upgrades use the local image only",
-  },
   composeImages: {
     kindBuild: "build",
     kindBuildTitle: "Built from a Dockerfile; only its FROM base images are pulled",
+    kindLocal: "Built locally",
+    kindLocalTitle: "A locally built image; a registry pull cannot upgrade it",
     kindDigest: "pinned digest",
     kindDigestTitle: "Pinned by digest: always pulls the same image",
     localGroup: "Built / local images",

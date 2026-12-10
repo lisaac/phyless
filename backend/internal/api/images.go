@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"slices"
@@ -17,7 +16,6 @@ import (
 	"phyless/backend/internal/docker"
 	dockercontainer "phyless/backend/internal/docker/container"
 	"phyless/backend/internal/docker/debugshell"
-	"phyless/backend/internal/docker/imagesource"
 )
 
 type containerRef struct {
@@ -29,16 +27,6 @@ type imageWithUsage struct {
 	docker.ImageSummary
 	UsedBy   []containerRef `json:"UsedBy"`
 	Platform string         `json:"Platform,omitempty"`
-	// TagSources: visible tag → registry | build | local. Marker tags
-	// themselves are dropped from RepoTags.
-	TagSources map[string]imagesource.Kind `json:"TagSources,omitempty"`
-}
-
-// imageDetail is an image inspect with marker tags dropped and TagSources
-// added, as in the list.
-type imageDetail struct {
-	docker.ImageInspect
-	TagSources map[string]imagesource.Kind `json:"TagSources,omitempty"`
 }
 
 // imagePlatforms caches image ID → "os/arch[/variant]": ImageList carries no
@@ -93,11 +81,9 @@ func (s *Server) handleListImages(w http.ResponseWriter, r *http.Request) {
 		// RepoTags/RepoDigests come from the daemon's internal reference
 		// store (map-backed) and aren't guaranteed to keep the same order
 		// call to call — same instability class as Mounts/Ports.
-		sources := imagesource.TagSources(img.RepoTags, img.RepoDigests)
-		img.RepoTags = imagesource.Visible(img.RepoTags)
 		sort.Strings(img.RepoTags)
 		sort.Strings(img.RepoDigests)
-		out[i] = imageWithUsage{ImageSummary: img, UsedBy: usedBy[img.ID], Platform: s.imagePlatform(r.Context(), img.ID), TagSources: sources}
+		out[i] = imageWithUsage{ImageSummary: img, UsedBy: usedBy[img.ID], Platform: s.imagePlatform(r.Context(), img.ID)}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -109,11 +95,9 @@ func (s *Server) handleGetImage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	sources := imagesource.TagSources(info.RepoTags, info.RepoDigests)
-	info.RepoTags = imagesource.Visible(info.RepoTags)
 	sort.Strings(info.RepoTags)
 	sort.Strings(info.RepoDigests)
-	writeJSON(w, http.StatusOK, imageDetail{ImageInspect: info, TagSources: sources})
+	writeJSON(w, http.StatusOK, info)
 }
 
 func (s *Server) handleDeleteImage(w http.ResponseWriter, r *http.Request) {
@@ -129,35 +113,12 @@ func (s *Server) handleDeleteImage(w http.ResponseWriter, r *http.Request) {
 
 // removeImage drops the image's file-browsing helpers (if any) before
 // removing the image itself — Docker refuses to remove an image that a
-// container, including our own browsing helper, still references. Source
-// markers go first too: Docker refuses to delete by ID an image referenced
-// by several repositories, and a marker would keep an untagged one alive.
+// container, including our own browsing helper, still references.
 func (s *Server) removeImage(ctx context.Context, id string, force bool) error {
 	if err := s.fs.ReleaseImage(ctx, id); err != nil {
 		return ErrImageReleaseBrowse.Wrap(err, nil)
 	}
-	return s.removeImageRef(ctx, id, force)
-}
-
-// removeImageRef is `docker rmi` as if markers did not exist: by ID every
-// marker of the image goes, by name only that name's.
-func (s *Server) removeImageRef(ctx context.Context, ref string, force bool) error {
-	untag := imagesource.UntagMarkersFor
-	if isImageID(ref) {
-		untag = imagesource.UntagMarkersOf
-	}
-	removed, err := untag(ctx, s.docker, ref)
-	if err != nil && !docker.IsNotFound(err) {
-		return err
-	}
-	if err := s.docker.RemoveImage(ctx, ref, force); err != nil {
-		if removed.Len() > 0 && docker.IsNotFound(err) {
-			return nil // the image had only markers left; removing them removed it
-		}
-		removed.Restore(ctx, s.docker)
-		return err
-	}
-	return nil
+	return s.docker.RemoveImage(ctx, id, force)
 }
 
 func flushImageProgress(w http.ResponseWriter) {
@@ -301,12 +262,6 @@ func (s *Server) handleImageTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body.Tag = strings.TrimSpace(body.Tag)
-	// The marker registry is phyless's own: a user tag there would forge an
-	// image's provenance and be hidden from every list.
-	if imagesource.IsMarker(body.Tag) {
-		writeErr(w, http.StatusBadRequest, ErrImageTagReserved.New(apierr.P{"domain": imagesource.Domain}))
-		return
-	}
 	if err := s.docker.TagImage(r.Context(), id, body.Tag); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -319,7 +274,7 @@ func (s *Server) handleImageTag(w http.ResponseWriter, r *http.Request) {
 // unrelated to the image's content digest/ID.
 func (s *Server) handleImageDeleteTag(w http.ResponseWriter, r *http.Request) {
 	ref := r.URL.Query().Get("ref")
-	if err := s.removeImageRef(r.Context(), ref, false); err != nil {
+	if err := s.docker.RemoveImage(r.Context(), ref, false); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
@@ -393,7 +348,6 @@ func (s *Server) handleImagePrune(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	dockercontainer.EmitMsg(w, MsgImagePruneStart.New(nil))
 	flushImageProgress(w)
-	s.gcSourceMarkers(r.Context())
 	report, err := s.docker.PruneImages(r.Context(), true)
 	s.df.invalidate()
 	if err != nil {
@@ -403,13 +357,4 @@ func (s *Server) handleImagePrune(w http.ResponseWriter, r *http.Request) {
 	}
 	dockercontainer.EmitMsg(w, MsgImagePruned.New(apierr.P{"count": strconv.Itoa(report.Deleted)}))
 	flushImageProgress(w)
-}
-
-// gcSourceMarkers drops markers whose name moved away (e.g. retagged from
-// the CLI) before a prune: an orphan marker would keep its image from being
-// dangling. Failures only leave markers behind.
-func (s *Server) gcSourceMarkers(ctx context.Context) {
-	if _, err := imagesource.GCOrphans(ctx, s.docker); err != nil {
-		log.Printf("imagesource: orphan cleanup skipped: %v", err)
-	}
 }

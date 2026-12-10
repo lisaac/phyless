@@ -1,7 +1,7 @@
 import { fullImageRef, imageRegistryHost } from "../../api/registryPull";
-import { containerImageRef, isLocalSource } from "../../api/inspect";
+import { containerImageRef } from "../../api/inspect";
 import type { ComposePullPlan } from "../../stores/browserPull";
-import type { ContainerSummary, ImageSource } from "../../types";
+import type { ContainerSummary } from "../../types";
 import { fmt, t } from "../../i18n";
 
 // Which images a Compose operation pulls, per service, from the same source the
@@ -11,16 +11,13 @@ import { fmt, t } from "../../i18n";
 
 /** image: pulled by tag; digest: pinned by digest (still pulled);
  *  build: built from a Dockerfile, its FROM bases pulled when the verb builds;
- *  local: a local or locally built image no registry pull can refresh (see
- *  source for which). */
+ *  local: a locally built image no registry pull can refresh. */
 export type ComposeImageKind = "image" | "digest" | "build" | "local";
 
 export interface ComposeImageEntry {
   service: string;
   ref: string;
   kind: ComposeImageKind;
-  /** Backend provenance of a running container's image (kind local). */
-  source?: ImageSource;
   /** FROM images of a build service, only when this operation builds. */
   bases?: string[];
 }
@@ -28,7 +25,6 @@ export interface ComposeImageEntry {
 export interface ComposeImageRow {
   ref: string;
   kind: ComposeImageKind;
-  source?: ImageSource;
   services: string[];
   bases: string[];
 }
@@ -79,9 +75,8 @@ const bareName = (ref: string) => {
 };
 
 /** Compose's default name for a build service's image (`<project>-<service>`,
- *  `<project>_<service>` before v2). Only a fallback for a backend that does
- *  not report ImageSource: an explicit `image:` next to `build:` cannot be
- *  told apart from a pulled image here. */
+ *  `<project>_<service>` before v2). An explicit `image:` next to `build:`
+ *  cannot be told apart from a pulled image here. */
 export function isLocalBuildRef(ref: string, project: string, service: string): boolean {
   if (!ref || !project || !service) return !ref;
   const name = bareName(ref).toLowerCase();
@@ -90,16 +85,15 @@ export function isLocalBuildRef(ref: string, project: string, service: string): 
 }
 
 /** Entries of a Compose auto-upgrade: the project's running containers, which
- *  is exactly what the backend checks and pulls. The backend's ImageSource
- *  says which are local; the name heuristic only fills in when it is absent. */
+ *  is exactly what the backend checks and pulls. */
 export function entriesFromContainers(containers: readonly ContainerSummary[]): ComposeImageEntry[] {
   return containers.filter((c) => c.State === "running").map((c) => {
     const service = c.Labels?.[LABEL_SERVICE] || (c.Names?.[0] ?? "").replace(/^\//, "");
     const ref = containerImageRef(c);
-    const source: ImageSource | undefined = c.ImageSource
-      ?? (isLocalBuildRef(ref, c.Labels?.[LABEL_PROJECT] ?? "", service) ? "build" : undefined);
-    if (isLocalSource(source)) return { service, ref, kind: "local", source };
-    return { service, ref, kind: ref.includes("@") ? "digest" : "image", ...(source ? { source } : {}) };
+    const kind: ComposeImageKind = isLocalBuildRef(ref, c.Labels?.[LABEL_PROJECT] ?? "", service)
+      ? "local"
+      : ref.includes("@") ? "digest" : "image";
+    return { service, ref, kind };
   });
 }
 
@@ -142,7 +136,7 @@ export function groupComposeImages(entries: readonly ComposeImageEntry[]): Compo
       if (!row.services.includes(e.service)) row.services.push(e.service);
       for (const b of e.bases ?? []) if (!row.bases.includes(b)) row.bases.push(b);
     } else {
-      rows.set(key, { ref: e.ref, kind: e.kind, ...(e.source ? { source: e.source } : {}), services: [e.service], bases: [...(e.bases ?? [])] });
+      rows.set(key, { ref: e.ref, kind: e.kind, services: [e.service], bases: [...(e.bases ?? [])] });
     }
   }
   const out = [...groups].map(([host, rows]): ComposeImageGroup => {

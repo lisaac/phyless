@@ -8,7 +8,7 @@ import { AutoUpdateModal, AutoUpdateRecord, scheduleText } from "../shared/AutoU
 import { createResourceStore } from "../../stores/resource";
 import { autoUpdateList, deleteAutoUpdate, runAutoUpdate, type AutoUpdatePolicy } from "../../stores/autoUpdate";
 import { containerName } from "../containers/containerActions";
-import { containerSourcedRef, uniqueSourcedRefs, type SourcedRef } from "../../api/inspect";
+import { containerImageRef } from "../../api/inspect";
 import { ImageRef } from "../shared/ImageRef";
 import { ComposeImageList } from "../shared/ComposeImageList";
 import { entriesFromContainers, type ComposeImageEntry } from "../shared/composeImages";
@@ -28,8 +28,8 @@ export const AutoUpdatesPage: Component = () => {
   onMount(() => void Promise.all([containers.refresh(), projects.refresh()]).then(() => setLoaded(true)));
   const [editing, setEditing] = createSignal<AutoUpdatePolicy | null>(null);
 
-  const targetImages = (p: AutoUpdatePolicy | null): SourcedRef[] =>
-    p?.kind === "container" ? containers.items().filter((c) => containerName(c) === p.target).map(containerSourcedRef) : [];
+  const targetImages = (p: AutoUpdatePolicy | null): string[] =>
+    p?.kind === "container" ? containers.items().filter((c) => containerName(c) === p.target).map(containerImageRef) : [];
   // Compose: the running services' images, which is what auto-upgrade checks.
   const composeImages = (p: AutoUpdatePolicy | null): ComposeImageEntry[] | undefined => {
     if (p?.kind !== "compose") return undefined;
@@ -84,7 +84,7 @@ export const AutoUpdatesPage: Component = () => {
                     </div>
                     <Show when={p.kind === "compose"} fallback={
                       <div class="mt-0.5 space-y-0.5">
-                        <For each={uniqueSourcedRefs(targetImages(p))}>{(img) => <ImageRef image={img.ref} source={img.source} class="block" />}</For>
+                        <For each={[...new Set(targetImages(p).filter(Boolean))]}>{(img) => <ImageRef image={img} class="block" />}</For>
                       </div>
                     }>
                       <div class="mt-0.5"><ComposeImageList entries={composeImages(p) ?? []} max={0} chips /></div>

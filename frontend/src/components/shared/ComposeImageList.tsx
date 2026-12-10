@@ -1,5 +1,5 @@
 import { Component, For, Show, createMemo, createSignal } from "solid-js";
-import { ImageRef, ImageSourceChip } from "./ImageRef";
+import { ImageRef } from "./ImageRef";
 import { t, type Key } from "../../i18n";
 import { composeImageSummary, groupComposeImages, joinNames, type ComposeImageEntry, type ComposeImageGroup, type ComposeImageKind } from "./composeImages";
 
@@ -10,6 +10,7 @@ import { composeImageSummary, groupComposeImages, joinNames, type ComposeImageEn
 const chip = "shrink-0 border px-1 text-[10px] leading-4";
 const KIND_CHIP: Partial<Record<ComposeImageKind, { text: Key; cls: string; title: Key }>> = {
   build: { text: "shared.composeImages.kindBuild", cls: "border-zinc-700 text-zinc-400", title: "shared.composeImages.kindBuildTitle" },
+  local: { text: "shared.composeImages.kindLocal", cls: "border-zinc-700 text-zinc-400", title: "shared.composeImages.kindLocalTitle" },
   digest: { text: "shared.composeImages.kindDigest", cls: "border-amber-500/40 text-amber-400", title: "shared.composeImages.kindDigestTitle" },
 };
 
@@ -65,8 +66,8 @@ export const ComposeImageList: Component<{
                       <div class="flex min-w-0 flex-wrap items-baseline gap-x-2">
                         <span class="break-all text-zinc-300">{joinNames(row.services)}</span>
                         <Show when={KIND_CHIP[row.kind]}>{(c) => <span class={`${chip} ${c().cls}`} title={t(c().title)}>{t(c().text)}</span>}</Show>
-                        <Show when={row.ref} fallback={<Show when={row.kind === "local"}><span class="text-[11px] text-zinc-500">{t("shared.composeImages.untaggedImage")}</span><ImageSourceChip source={row.source ?? "build"} /></Show>}>
-                          <ImageRef image={row.ref} source={row.kind === "local" ? row.source ?? "build" : undefined} class="min-w-0" />
+                        <Show when={row.ref} fallback={<Show when={row.kind === "local"}><span class="text-[11px] text-zinc-500">{t("shared.composeImages.untaggedImage")}</span></Show>}>
+                          <ImageRef image={row.ref} class="min-w-0" />
                         </Show>
                       </div>
                       <For each={row.bases}>{(b) => (

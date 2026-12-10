@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { streamTarToDaemon, withRegistrySource } from "./imageLoadStream";
+import { streamTarToDaemon } from "./imageLoadStream";
 
 function tarOf(chunks: Uint8Array[]): ReadableStream<Uint8Array> {
   let i = 0;
@@ -118,31 +118,5 @@ describe("streamTarToDaemon", () => {
     expect(s.sent.filter((x) => x instanceof Uint8Array).length).toBe(2);
     s.emit('{"status":"done"}');
     await expect(p).resolves.toBeUndefined();
-  });
-});
-
-describe("registry source params", () => {
-  const C = "sha256:" + "c".repeat(64), M = "sha256:" + "e".repeat(64);
-  it("are opt-in and carry each digest once", () => {
-    expect(withRegistrySource("ws://h/ws/images/load?token=t")).toBe("ws://h/ws/images/load?token=t");
-    expect(withRegistrySource("ws://h/ws/images/load?token=t", [C, M, M, ""]))
-      .toBe(`ws://h/ws/images/load?token=t&source=registry&expect=${encodeURIComponent(`${C},${M}`)}`);
-  });
-
-  it("drops digests the server would reject instead of failing the load", () => {
-    expect(withRegistrySource("ws://x", ["sha512:" + "a".repeat(128), "sha256:short"])).toBe("ws://x");
-    const many = ["1", "2", "3", "4", "5"].map((c) => "sha256:" + c.repeat(64));
-    expect(withRegistrySource("ws://x", many)).toBe(`ws://x?source=registry&expect=${encodeURIComponent(many.slice(0, 4).join(","))}`);
-  });
-
-  it("are sent only when the caller passes registry digests", async () => {
-    const p = streamTarToDaemon({ tar: tarOf([new Uint8Array([1])]), token: "t", wsUrl: "ws://x", WebSocketCtor: FakeSocket as never, registryDigests: [C] });
-    expect(FakeSocket.last.url).toBe(`ws://x?source=registry&expect=${encodeURIComponent(C)}`);
-    FakeSocket.last.emit(`{"status":"done"}`);
-    await p;
-    const plain = streamTarToDaemon({ tar: tarOf([new Uint8Array([1])]), token: "t", wsUrl: "ws://x", WebSocketCtor: FakeSocket as never });
-    expect(FakeSocket.last.url).toBe("ws://x");
-    FakeSocket.last.emit(`{"status":"done"}`);
-    await plain;
   });
 });

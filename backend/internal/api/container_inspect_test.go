@@ -15,10 +15,6 @@ import (
 
 type netModeClient struct{ client.APIClient }
 
-func (netModeClient) ImageInspect(context.Context, string, ...client.ImageInspectOption) (client.ImageInspectResult, error) {
-	return client.ImageInspectResult{}, errNotFound
-}
-
 func (netModeClient) ContainerInspect(_ context.Context, id string, _ client.ContainerInspectOptions) (client.ContainerInspectResult, error) {
 	mode := container.NetworkMode("bridge")
 	if id == "app" {

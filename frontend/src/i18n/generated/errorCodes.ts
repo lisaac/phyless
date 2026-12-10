@@ -144,8 +144,6 @@ export type ErrorCode =
   | "container.upgrade_inspect_new_image_failed"
   | "container.upgrade_inspect_old_image_failed"
   | "container.upgrade_list_failed"
-  | "container.upgrade_local_build_only"
-  | "container.upgrade_local_only"
   | "container.upgrade_new_exited"
   | "container.upgrade_new_image_unexpected"
   | "container.upgrade_new_version"
@@ -200,11 +198,8 @@ export type ErrorCode =
   | "image.release_browse_failed"
   | "image.source_not_http"
   | "image.tag_required"
-  | "image.tag_reserved"
-  | "image.update_build_source"
   | "image.update_cannot_compare"
   | "image.update_inspect_failed"
-  | "image.update_local_source"
   | "image.update_not_tag_ref"
   | "image.update_platform_unknown"
   | "image.update_registry_failed"
@@ -413,8 +408,6 @@ export const ERROR_PARAMS: { [K in ErrorCode]: readonly string[] } = {
   "container.upgrade_inspect_new_image_failed": ["detail"],
   "container.upgrade_inspect_old_image_failed": ["detail"],
   "container.upgrade_list_failed": ["detail"],
-  "container.upgrade_local_build_only": [],
-  "container.upgrade_local_only": [],
   "container.upgrade_new_exited": ["code"],
   "container.upgrade_new_image_unexpected": ["actual", "expected"],
   "container.upgrade_new_version": [],
@@ -469,11 +462,8 @@ export const ERROR_PARAMS: { [K in ErrorCode]: readonly string[] } = {
   "image.release_browse_failed": ["detail"],
   "image.source_not_http": [],
   "image.tag_required": [],
-  "image.tag_reserved": ["domain"],
-  "image.update_build_source": [],
   "image.update_cannot_compare": [],
   "image.update_inspect_failed": [],
-  "image.update_local_source": [],
   "image.update_not_tag_ref": [],
   "image.update_platform_unknown": [],
   "image.update_registry_failed": ["detail"],
@@ -683,8 +673,6 @@ export const ERROR_ZH: Record<ErrorCode, string> = {
   "container.upgrade_inspect_new_image_failed": "无法检查新镜像: {{detail}}",
   "container.upgrade_inspect_old_image_failed": "无法检查原镜像平台: {{detail}}",
   "container.upgrade_list_failed": "无法列出容器: {{detail}}",
-  "container.upgrade_local_build_only": "本地构建的镜像：只使用本地镜像，不拉取",
-  "container.upgrade_local_only": "本地镜像：只使用本地镜像，不拉取",
   "container.upgrade_new_exited": "新容器启动后异常退出（exit {{code}}），已恢复原容器",
   "container.upgrade_new_image_unexpected": "新容器镜像 {{actual}} 与预期 {{expected}} 不符",
   "container.upgrade_new_version": "检测到新版本，开始重建容器…",
@@ -739,11 +727,8 @@ export const ERROR_ZH: Record<ErrorCode, string> = {
   "image.release_browse_failed": "释放镜像文件浏览容器失败: {{detail}}",
   "image.source_not_http": "来源须为 http(s) URL",
   "image.tag_required": "请填写 tag",
-  "image.tag_reserved": "{{domain}} 为 phyless 保留，不能用作 tag",
-  "image.update_build_source": "本地构建的镜像（phyless build），不从 registry 检查",
   "image.update_cannot_compare": "无法比较：镜像没有 registry digest，且 phyless 无法访问该 registry",
   "image.update_inspect_failed": "无法检查容器镜像",
-  "image.update_local_source": "本地镜像（无 registry 来源），不从 registry 检查",
   "image.update_not_tag_ref": "镜像不是 registry tag 引用",
   "image.update_platform_unknown": "无法确定镜像平台",
   "image.update_registry_failed": "registry 请求失败: {{detail}}",

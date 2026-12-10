@@ -45,10 +45,6 @@ type systemClient struct {
 
 func (c *systemClient) ClientVersion() string { return c.apiVersion }
 
-func (c *systemClient) ImageList(context.Context, client.ImageListOptions) (client.ImageListResult, error) {
-	return client.ImageListResult{}, nil
-}
-
 func (c *systemClient) ServerVersion(context.Context, client.ServerVersionOptions) (client.ServerVersionResult, error) {
 	v := client.ServerVersionResult{APIVersion: c.apiVersion}
 	if c.podman {
