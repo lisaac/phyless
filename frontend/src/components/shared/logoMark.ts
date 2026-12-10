@@ -7,10 +7,13 @@ const COLORS = {
   dark:  { bg: "#3f3f46", stem: "#ffffff", bowl: "#818cf8", cursor: "#34d399" }, // zinc-700 / indigo-400 / emerald-400
 };
 
-export function logoSvg(dark: boolean): string {
+// size: "100%" fills the inline container (Logo.tsx). The favicon must use a fixed
+// pixel size — a standalone SVG image with percentage width/height has no intrinsic
+// size, and browsers then sometimes rasterize it as a tiny dot in the top-left.
+export function logoSvg(dark: boolean, size = "100%"): string {
   const c = COLORS[dark ? "dark" : "light"];
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges" width="100%" height="100%">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges" width="${size}" height="${size}">` +
     `<rect width="32" height="32" fill="${c.bg}"/>` +
     `<rect x="6" y="6" width="4" height="20" fill="${c.stem}"/>` +
     `<path fill="${c.bowl}" fill-rule="evenodd" d="M12 6h8v12h-8ZM12 10v4h4v-4Z"/>` +
@@ -19,4 +22,4 @@ export function logoSvg(dark: boolean): string {
   );
 }
 
-export const logoDataUrl = (dark: boolean) => `data:image/svg+xml,${encodeURIComponent(logoSvg(dark))}`;
+export const logoDataUrl = (dark: boolean) => `data:image/svg+xml,${encodeURIComponent(logoSvg(dark, "32"))}`;
