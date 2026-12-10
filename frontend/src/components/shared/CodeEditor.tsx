@@ -1,4 +1,4 @@
-import { Component, onMount, onCleanup, createEffect, createSignal, Show, For } from "solid-js";
+import { Component, onMount, onCleanup, createEffect, createSignal, on, Show, For } from "solid-js";
 import { Portal } from "solid-js/web";
 import {
   EditorView, keymap, highlightWhitespace, lineNumbers, highlightActiveLine, highlightActiveLineGutter,
@@ -18,9 +18,10 @@ import { json } from "@codemirror/lang-json";
 import {
   syntaxHighlighting, HighlightStyle, foldGutter, foldKeymap, indentOnInput, bracketMatching, indentUnit, foldAll, unfoldAll,
 } from "@codemirror/language";
-import { tags as t } from "@lezer/highlight";
+import { tags } from "@lezer/highlight";
 import { toast } from "./Toast";
 import { copyToClipboard } from "../../api/clipboard";
+import { t, type Key } from "../../i18n";
 
 type Lang = "yaml" | "json" | "text";
 
@@ -30,15 +31,23 @@ function langExt(lang: Lang) {
   return [];
 }
 
-// CodeMirror's built-in UI strings (search panel, folding, go-to-line) in Chinese.
-const zhPhrases = EditorState.phrases.of({
-  "Find": "查找", "Replace": "替换", "next": "下一个", "previous": "上一个", "all": "全部",
-  "match case": "区分大小写", "regexp": "正则", "by word": "全词", "replace": "替换", "replace all": "全部替换",
-  "close": "关闭", "current match": "当前匹配", "on line": "行", "replaced match on line $": "已替换第 $ 行的匹配",
-  "replaced $ matches": "已替换 $ 处", "Go to line": "跳转到行", "go": "跳转",
-  "Folded lines": "已折叠", "Unfolded lines": "已展开", "to": "至", "folded code": "折叠的代码",
-  "Fold line": "折叠", "Unfold line": "展开", "Control character": "控制字符", "Selection deleted": "已删除选区",
-});
+// CodeMirror's built-in UI strings (search panel, folding, go-to-line), by
+// CodeMirror's English phrase; resolved in the current locale and swapped
+// through a Compartment when it changes.
+const CM_PHRASES: Record<string, Extract<Key, `files.editor.cm.${string}`>> = {
+  "Find": "files.editor.cm.find", "Replace": "files.editor.cm.replace", "next": "files.editor.cm.next",
+  "previous": "files.editor.cm.previous", "all": "files.editor.cm.all", "match case": "files.editor.cm.matchCase",
+  "regexp": "files.editor.cm.regexp", "by word": "files.editor.cm.byWord", "replace": "files.editor.cm.replaceOne",
+  "replace all": "files.editor.cm.replaceAll", "close": "files.editor.cm.close", "current match": "files.editor.cm.currentMatch",
+  "on line": "files.editor.cm.onLine", "replaced match on line $": "files.editor.cm.replacedMatchOnLine",
+  "replaced $ matches": "files.editor.cm.replacedMatches", "Go to line": "files.editor.cm.goToLine", "go": "files.editor.cm.go",
+  "Folded lines": "files.editor.cm.foldedLines", "Unfolded lines": "files.editor.cm.unfoldedLines", "to": "files.editor.cm.to",
+  "folded code": "files.editor.cm.foldedCode", "Fold line": "files.editor.cm.foldLine", "Unfold line": "files.editor.cm.unfoldLine",
+  "Control character": "files.editor.cm.controlCharacter", "Selection deleted": "files.editor.cm.selectionDeleted",
+};
+const phrases = () => EditorState.phrases.of(
+  Object.fromEntries(Object.entries(CM_PHRASES).map(([phrase, key]) => [phrase, t(key)])),
+);
 
 // Panel (查找/替换) chrome — CodeMirror's defaults are light-only.
 const panelTheme = (bg: string, fg: string, field: string, border: string) => ({
@@ -90,25 +99,25 @@ const lightTheme = EditorView.theme({
 // Colors keyed to the app's own zinc/indigo/emerald palette rather than a
 // generic theme, so yaml/json editing looks native to the rest of the UI.
 const darkHighlight = syntaxHighlighting(HighlightStyle.define([
-  { tag: t.keyword, color: "#818cf8" },
-  { tag: [t.string, t.special(t.string)], color: "#34d399" },
-  { tag: t.number, color: "#fbbf24" },
-  { tag: [t.bool, t.null], color: "#f472b6" },
-  { tag: t.comment, color: "#71717a", fontStyle: "italic" },
-  { tag: [t.propertyName, t.attributeName, t.definition(t.propertyName)], color: "#7dd3fc" },
-  { tag: t.punctuation, color: "#a1a1aa" },
-  { tag: t.invalid, color: "#f87171" },
+  { tag: tags.keyword, color: "#818cf8" },
+  { tag: [tags.string, tags.special(tags.string)], color: "#34d399" },
+  { tag: tags.number, color: "#fbbf24" },
+  { tag: [tags.bool, tags.null], color: "#f472b6" },
+  { tag: tags.comment, color: "#71717a", fontStyle: "italic" },
+  { tag: [tags.propertyName, tags.attributeName, tags.definition(tags.propertyName)], color: "#7dd3fc" },
+  { tag: tags.punctuation, color: "#a1a1aa" },
+  { tag: tags.invalid, color: "#f87171" },
 ]));
 
 const lightHighlight = syntaxHighlighting(HighlightStyle.define([
-  { tag: t.keyword, color: "#4f46e5" },
-  { tag: [t.string, t.special(t.string)], color: "#059669" },
-  { tag: t.number, color: "#b45309" },
-  { tag: [t.bool, t.null], color: "#db2777" },
-  { tag: t.comment, color: "#71717a", fontStyle: "italic" },
-  { tag: [t.propertyName, t.attributeName, t.definition(t.propertyName)], color: "#0369a1" },
-  { tag: t.punctuation, color: "#52525b" },
-  { tag: t.invalid, color: "#dc2626" },
+  { tag: tags.keyword, color: "#4f46e5" },
+  { tag: [tags.string, tags.special(tags.string)], color: "#059669" },
+  { tag: tags.number, color: "#b45309" },
+  { tag: [tags.bool, tags.null], color: "#db2777" },
+  { tag: tags.comment, color: "#71717a", fontStyle: "italic" },
+  { tag: [tags.propertyName, tags.attributeName, tags.definition(tags.propertyName)], color: "#0369a1" },
+  { tag: tags.punctuation, color: "#52525b" },
+  { tag: tags.invalid, color: "#dc2626" },
 ]));
 
 // Font size (A−/A+) is a per-viewer preference shared by every editor.
@@ -137,13 +146,13 @@ const selectedText = (v: EditorView) =>
 const copy: Cmd = (v) => {
   const text = selectedText(v);
   if (!text) return false;
-  void copyToClipboard(text).then((ok) => { if (!ok) toast.error("复制失败"); });
+  void copyToClipboard(text).then((ok) => { if (!ok) toast.error(() => t("files.editor.copyFailed")); });
   return true;
 };
 // Toolbar 复制: the selection, or the whole text when nothing is selected.
 const copyAll: Cmd = (v) => {
   const text = selectedText(v) || v.state.doc.toString();
-  void copyToClipboard(text).then((ok) => (ok ? toast.success(selectedText(v) ? "已复制选中内容" : "已复制全部内容") : toast.error("复制失败")));
+  void copyToClipboard(text).then((ok) => (ok ? toast.success(selectedText(v) ? () => t("files.editor.copiedSelection") : () => t("files.editor.copiedAll")) : toast.error(() => t("files.editor.copyFailed"))));
   return true;
 };
 const cut: Cmd = (v) => {
@@ -154,19 +163,19 @@ const cut: Cmd = (v) => {
 const paste: Cmd = (v) => {
   // Needs a secure context (https/localhost); Ctrl/⌘+V always works.
   if (!navigator.clipboard || !window.isSecureContext) {
-    toast.error("浏览器不允许读取剪贴板，请使用 Ctrl/⌘+V");
+    toast.error(() => t("files.editor.clipboardDenied"));
     return true;
   }
   navigator.clipboard.readText()
     .then((text) => v.dispatch(v.state.replaceSelection(text), { userEvent: "input.paste" }))
-    .catch(() => toast.error("浏览器不允许读取剪贴板，请使用 Ctrl/⌘+V"));
+    .catch(() => toast.error(() => t("files.editor.clipboardDenied")));
   return true;
 };
 const formatJson: Cmd = (v) => {
   try {
     const text = JSON.stringify(JSON.parse(v.state.doc.toString()), null, 2) + "\n";
     v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text }, userEvent: "input.format" });
-  } catch (e) { toast.error(`JSON 格式错误：${(e as Error).message}`); }
+  } catch (e) { const message = (e as Error).message; toast.error(() => t("files.editor.jsonError", { message })); }
   return true;
 };
 const openReplace: Cmd = (v) => {
@@ -196,6 +205,7 @@ export const CodeEditor: Component<{
   const wrapCompartment = new Compartment();
   const spaceCompartment = new Compartment();
   const fontCompartment = new Compartment();
+  const phraseCompartment = new Compartment();
   const editable = !props.readOnly;
   const lang = props.language ?? "text";
   const [isDark, setIsDark] = createSignal(
@@ -215,7 +225,7 @@ export const CodeEditor: Component<{
       state: EditorState.create({
         doc: props.value,
         extensions: [
-          zhPhrases,
+          phraseCompartment.of(phrases()),
           lineNumbers(),
           highlightActiveLineGutter(),
           foldGutter(),
@@ -311,6 +321,9 @@ export const CodeEditor: Component<{
     });
   });
 
+  // Locale switch: t() inside phrases() is reactive.
+  createEffect(on(phrases, (p) => view?.dispatch({ effects: phraseCompartment.reconfigure(p) }), { defer: true }));
+
   onCleanup(() => view?.destroy());
 
   // Toolbar/menu commands keep the editor focused (so a tap on a phone doesn't
@@ -338,34 +351,34 @@ export const CodeEditor: Component<{
   const hasSel = () => cursor().sel > 0;
 
   const menuItems = (): MenuItem[] => [
-    { label: "撤销", icon: "↶", hint: "Ctrl+Z", run: undo, show: editable, off: !history$().undo },
-    { label: "重做", icon: "↷", hint: "Ctrl+Shift+Z", run: redo, show: editable, off: !history$().redo },
+    { label: t("files.editor.menu.undo"), icon: "↶", hint: "Ctrl+Z", run: undo, show: editable, off: !history$().undo },
+    { label: t("files.editor.menu.redo"), icon: "↷", hint: "Ctrl+Shift+Z", run: redo, show: editable, off: !history$().redo },
     "sep",
-    { label: "剪切", icon: "✂", hint: "Ctrl+X", run: cut, show: editable && hasSel() },
-    { label: "复制", icon: "⧉", hint: "Ctrl+C", run: copy, show: hasSel() },
-    { label: "粘贴", icon: "⎘", hint: "Ctrl+V", run: paste, show: editable },
-    { label: "全选", icon: "▣", hint: "Ctrl+A", run: selectAll },
+    { label: t("files.editor.menu.cut"), icon: "✂", hint: "Ctrl+X", run: cut, show: editable && hasSel() },
+    { label: t("common.action.copy"), icon: "⧉", hint: "Ctrl+C", run: copy, show: hasSel() },
+    { label: t("files.editor.menu.paste"), icon: "⎘", hint: "Ctrl+V", run: paste, show: editable },
+    { label: t("files.editor.menu.selectAll"), icon: "▣", hint: "Ctrl+A", run: selectAll },
     "sep",
-    { label: "查找", icon: "⌕", hint: "Ctrl+F", run: openSearchPanel },
-    { label: "替换", icon: "⇄", run: openReplace, show: editable },
-    { label: "跳转到行", icon: "↧", hint: "Ctrl+Alt+G", run: gotoLine },
-    { label: "选中所有相同项", icon: "≡", hint: "Ctrl+Shift+L", run: selectSelectionMatches, show: hasSel() },
+    { label: t("files.editor.menu.find"), icon: "⌕", hint: "Ctrl+F", run: openSearchPanel },
+    { label: t("files.editor.menu.replace"), icon: "⇄", run: openReplace, show: editable },
+    { label: t("files.editor.menu.gotoLine"), icon: "↧", hint: "Ctrl+Alt+G", run: gotoLine },
+    { label: t("files.editor.menu.selectMatches"), icon: "≡", hint: "Ctrl+Shift+L", run: selectSelectionMatches, show: hasSel() },
     "sep",
-    { label: "增加缩进", icon: "⇥", hint: "Tab", run: indentMore, show: editable },
-    { label: "减少缩进", icon: "⇤", hint: "Shift+Tab", run: indentLess, show: editable },
-    { label: "切换注释", icon: "#", hint: "Ctrl+/", run: toggleComment, show: editable && lang === "yaml" },
-    { label: "复制当前行", icon: "⇊", hint: "Shift+Alt+↓", run: copyLineDown, show: editable },
-    { label: "上移行", icon: "↑", hint: "Alt+↑", run: moveLineUp, show: editable },
-    { label: "下移行", icon: "↓", hint: "Alt+↓", run: moveLineDown, show: editable },
-    { label: "删除行", icon: "✕", hint: "Ctrl+Shift+K", run: deleteLine, show: editable },
+    { label: t("files.editor.menu.indentMore"), icon: "⇥", hint: "Tab", run: indentMore, show: editable },
+    { label: t("files.editor.menu.indentLess"), icon: "⇤", hint: "Shift+Tab", run: indentLess, show: editable },
+    { label: t("files.editor.menu.toggleComment"), icon: "#", hint: "Ctrl+/", run: toggleComment, show: editable && lang === "yaml" },
+    { label: t("files.editor.menu.copyLineDown"), icon: "⇊", hint: "Shift+Alt+↓", run: copyLineDown, show: editable },
+    { label: t("files.editor.menu.moveLineUp"), icon: "↑", hint: "Alt+↑", run: moveLineUp, show: editable },
+    { label: t("files.editor.menu.moveLineDown"), icon: "↓", hint: "Alt+↓", run: moveLineDown, show: editable },
+    { label: t("files.editor.menu.deleteLine"), icon: "✕", hint: "Ctrl+Shift+K", run: deleteLine, show: editable },
     "sep",
-    { label: "转为大写", icon: "Aa", run: mapSelection((s) => s.toUpperCase()), show: editable && hasSel() },
-    { label: "转为小写", icon: "aA", run: mapSelection((s) => s.toLowerCase()), show: editable && hasSel() },
-    { label: "去除行尾空格", icon: "␣", run: deleteTrailingWhitespace, show: editable },
-    { label: "格式化 JSON", icon: "{}", run: formatJson, show: editable && lang === "json" },
+    { label: t("files.editor.menu.upperCase"), icon: "Aa", run: mapSelection((s) => s.toUpperCase()), show: editable && hasSel() },
+    { label: t("files.editor.menu.lowerCase"), icon: "aA", run: mapSelection((s) => s.toLowerCase()), show: editable && hasSel() },
+    { label: t("files.editor.menu.trimTrailing"), icon: "␣", run: deleteTrailingWhitespace, show: editable },
+    { label: t("files.editor.menu.formatJson"), icon: "{}", run: formatJson, show: editable && lang === "json" },
     "sep",
-    { label: "全部折叠", icon: "⊟", hint: "Ctrl+Alt+[", run: foldAll },
-    { label: "全部展开", icon: "⊞", hint: "Ctrl+Alt+]", run: unfoldAll },
+    { label: t("files.editor.menu.foldAll"), icon: "⊟", hint: "Ctrl+Alt+[", run: foldAll },
+    { label: t("files.editor.menu.unfoldAll"), icon: "⊞", hint: "Ctrl+Alt+]", run: unfoldAll },
   ];
   // Drop hidden items and any separator that would lead, trail or double up.
   const visibleMenu = () => menuItems()
@@ -404,28 +417,28 @@ export const CodeEditor: Component<{
     >
       <div class={`flex shrink-0 flex-wrap items-center gap-y-0.5 border-b px-1 py-0.5 ${isDark() ? "border-zinc-800" : "border-zinc-200"}`}>
         <Show when={editable}>
-          <button class={tool()} title="撤销 (Ctrl/⌘+Z)" disabled={!history$().undo} onClick={run(undo)}>↶ 撤销</button>
-          <button class={tool()} title="重做 (Ctrl/⌘+Shift+Z)" disabled={!history$().redo} onClick={run(redo)}>↷ 重做</button>
+          <button class={tool()} title={t("files.editor.tool.undoTitle")} disabled={!history$().undo} onClick={run(undo)}>↶ {t("files.editor.menu.undo")}</button>
+          <button class={tool()} title={t("files.editor.tool.redoTitle")} disabled={!history$().redo} onClick={run(redo)}>↷ {t("files.editor.menu.redo")}</button>
         </Show>
-        <button class={tool()} title="复制选中内容；未选中时复制全部" onClick={run(copyAll)}>⧉ 复制</button>
-        <button class={tool(searching())} title="查找 / 替换 (Ctrl/⌘+F)" onClick={run(searching() ? closeSearchPanel : openSearchPanel, searching())}>
-          ⌕ {editable ? "查找替换" : "查找"}
+        <button class={tool()} title={t("files.editor.tool.copyTitle")} onClick={run(copyAll)}>⧉ {t("common.action.copy")}</button>
+        <button class={tool(searching())} title={t("files.editor.tool.findTitle")} onClick={run(searching() ? closeSearchPanel : openSearchPanel, searching())}>
+          ⌕ {editable ? t("files.editor.tool.findReplace") : t("files.editor.menu.find")}
         </button>
-        <button class={tool()} title="跳转到行 (Ctrl/⌘+Alt+G)" onClick={run(gotoLine, false)}>↧ 跳转</button>
+        <button class={tool()} title={t("files.editor.tool.gotoTitle")} onClick={run(gotoLine, false)}>↧ {t("files.editor.tool.goto")}</button>
         <Show when={editable && lang === "json"}>
-          <button class={tool()} title="格式化 JSON（2 空格缩进）" onClick={run(formatJson)}>{"{}"} 格式化</button>
+          <button class={tool()} title={t("files.editor.tool.formatTitle")} onClick={run(formatJson)}>{"{}"} {t("files.editor.tool.format")}</button>
         </Show>
-        <button class={tool()} title="全部折叠" onClick={run(foldAll)}>⊟ 折叠</button>
-        <button class={tool()} title="全部展开" onClick={run(unfoldAll)}>⊞ 展开</button>
-        <button class={tool(wrap())} title="自动换行" onClick={toggleWrap}>↵ 换行</button>
-        <button class={tool(spaces())} title="显示空格与制表符" onClick={toggleSpaces}>␣ 空白</button>
-        <button class={tool()} title="缩小字号" disabled={font() <= 10} onClick={() => zoom(-1)}>A−</button>
-        <button class={tool()} title="放大字号" disabled={font() >= 24} onClick={() => zoom(1)}>A+</button>
-        <span class="ml-auto shrink-0 px-2 font-mono text-[11px] text-zinc-500" title="光标位置 / 选中字符数 / 总行数">
-          行 {cursor().line}，列 {cursor().col}
-          <Show when={cursor().sel}>（选中 {cursor().sel}）</Show>
-          {" · 共 "}{cursor().lines} 行
-          <Show when={props.onSave}>{" · Ctrl/⌘+S 保存"}</Show>
+        <button class={tool()} title={t("files.editor.menu.foldAll")} onClick={run(foldAll)}>⊟ {t("files.editor.tool.fold")}</button>
+        <button class={tool()} title={t("files.editor.menu.unfoldAll")} onClick={run(unfoldAll)}>⊞ {t("files.editor.tool.unfold")}</button>
+        <button class={tool(wrap())} title={t("files.editor.tool.wrapTitle")} onClick={toggleWrap}>↵ {t("files.editor.tool.wrap")}</button>
+        <button class={tool(spaces())} title={t("files.editor.tool.spacesTitle")} onClick={toggleSpaces}>␣ {t("files.editor.tool.spaces")}</button>
+        <button class={tool()} title={t("files.editor.tool.fontSmaller")} disabled={font() <= 10} onClick={() => zoom(-1)}>A−</button>
+        <button class={tool()} title={t("files.editor.tool.fontLarger")} disabled={font() >= 24} onClick={() => zoom(1)}>A+</button>
+        <span class="ml-auto shrink-0 px-2 font-mono text-[11px] text-zinc-500" title={t("files.editor.status.title")}>
+          {t("files.editor.status.position", { line: cursor().line, col: cursor().col })}
+          <Show when={cursor().sel}>{t("files.editor.status.selected", { n: cursor().sel })}</Show>
+          {" · "}{t("files.editor.status.lines", { n: cursor().lines })}
+          <Show when={props.onSave}>{" · "}{t("files.editor.status.saveHint")}</Show>
         </span>
       </div>
       <div ref={host} class="flex min-h-0 flex-1 flex-col overflow-hidden" onContextMenu={openMenu} />

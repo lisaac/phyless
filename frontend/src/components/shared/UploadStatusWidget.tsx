@@ -1,7 +1,7 @@
 import { Component, Show } from "solid-js";
 import { useFloatingSlot } from "../../stores/floatingStack";
 import { type createDownloadTask } from "../../api/download";
-import { fmt } from "../../i18n";
+import { fmt, t } from "../../i18n";
 
 // Non-blocking floating status card for file transfer progress — matches
 // PullStatusWidget's shell, but driven by XHR/fetch progress events instead
@@ -35,11 +35,11 @@ export const UploadStatusWidget: Component<{
             <span class={`h-2 w-2 shrink-0 rounded-full ${
               props.done ? (props.error ? "bg-red-500" : "bg-emerald-500") : "animate-pulse bg-indigo-500"
             }`} />
-            <span class="truncate text-sm font-medium text-zinc-200">{props.label ?? "上传"} {props.filename}</span>
+            <span class="truncate text-sm font-medium text-zinc-200">{props.label ?? t("common.action.upload")} {props.filename}</span>
           </div>
           <button
             class="p-1 text-zinc-500 transition-colors hover:text-zinc-200"
-            title="关闭"
+            title={t("common.action.close")}
             onClick={props.onClose}
           >✕</button>
         </div>
@@ -48,7 +48,7 @@ export const UploadStatusWidget: Component<{
             when={props.progress !== undefined}
             fallback={
               <p class="font-mono text-xs text-zinc-500">
-                {props.done ? (props.error ? "失败" : "完成 ✓") : (props.bytesLabel ?? "")}
+                {props.done ? (props.error ? t("common.state.failed") : t("files.transfer.done")) : (props.bytesLabel ?? "")}
               </p>
             }
           >
@@ -59,7 +59,7 @@ export const UploadStatusWidget: Component<{
               />
             </div>
             <p class="mt-1.5 font-mono text-xs text-zinc-500">
-              {props.done ? (props.error ? "失败" : "完成 ✓") : `${(props.progress ?? 0).toFixed(0)}%`}
+              {props.done ? (props.error ? t("common.state.failed") : t("files.transfer.done")) : `${(props.progress ?? 0).toFixed(0)}%`}
             </p>
           </Show>
         </div>
@@ -77,7 +77,7 @@ export const UploadStatusWidget: Component<{
 export const DownloadStatusWidget: Component<{ task: ReturnType<typeof createDownloadTask> }> = (props) => (
   <UploadStatusWidget
     active={props.task.state().active}
-    label="下载"
+    label={t("common.action.download")}
     filename={props.task.state().filename}
     bytesLabel={fmt.bytes(props.task.state().bytes)}
     done={props.task.state().done}

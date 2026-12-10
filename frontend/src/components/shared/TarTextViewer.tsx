@@ -6,7 +6,7 @@ import { toast } from "./Toast";
 import { confirmAction } from "./ConfirmModal";
 import { fetchTarText, MAX_VIEW_BYTES, type TarText } from "../../api/textFile";
 import type { TarMeta } from "../../api/dockerTar";
-import { fmt } from "../../i18n";
+import { errorText, fmt, t } from "../../i18n";
 
 const langOf = (p: string) => (/\.ya?ml$/i.test(p) ? "yaml" : /\.json$/i.test(p) ? "json" : "text");
 
@@ -37,11 +37,11 @@ export const TarTextViewer: Component<{
     fetchTarText(url, c.signal)
       .then((r) => {
         if (c.signal.aborted) return;
-        if (!r) return setError("未授权");
+        if (!r) return setError(t("files.viewer.unauthorized"));
         setResult(r);
         if (r.kind === "text") setDraft(r.text);
       })
-      .catch((e) => { if (!c.signal.aborted) setError((e as Error).message); });
+      .catch((e) => { if (!c.signal.aborted) setError(errorText(e)); });
   });
 
   const text = () => { const r = result(); return r?.kind === "text" ? r : null; };
@@ -49,15 +49,15 @@ export const TarTextViewer: Component<{
   const dirty = () => editable() && draft() !== text()!.text;
 
   const save = async () => {
-    const t = text();
-    if (!t || !props.onSave || saving() || !dirty()) return;
+    const cur = text();
+    if (!cur || !props.onSave || saving() || !dirty()) return;
     setSaving(true);
     try {
       const saved = draft();
-      if (await props.onSave(props.path, saved, t.meta) === false) return;
-      setResult({ ...t, text: saved, size: new TextEncoder().encode(saved).byteLength });
-      toast.success("已保存");
-    } catch (e) { toast.error((e as Error).message); }
+      if (await props.onSave(props.path, saved, cur.meta) === false) return;
+      setResult({ ...cur, text: saved, size: new TextEncoder().encode(saved).byteLength });
+      toast.success(() => t("common.state.saved"));
+    } catch (e) { toast.error(errorText(e)); }
     finally { setSaving(false); }
   };
 
@@ -66,7 +66,7 @@ export const TarTextViewer: Component<{
     if (asking) return;
     if (dirty()) {
       asking = true;
-      const ok = await confirmAction("修改尚未保存，确定放弃？", { title: "放弃修改", confirmText: "放弃", danger: true });
+      const ok = await confirmAction(t("files.viewer.discardConfirm"), { title: t("files.viewer.discardTitle"), confirmText: t("files.viewer.discard"), danger: true });
       asking = false;
       if (!ok) return;
     }
@@ -80,23 +80,23 @@ export const TarTextViewer: Component<{
           <p class="py-6 text-center text-sm text-red-400">{error()}</p>
         </Show>
         <Show when={!error() && !result()}>
-          <p class="py-12 text-center text-xs text-zinc-500">加载中…</p>
+          <p class="py-12 text-center text-xs text-zinc-500">{t("common.state.loading")}</p>
         </Show>
         <Show when={result()?.kind === "binary"}>
-          <p class="py-6 text-center text-sm text-zinc-400">二进制文件，无法预览，请下载查看</p>
+          <p class="py-6 text-center text-sm text-zinc-400">{t("files.viewer.binary")}</p>
         </Show>
         <Show when={result()?.kind === "dir"}>
-          <p class="py-6 text-center text-sm text-zinc-400">这是一个目录</p>
+          <p class="py-6 text-center text-sm text-zinc-400">{t("files.viewer.dir")}</p>
         </Show>
         <Show when={(() => { const r = result(); return r?.kind === "link" ? r : null; })()}>
-          {(r) => <p class="py-6 text-center font-mono text-sm text-zinc-400">链接 → {r().target}</p>}
+          {(r) => <p class="py-6 text-center font-mono text-sm text-zinc-400">{t("files.viewer.link", { target: r().target })}</p>}
         </Show>
         <Show when={text()}>
-          {(t) => (
+          {(cur) => (
             <>
-              <Show when={t().truncated}>
+              <Show when={cur().truncated}>
                 <p class="mb-2 text-xs text-amber-500">
-                  文件 {fmt.bytes(t().size)}，仅显示前 {fmt.bytes(MAX_VIEW_BYTES)}{props.onSave ? "，已禁用编辑以免截断覆盖原文件" : ""}
+                  {t(props.onSave ? "files.viewer.truncatedReadOnly" : "files.viewer.truncated", { size: fmt.bytes(cur().size), max: fmt.bytes(MAX_VIEW_BYTES) })}
                 </p>
               </Show>
               <div class="h-[70vh]">
@@ -110,9 +110,9 @@ export const TarTextViewer: Component<{
               </div>
               <Show when={editable()}>
                 <div class="mt-3 flex justify-end gap-2">
-                  <Button onClick={close}>关闭</Button>
+                  <Button onClick={close}>{t("common.action.close")}</Button>
                   <Button variant="primary" disabled={!dirty() || saving()} onClick={save}>
-                    {saving() ? "保存中…" : "保存"}
+                    {saving() ? t("common.state.saving") : t("common.action.save")}
                   </Button>
                 </div>
               </Show>

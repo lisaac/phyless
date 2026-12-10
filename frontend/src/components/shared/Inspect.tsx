@@ -7,7 +7,7 @@ import { settled } from "../../stores/resource";
 import type { ContainerSummary, ImageSource } from "../../types";
 import { JsonView } from "./JsonView";
 import { Modal } from "./Modal";
-import { fmt } from "../../i18n";
+import { errorText, fmt, t } from "../../i18n";
 
 export const shortId = (id: string | undefined) => (id ?? "").replace(/^sha256:/, "").slice(0, 12);
 export const cname = (c: { Names?: string[] }) => (c.Names?.[0] ?? "").replace(/^\//, "");
@@ -67,7 +67,7 @@ export const ImageLink: Component<{ id?: string; label: string; class?: string; 
   const open = (e: MouseEvent) => { e.stopPropagation(); openImageInspect(p.id || p.label); };
   return (
     <span class={`inline-flex min-w-0 max-w-full items-baseline gap-1.5 ${p.wrap ? "flex-wrap" : ""} ${p.class ?? ""}`}>
-      <button type="button" class={`min-w-0 text-left transition-colors hover:text-indigo-400 hover:underline ${p.wrap ? "break-all" : "truncate"}`} title={`查看镜像 inspect：${p.label}`} onClick={open}>
+      <button type="button" class={`min-w-0 text-left transition-colors hover:text-indigo-400 hover:underline ${p.wrap ? "break-all" : "truncate"}`} title={t("files.inspect.viewImage", { name: p.label })} onClick={open}>
         <Show when={p.full} fallback={p.label}><ImageRef image={p.label} size="" source={p.source} chip={false} /></Show>
       </button>
       <Show when={p.id}>
@@ -87,13 +87,13 @@ export const ImageInfo: Component<{
 }> = (p) => {
   const tags = () => (p.img.RepoTags ?? []).join(", ") || "<none>";
   return (
-    <InfoBar kind="镜像">
-      <Info k="标签" title={tags()}>{tags()}</Info>
+    <InfoBar kind={t("files.inspect.image")}>
+      <Info k={t("common.field.tag")} title={tags()}>{tags()}</Info>
       <Info k="ID" title={p.img.Id}><span class="select-all">{shortId(p.img.Id)}</span></Info>
-      <Info k="大小">{fmtBytes(p.img.Size)}</Info>
-      <Show when={p.img.Platform}><Info k="平台">{p.img.Platform}</Info></Show>
-      <Info k="创建">{fmtWhen(p.img.Created)}</Info>
-      <Info k="使用容器" title={(p.img.UsedBy ?? []).map((c) => c.Name).join("\n") || undefined}><ContainerLinks items={p.img.UsedBy ?? []} /></Info>
+      <Info k={t("common.field.size")}>{fmtBytes(p.img.Size)}</Info>
+      <Show when={p.img.Platform}><Info k={t("common.field.platform")}>{p.img.Platform}</Info></Show>
+      <Info k={t("files.inspect.created")}>{fmtWhen(p.img.Created)}</Info>
+      <Info k={t("files.inspect.usedBy")} title={(p.img.UsedBy ?? []).map((c) => c.Name).join("\n") || undefined}><ContainerLinks items={p.img.UsedBy ?? []} /></Info>
     </InfoBar>
   );
 };
@@ -102,12 +102,12 @@ export const ImageInfo: Component<{
 export const ContainerInfo: Component<{ c: ContainerSummary }> = (p) => {
   const project = () => p.c.Labels?.["com.docker.compose.project"];
   return (
-    <InfoBar kind="容器">
-      <Info k="名称">{cname(p.c) || "—"}</Info>
+    <InfoBar kind={t("files.inspect.container")}>
+      <Info k={t("common.field.name")}>{cname(p.c) || "—"}</Info>
       <Info k="ID" title={p.c.Id}><span class="select-all">{shortId(p.c.Id)}</span></Info>
-      <Info k="镜像" title={p.c.Image}><ImageLink id={p.c.ImageID} label={displayImage(p.c.Image, p.c.Labels)} /></Info>
-      <Info k="状态">{p.c.Status || p.c.State}</Info>
-      <Info k="创建">{fmtWhen(p.c.Created)}</Info>
+      <Info k={t("files.inspect.image")} title={p.c.Image}><ImageLink id={p.c.ImageID} label={displayImage(p.c.Image, p.c.Labels)} /></Info>
+      <Info k={t("common.field.status")}>{p.c.Status || p.c.State}</Info>
+      <Info k={t("files.inspect.created")}>{fmtWhen(p.c.Created)}</Info>
       <Show when={project()}><Info k="Compose">{project()}</Info></Show>
     </InfoBar>
   );
@@ -136,7 +136,7 @@ export const ImageInspectModal: Component = () => {
     <Modal open={!!imageRef()} onClose={() => setImageRef(null)} title={`Inspect · ${title()}`} wide>
       <Show
         when={!res.loading && d()}
-        fallback={<p class={r()?.error ? "text-xs text-red-400" : "text-xs text-zinc-500"}>{r()?.error ? `加载失败：${(r()!.error as Error).message}` : "加载中…"}</p>}
+        fallback={<p class={r()?.error ? "text-xs text-red-400" : "text-xs text-zinc-500"}>{r()?.error ? t("files.inspect.loadFailed", { message: errorText(r()!.error) }) : t("common.state.loading")}</p>}
       >
         <ImageInfo img={{ ...d(), Platform: [d().Os, d().Architecture, d().Variant].filter(Boolean).join("/"), UsedBy: r()!.usedBy }} />
         <JsonView data={d()} />

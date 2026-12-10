@@ -1,5 +1,6 @@
 import { Component, onMount, onCleanup, createEffect, createSignal } from "solid-js";
 import { connectWS, reportWSError } from "../../api/ws";
+import { t } from "../../i18n";
 
 // Generic log-stream viewer — pause/resume, auto-scroll, clear, buffered
 // flush (throttled so a fast-scrolling log doesn't thrash layout). Driven
@@ -62,7 +63,7 @@ export const LogsView: Component<{ wsUrl: string; heightClass?: string }> = (pro
       onClose: () => {
         if (current === connection) append(decoder.decode());
       },
-      onError: () => { if (current === connection) reportWSError("日志实时连接"); },
+      onError: () => { if (current === connection) reportWSError(t("files.logs.wsKind")); },
     });
   };
 
@@ -88,12 +89,12 @@ export const LogsView: Component<{ wsUrl: string; heightClass?: string }> = (pro
         <button
           class={`border px-2 py-0.5 transition-colors ${paused() ? "border-zinc-500 text-zinc-200" : "border-zinc-700 text-zinc-500 hover:text-zinc-200"}`}
           onClick={() => setPaused((v) => !v)}
-        >{paused() ? "▶ 继续" : "⏸ 暂停"}</button>
+        >{paused() ? `▶ ${t("files.logs.resume")}` : `⏸ ${t("common.action.pause")}`}</button>
         <label class="flex cursor-pointer items-center gap-1.5 text-zinc-500">
           <input type="checkbox" checked={autoScroll()} onChange={(e) => setAutoScroll(e.currentTarget.checked)} />
-          自动滚动
+          {t("files.logs.autoScroll")}
         </label>
-        <button class="text-zinc-400 hover:text-zinc-300" onClick={() => { buf = ""; setText(""); }}>清空</button>
+        <button class="text-zinc-400 hover:text-zinc-300" onClick={() => { buf = ""; setText(""); }}>{t("files.logs.clear")}</button>
       </div>
       <pre
         ref={box}

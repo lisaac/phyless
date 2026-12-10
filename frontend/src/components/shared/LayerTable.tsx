@@ -2,6 +2,7 @@ import { Component, For, Show, createResource, createSignal } from "solid-js";
 import { get } from "../../api/client";
 import { settled } from "../../stores/resource";
 import { fmtBytes, fmtWhen } from "./Inspect";
+import { errorText, t } from "../../i18n";
 
 // One row of `docker history` (GET /api/images/history), newest layer first.
 interface HistoryItem { Id: string; Created: number; CreatedBy: string; Size: number; Comment?: string }
@@ -62,25 +63,25 @@ export const LayerTable: Component<{
   return (
     <Show
       when={!res.loading && !settled(res)?.error}
-      fallback={<p class={settled(res)?.error ? "text-xs text-red-400" : "text-xs text-zinc-500"}>{settled(res)?.error ? `加载失败：${settled(res)!.error!.message}` : "加载中…"}</p>}
+      fallback={<p class={settled(res)?.error ? "text-xs text-red-400" : "text-xs text-zinc-500"}>{settled(res)?.error ? t("files.inspect.loadFailed", { message: errorText(settled(res)!.error) }) : t("common.state.loading")}</p>}
     >
       <p class="mb-2 text-xs text-zinc-500">
-        <Show when={p.writable}>可写层 {p.writable!.loading ? "计算中…" : p.writable!.failed ? "获取失败" : fmtBytes(p.writable!.size)} · </Show>
-        镜像 {items().length} 层（{fileLayers()} 层含文件，其余只改元数据），合计 {fmtBytes(total())}
+        <Show when={p.writable}>{t("files.layers.writable", { size: p.writable!.loading ? t("files.layers.computing") : p.writable!.failed ? t("files.layers.fetchFailed") : fmtBytes(p.writable!.size) })} · </Show>
+        {t("files.layers.summary", { n: items().length, files: fileLayers(), size: fmtBytes(total()) })}
       </p>
       <div class="border border-zinc-800">
         <div class="hidden gap-3 border-b border-zinc-800 px-3 py-1.5 text-[10px] uppercase tracking-widest text-zinc-500 sm:flex">
           <span class="w-6 shrink-0">#</span>
-          <span class="w-20 shrink-0">大小</span>
-          <span class="w-36 shrink-0">创建</span>
-          <span class="flex-1">层命令</span>
+          <span class="w-20 shrink-0">{t("common.field.size")}</span>
+          <span class="w-36 shrink-0">{t("files.inspect.created")}</span>
+          <span class="flex-1">{t("files.layers.colCmd")}</span>
         </div>
         <Show when={p.writable}>
           {(w) => (
             <Row idx="W" size={w().size ?? 0} max={max()}>
-              <span class="text-zinc-200">容器可写层</span>
+              <span class="text-zinc-200">{t("files.layers.writableLayer")}</span>
               <Show when={w().onShow}>
-                <button type="button" class="ml-2 text-indigo-400 hover:text-indigo-300 hover:underline" onClick={() => w().onShow!()}>查看改动</button>
+                <button type="button" class="ml-2 text-indigo-400 hover:text-indigo-300 hover:underline" onClick={() => w().onShow!()}>{t("files.layers.viewChanges")}</button>
               </Show>
             </Row>
           )}

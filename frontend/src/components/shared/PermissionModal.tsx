@@ -2,6 +2,7 @@ import { Component, createSignal, For, Show } from "solid-js";
 import { Button, fieldCls } from "./Button";
 import { Modal } from "./Modal";
 import type { FileEntry } from "../../types";
+import { t } from "../../i18n";
 
 // What every writable file source's chmod endpoint takes; "" leaves it as is.
 export interface ChmodBody { path: string; mode?: string; owner?: string; recursive?: boolean }
@@ -20,8 +21,8 @@ export function modeToOctal(ls: string): string {
   return special ? special + oct : oct;
 }
 
-const ROWS = ["所有者", "组", "其他"];
-const COLS = ["读", "写", "执行"];
+const ROWS = ["owner", "group", "other"] as const;
+const COLS = ["read", "write", "exec"] as const;
 
 type Pending = { entry: FileEntry; path: string; resolve: (b: ChmodBody | null) => void };
 const [pending, setPending] = createSignal<Pending | null>(null);
@@ -61,18 +62,18 @@ const PermissionForm: Component<Pending> = (props) => {
   };
 
   return (
-    <Modal open onClose={() => done(null)} title={`权限：${props.entry.name}`} priority>
+    <Modal open onClose={() => done(null)} title={t("files.perm.title", { name: props.entry.name })} priority>
       <table class="mb-3 w-full text-center text-xs text-zinc-400">
-        <thead><tr><th /><For each={COLS}>{(c) => <th class="pb-1 font-normal">{c}</th>}</For></tr></thead>
+        <thead><tr><th /><For each={COLS}>{(c) => <th class="pb-1 font-normal">{t(`files.perm.col.${c}`)}</th>}</For></tr></thead>
         <tbody>
           <For each={ROWS}>
             {(row, r) => (
               <tr>
-                <td class="py-1 text-left">{row}</td>
+                <td class="py-1 text-left">{t(`files.perm.row.${row}`)}</td>
                 <For each={COLS}>
                   {(col, c) => {
                     const bit = 1 << (8 - (r() * 3 + c()));
-                    return <td><input type="checkbox" aria-label={`${row}${col}`} checked={!!(bits() & bit)} disabled={!validMode()} onChange={() => toggle(bit)} /></td>;
+                    return <td><input type="checkbox" aria-label={t("files.perm.bit", { row: t(`files.perm.row.${row}`), col: t(`files.perm.col.${col}`) })} checked={!!(bits() & bit)} disabled={!validMode()} onChange={() => toggle(bit)} /></td>;
                   }}
                 </For>
               </tr>
@@ -81,25 +82,25 @@ const PermissionForm: Component<Pending> = (props) => {
         </tbody>
       </table>
       <label class="mb-3 block text-sm text-zinc-300">
-        权限（八进制）
+        {t("files.perm.mode")}
         <input class={`mt-1 font-mono ${fieldCls}`} inputMode="numeric" value={mode()} onInput={(e) => setMode(e.currentTarget.value.trim())} />
       </label>
       <label class="mb-3 block text-sm text-zinc-300">
-        所有者 uid:gid
+        {t("files.perm.owner")}
         <input class={`mt-1 font-mono ${fieldCls}`} placeholder="1000:1000" value={owner()} onInput={(e) => setOwner(e.currentTarget.value.trim())} />
       </label>
       <Show when={props.entry.is_dir}>
         <label class="flex items-center gap-2 text-sm text-zinc-300">
           <input type="checkbox" checked={recursive()} onChange={(e) => setRecursive(e.currentTarget.checked)} />
-          应用到目录下所有文件（-R）
+          {t("files.perm.recursive")}
         </label>
       </Show>
       <Show when={!validMode() || !validOwner()}>
-        <p class="mt-3 text-xs text-red-400">{!validMode() ? "权限须为 3 或 4 位八进制数，如 755" : "所有者须为数字 uid 或 uid:gid"}</p>
+        <p class="mt-3 text-xs text-red-400">{t(!validMode() ? "files.perm.badMode" : "files.perm.badOwner")}</p>
       </Show>
       <div class="mt-5 flex justify-end gap-2">
-        <Button onClick={() => done(null)}>取消</Button>
-        <Button variant="primary" disabled={!validMode() || !validOwner()} onClick={submit}>应用</Button>
+        <Button onClick={() => done(null)}>{t("common.action.cancel")}</Button>
+        <Button variant="primary" disabled={!validMode() || !validOwner()} onClick={submit}>{t("common.action.apply")}</Button>
       </div>
     </Modal>
   );

@@ -5,7 +5,7 @@ import {
 import { useSearchParams } from "@solidjs/router";
 import { createTabState } from "../../stores/tabs";
 import { ToggleTag } from "./ActionButton";
-import { fmt } from "../../i18n";
+import { fmt, t } from "../../i18n";
 
 const MIN_PAGE = 20;
 
@@ -129,7 +129,7 @@ export const FilterChips: Component<{
         <Show when={on() || p.view.count(f.key) > 0}>
           <button
             class={`border px-1.5 py-0.5 text-[11px] transition-colors ${TONE[f.tone][on() ? 1 : 0]}`}
-            title={on() ? `取消筛选${f.label}` : f.title ?? `筛选${f.label}`}
+            title={on() ? t("files.list.unfilter", { label: f.label }) : f.title ?? t("files.list.filter", { label: f.label })}
             onClick={() => { p.view.setFilter(on() ? p.view.filter().filter((k) => k !== f.key) : [...p.view.filter(), f.key]); p.onChange?.(); }}
           >
             {f.label} {p.view.count(f.key)}{on() ? " ✕" : ""}
@@ -178,14 +178,14 @@ export const FilterMenu: Component<{ view: FilterView; all: string; onChange?: (
       <div ref={root} class="group relative inline-flex" onPointerEnter={place}>
         <button
           class={`border px-1.5 py-0.5 text-[11px] transition-colors ${TONE[head().tone][on() ? 1 : 0]}`}
-          title={on() ? `取消筛选${head().label}` : head().title ?? `筛选${head().label}`}
+          title={on() ? t("files.list.unfilter", { label: head().label }) : head().title ?? t("files.list.filter", { label: head().label })}
           onClick={() => set(on() ? without() : [...without(), p.all])}
         >
-          {head().label} {picked().length ? `${picked().length} 项` : p.view.count(p.all)}{on() ? " ✕" : ""}
+          {head().label} {picked().length ? t("files.list.picked", { n: picked().length }) : p.view.count(p.all)}{on() ? " ✕" : ""}
         </button>
         <button
           class={`border border-l-0 px-1 py-0.5 text-[11px] transition-colors ${TONE[head().tone][on() ? 1 : 0]}`}
-          title={`选择具体${head().label}`}
+          title={t("files.list.pickSpecific", { label: head().label })}
           aria-expanded={open()}
           onClick={() => { setOpen(!open()); place(); }}
         >▾</button>
@@ -196,7 +196,7 @@ export const FilterMenu: Component<{ view: FilterView; all: string; onChange?: (
           style={{ transform: `translateX(${pos().dx}px)` }}
         >
           <div class="flex max-h-44 w-max max-w-[min(16rem,calc(100vw-1rem))] flex-wrap gap-1 overflow-y-auto border border-zinc-700 bg-zinc-950 p-1 shadow-2xl">
-            <For each={options()} fallback={<span class="text-zinc-500">无</span>}>
+            <For each={options()} fallback={<span class="text-zinc-500">{t("common.choice.none")}</span>}>
               {(o) => (
                 <ToggleTag active={p.view.filter().includes(o.key)} colors={TONE[toneOf(o.label)]} title={o.title} onClick={() => toggleOption(o.key)}>
                   {p.view.filter().includes(o.key) ? "✓ " : ""}{o.label} <span class="opacity-60">{p.view.count(o.key)}</span>
@@ -232,7 +232,7 @@ export const SearchBox: Component<{
     <Show when={p.value}>
       <button
         class="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300"
-        aria-label="清除搜索"
+        aria-label={t("files.list.clearSearch")}
         onClick={() => p.onInput("")}
       >
         ×
@@ -271,10 +271,10 @@ export function More<T>(p: { each: readonly T[] | undefined; max?: number; class
       <Show when={hidden() > 0}>
         <button
           class="w-fit text-left text-[11px] text-zinc-500 transition-colors hover:text-indigo-400 hover:underline"
-          title={open() ? "收起" : `展开其余 ${hidden()} 项`}
+          title={open() ? t("common.action.collapse") : t("files.list.expandRest", { n: hidden() })}
           onClick={(e) => { e.stopPropagation(); setOpen(!open()); }}
         >
-          {open() ? "收起" : `+${hidden()} 更多`}
+          {open() ? t("common.action.collapse") : t("files.list.more", { n: hidden() })}
         </button>
       </Show>
     </div>

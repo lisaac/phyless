@@ -4,6 +4,7 @@ import { confirmAction } from "./ConfirmModal";
 import { filesWindowUrl, openPopup, type FileSourceRef } from "../../api/fileSources";
 import { editPermissions, type ChmodBody } from "./PermissionModal";
 import { toast } from "./Toast";
+import { errorText, t, T } from "../../i18n";
 
 function fmtSize(b: number): string {
   if (b < 1024) return `${b}B`;
@@ -28,7 +29,6 @@ const Spinner: Component<{ size?: number }> = (p) => (
 
 type Change = "A" | "C" | "D";
 const CHANGES: Change[] = ["A", "C", "D"];
-const CHANGE_LABEL: Record<Change, string> = { A: "新增", C: "修改", D: "删除" };
 // Same look as the compose list's「运行中发现」tag.
 const tagClass = "border px-1.5 py-0.5 text-[10px] leading-none";
 
@@ -95,7 +95,7 @@ interface FileBrowserProps {
 // in its OWN <Suspense> here means the body runs under this boundary instead
 // — first load shows just the spinner, the modal stays put.
 export const FileBrowser: Component<FileBrowserProps> = (props) => (
-  <Suspense fallback={<div class="flex items-center justify-center gap-2 py-12 text-xs text-zinc-500"><Spinner size={20} /> 加载中…</div>}>
+  <Suspense fallback={<div class="flex items-center justify-center gap-2 py-12 text-xs text-zinc-500"><Spinner size={20} /> {t("common.state.loading")}</div>}>
     <FileBrowserInner {...props} />
   </Suspense>
 );
@@ -234,7 +234,7 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
   };
 
   const doDelete = async (e: FileEntry) => {
-    if (!props.onDelete || !await confirmAction(`删除 ${e.name}？`, { title: "删除文件", confirmText: "删除", danger: true })) return;
+    if (!props.onDelete || !await confirmAction(t("files.browser.deleteConfirm", { name: e.name }), { title: t("files.browser.deleteTitle"), confirmText: t("common.action.delete"), danger: true })) return;
     await props.onDelete(join(e.name));
     refetch();
   };
@@ -257,7 +257,7 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
     if (!newName || newName === e.name || !props.onRename) return;
     // mv/rename would silently replace it, or move into it if it is a dir.
     if (newName.includes("/") || entries.latest?.some((x) => x.name === newName)) {
-      toast.error(newName.includes("/") ? "名称不能包含 /" : `${newName} 已存在`);
+      toast.error(newName.includes("/") ? () => t("files.browser.nameHasSlash") : () => t("files.browser.nameExists", { name: newName }));
       return;
     }
     try { await props.onRename(join(e.name), join(newName)); } finally { refetch(); }
@@ -275,7 +275,7 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
           class="shrink-0 px-1 py-0.5 text-sm text-zinc-500 hover:text-zinc-200 transition-colors disabled:opacity-30"
           onClick={up}
           disabled={path() === "/"}
-          title="返回上一层"
+          title={t("files.browser.up")}
         >↑</button>
 
         {/* Breadcrumb / editable path */}
@@ -285,7 +285,7 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
             <div
               class="flex min-w-[10rem] flex-1 cursor-text flex-wrap items-center gap-0.5 rounded px-1 py-0.5 font-mono text-xs hover:bg-zinc-800/60 transition-colors"
               onClick={startEditPath}
-              title="点击编辑路径"
+              title={t("files.browser.editPath")}
             >
               <For each={segs()}>
                 {(seg, i) => (
@@ -327,7 +327,7 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
             fallback={
               <input
                 class="w-28 shrink-0 border border-indigo-500/50 bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-zinc-100 outline-none"
-                placeholder="新文件名"
+                placeholder={t("files.browser.newName")}
                 value={createVal()}
                 onInput={(e) => setCreateVal(e.currentTarget.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") void commitCreate(); if (e.key === "Escape") setCreating(false); }}
@@ -336,13 +336,13 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
               />
             }
           >
-            <button class="shrink-0 px-2 py-0.5 text-xs text-zinc-500 hover:text-zinc-200 transition-colors" onClick={startCreate}>+ 新建</button>
+            <button class="shrink-0 px-2 py-0.5 text-xs text-zinc-500 hover:text-zinc-200 transition-colors" onClick={startCreate}>+ {t("files.browser.create")}</button>
           </Show>
         </Show>
 
         <Show when={props.onUpload}>
           <label class="shrink-0 cursor-pointer px-2 py-0.5 text-xs text-zinc-500 hover:text-zinc-200 transition-colors">
-            ↑ 上传
+            ↑ {t("common.action.upload")}
             <input type="file" class="hidden" onChange={(e) => upload(e.currentTarget.files?.[0])} />
           </label>
         </Show>
@@ -350,7 +350,7 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
         <Show when={props.listDiff}>
           <button
             class={`shrink-0 px-2 py-0.5 text-xs transition-colors ${diff() ? "bg-indigo-500/15 text-indigo-300" : "text-zinc-500 hover:text-zinc-200"}`}
-            title="只显示相对镜像的改动（A 新增 / C 修改 / D 删除）"
+            title={t("files.browser.diffTitle")}
             onClick={() => { setDiff((d) => !d); props.onDiffChange?.(diff()); }}
           >± diff</button>
           <Show when={diff()}>
@@ -358,7 +358,7 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
               {(k) => (
                 <button
                   class={`${tagClass} shrink-0 font-mono transition-opacity ${TAG_OWN[k]} ${kinds().has(k) ? "" : "opacity-30"}`}
-                  title={`${kinds().has(k) ? "隐藏" : "显示"}${CHANGE_LABEL[k]}`}
+                  title={t(kinds().has(k) ? `files.browser.hide.${k}` : `files.browser.show.${k}`)}
                   onClick={() => toggleKind(k)}
                 >{k}</button>
               )}
@@ -367,7 +367,7 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
           {/* Container-only like diff: only container listings carry mounts. */}
           <button
             class={`shrink-0 px-2 py-0.5 text-xs transition-colors ${mountOnly() ? "bg-violet-500/15 text-violet-300" : "text-zinc-500 hover:text-zinc-200"}`}
-            title="只显示挂载（volume / bind）及其所在目录；与 diff 同时开启时显示两者的并集"
+            title={t("files.browser.mountTitle")}
             onClick={() => setMountOnly((v) => !v)}
           >⛁ mount</button>
         </Show>
@@ -376,9 +376,9 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
           {(ref) => (
             <button
               class="shrink-0 px-2 py-0.5 text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-              title="在独立窗口中打开"
+              title={t("files.browser.popoutTitle")}
               onClick={() => openPopup(filesWindowUrl(ref(), path()), 1000, 700)}
-            >⧉ 独立窗口</button>
+            >⧉ {t("files.browser.popout")}</button>
           )}
         </Show>
       </div>
@@ -386,13 +386,17 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
       <Show when={helper()}>
         {(h) => (
           <p class="mb-2 border border-amber-500/20 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-300">
-            此列表由辅助容器 <span class="break-all font-mono">{h().name}</span> 读取（目标内无 ls、未运行，或是镜像、卷），不修改目标，闲置 {Math.round(h().life / 60) || "几"} 分钟后自动删除。
+            <T
+              k="files.browser.helperNote"
+              slots={{ name: <span class="break-all font-mono">{h().name}</span> }}
+              params={{ idle: t("files.browser.idleMinutes", { n: Math.round(h().life / 60) }) }}
+            />
           </p>
         )}
       </Show>
 
       <Show when={entries.error}>
-        <p class="py-6 text-center text-sm text-red-400">{String(entries.error)}</p>
+        <p class="py-6 text-center text-sm text-red-400">{errorText(entries.error)}</p>
       </Show>
       {/* Refetch keeps rows on screen (`.latest` doesn't re-suspend): just dim
           + overlay a spinner — no unmount, no page jump. */}
@@ -415,11 +419,11 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
                 // nowhere to go on a phone-width screen; name/size/actions
                 // are what you actually need to navigate and act on files.
                 return <>
-                  {th("name", "名称")}
-                  {th("mode", "权限", "hidden sm:table-cell")}
-                  {th("owner", "所有者", "hidden sm:table-cell")}
-                  {th("size", "大小", "text-right")}
-                  {th("mod_time", "修改时间", "hidden sm:table-cell")}
+                  {th("name", t("common.field.name"))}
+                  {th("mode", t("files.browser.colMode"), "hidden sm:table-cell")}
+                  {th("owner", t("files.browser.colOwner"), "hidden sm:table-cell")}
+                  {th("size", t("common.field.size"), "text-right")}
+                  {th("mod_time", t("files.browser.colModified"), "hidden sm:table-cell")}
                   <th class="pb-1 font-normal" />
                 </>;
               })()}
@@ -447,25 +451,25 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
                           {e.is_dir ? "▸ " : "  "}{e.name}
                         </span>
                         <Show when={e.change}>
-                          {(c) => <span class={`${tagClass} ml-2 font-mono ${TAG_OWN[c()]}`} title={`相对镜像${CHANGE_LABEL[c()]}`}>{c()}</span>}
+                          {(c) => <span class={`${tagClass} ml-2 font-mono ${TAG_OWN[c()]}`} title={t(`files.browser.own.${c()}`)}>{c()}</span>}
                         </Show>
                         {/* Dashed: not changed itself, changes lie beneath (per kind). */}
                         <For each={dirKinds(e)}>
-                          {(k) => <span class={`${tagClass} ml-2 font-mono ${TAG_BELOW[k]}`} title={`此目录下有${CHANGE_LABEL[k]}`}>{k}</span>}
+                          {(k) => <span class={`${tagClass} ml-2 font-mono ${TAG_BELOW[k]}`} title={t(`files.browser.below.${k}`)}>{k}</span>}
                         </For>
                         <Show when={e.mount}>
                           {(m) => (
                             <span
                               class={ownTag("violet")}
-                              title={`${m().type === "volume" ? "卷" : "挂载"}：${m().source || "—"} → ${m().destination}`}
+                              title={t(m().type === "volume" ? "files.browser.mountVolume" : "files.browser.mountBind", { source: m().source || "—", destination: m().destination })}
                             >{m().type === "volume" ? "volume" : "mount"}</span>
                           )}
                         </Show>
                         <Show when={!e.mount && e.mount_below}>
-                          <span class={belowTag("violet")} title="此目录下有挂载点">mount</span>
+                          <span class={belowTag("violet")} title={t("files.browser.mountBelow")}>mount</span>
                         </Show>
                         <Show when={e.run || e.run_below}>
-                          <span class={e.run ? ownTag("teal") : belowTag("teal")} title={e.run ? "运行中进程的可执行文件" : "此目录下有运行中进程的可执行文件"}>run</span>
+                          <span class={e.run ? ownTag("teal") : belowTag("teal")} title={t(e.run ? "files.browser.runOwn" : "files.browser.runBelow")}>run</span>
                         </Show>
                       </>}>
                         <input
@@ -488,23 +492,23 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
                       {/* Each action stays one word; on a phone they wrap as whole buttons. */}
                       <div class="flex flex-wrap justify-end gap-x-2 gap-y-0.5 whitespace-nowrap sm:flex-nowrap sm:justify-start" classList={{ hidden: gone }}>
                         <Show when={props.onRename && movable(e)}>
-                          <button class="text-[11px] text-zinc-400 hover:text-zinc-300" onClick={() => startRename(e)}>重命名</button>
+                          <button class="text-[11px] text-zinc-400 hover:text-zinc-300" onClick={() => startRename(e)}>{t("files.browser.rename")}</button>
                         </Show>
                         <Show when={props.onChmod && writable(e) && !e.mode?.startsWith("l")}>
-                          <button class="text-[11px] text-zinc-400 hover:text-zinc-300" onClick={() => void doChmod(e)}>权限</button>
+                          <button class="text-[11px] text-zinc-400 hover:text-zinc-300" onClick={() => void doChmod(e)}>{t("files.browser.chmod")}</button>
                         </Show>
                         <Show when={props.onDownload}>
                           <button
                             class="text-[11px] text-zinc-400 hover:text-zinc-300"
-                            title="下载 tar"
+                            title={t("files.browser.downloadTar")}
                             onClick={() => props.onDownload!(join(e.name), e.name)}
-                          >下载 tar</button>
+                          >{t("files.browser.downloadTar")}</button>
                         </Show>
                         <Show when={props.onCopyToContainer}>
-                          <button class="text-[11px] text-zinc-400 hover:text-zinc-300" onClick={() => props.onCopyToContainer!(join(e.name))}>复制到容器</button>
+                          <button class="text-[11px] text-zinc-400 hover:text-zinc-300" onClick={() => props.onCopyToContainer!(join(e.name))}>{t("files.browser.copyToContainer")}</button>
                         </Show>
                         <Show when={props.onDelete && movable(e)}>
-                          <button class="text-[11px] text-red-900 hover:text-red-400" onClick={() => void doDelete(e)}>删除</button>
+                          <button class="text-[11px] text-red-900 hover:text-red-400" onClick={() => void doDelete(e)}>{t("common.action.delete")}</button>
                         </Show>
                       </div>
                     </td>
@@ -515,7 +519,7 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
           </tbody>
         </table>
         <Show when={sorted().length === 0}>
-          <p class="py-4 text-center text-xs text-zinc-500">{diff() || mountOnly() ? "此目录下无匹配项" : "空目录"}</p>
+          <p class="py-4 text-center text-xs text-zinc-500">{t(diff() || mountOnly() ? "files.browser.noMatch" : "files.browser.emptyDir")}</p>
         </Show>
         </div>
         <Show when={entries.loading}>

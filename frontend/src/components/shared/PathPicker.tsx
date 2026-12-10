@@ -2,6 +2,7 @@ import { Component, createResource, Show, For, createSignal } from "solid-js";
 import { get } from "../../api/client";
 import type { FileEntry } from "../../types";
 import { fieldCls } from "./Button";
+import { t } from "../../i18n";
 
 // Directory-autocomplete text input against the host filesystem the phyless
 // process itself sees (/api/fs/list) — same filesystem base_dir/compose
@@ -58,7 +59,7 @@ export const PathPicker: Component<{
       <Show when={open() && (roots().length > 0 || suggestions().length > 0)}>
         <div class="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto rounded-md border border-zinc-700 bg-zinc-900 shadow-2xl">
           {/* Not the selected Docker host: with a remote daemon these are still the phyless machine's files. */}
-          <div class="border-b border-zinc-800 px-2.5 py-1 text-[11px] text-zinc-500">phyless 所在主机的文件（非远程 Docker 主机）</div>
+          <div class="border-b border-zinc-800 px-2.5 py-1 text-[11px] text-zinc-500">{t("files.pathPicker.hostNote")}</div>
           <For each={roots()}>
             {(dir, i) => (
               <button

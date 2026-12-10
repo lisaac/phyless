@@ -1,17 +1,12 @@
 import { Component, createSignal, Show, For } from "solid-js";
 import { Chip } from "./Button";
+import { t } from "../../i18n";
 
 // Shared by events/container-logs/compose-logs: preset (实时/1h/24h/7d) or a
 // custom range, reported as unix-seconds since/until (undefined = unbounded,
 // i.e. "live"). Callers turn this into their own wsUrl via appendTimeRange.
 export type Preset = "live" | "1h" | "24h" | "7d" | "custom";
-const PRESETS: { key: Preset; label: string }[] = [
-  { key: "live", label: "实时" },
-  { key: "1h", label: "最近 1 小时" },
-  { key: "24h", label: "最近 24 小时" },
-  { key: "7d", label: "最近 7 天" },
-  { key: "custom", label: "自定义" },
-];
+const PRESETS: readonly Preset[] = ["live", "1h", "24h", "7d", "custom"];
 
 export type TimeRange = { since?: number; until?: number };
 
@@ -64,7 +59,7 @@ export const TimeRangePicker: Component<{ onChange: (range: TimeRange) => void; 
     <div class="flex flex-wrap items-center gap-1.5">
       <For each={PRESETS}>
         {(p) => (
-          <Chip active={preset() === p.key} onClick={() => selectPreset(p.key)}>{p.label}</Chip>
+          <Chip active={preset() === p} onClick={() => selectPreset(p)}>{t(`files.timeRange.${p}`)}</Chip>
         )}
       </For>
       <Show when={preset() === "custom"}>
@@ -74,7 +69,7 @@ export const TimeRangePicker: Component<{ onChange: (range: TimeRange) => void; 
           value={sinceInput()}
           onInput={(e) => { setSinceInput(e.currentTarget.value); apply("custom", e.currentTarget.value, untilInput()); }}
         />
-        <span class="text-xs text-zinc-500">至</span>
+        <span class="text-xs text-zinc-500">{t("files.timeRange.to")}</span>
         <input
           type="datetime-local"
           class="border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs text-zinc-200 outline-none focus:border-indigo-500"
