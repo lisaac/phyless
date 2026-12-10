@@ -45,7 +45,7 @@ const autoUpdateLink = mainLinks.find((l) => l.to === "/auto-updates")!;
 export const Sidebar: Component<{ onClose?: () => void }> = (props) => {
   const navigate = useNavigate();
   const linkCls = "mx-2 flex items-center rounded-md px-3 py-2 text-sm text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 transition-colors";
-  const activeCls = "bg-zinc-800 text-zinc-100 font-medium";
+  const activeCls = "nav-active font-medium";
 
   const nav = (to: string) => {
     props.onClose?.();

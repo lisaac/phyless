@@ -15,7 +15,7 @@ export const TerminalWindowPage: Component = () => {
   createEffect(() => { document.title = `${name()} — ${cmd()}`; });
 
   return (
-    <div class="h-screen w-screen bg-[#0c0c0c]">
+    <div class="h-screen w-screen bg-[#0b0c16]">
       <ContainerTerminal
         id={params.id}
         cmd={cmd()}

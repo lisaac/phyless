@@ -65,20 +65,20 @@ const panelTheme = (bg: string, fg: string, field: string, border: string) => ({
 });
 
 const darkTheme = EditorView.theme({
-  "&": { height: "100%", fontSize: "13px", backgroundColor: "#09090b" },
-  ".cm-scroller": { backgroundColor: "#09090b" },
-  ".cm-cursor, .cm-dropCursor": { borderLeftColor: "#a1a1aa" },
-  ".cm-content": { caretColor: "#a1a1aa", color: "#e4e4e7" },
-  ".cm-line": { color: "#e4e4e7" },
+  "&": { height: "100%", fontSize: "13px", backgroundColor: "rgb(var(--zinc-950))" },
+  ".cm-scroller": { backgroundColor: "rgb(var(--zinc-950))" },
+  ".cm-cursor, .cm-dropCursor": { borderLeftColor: "rgb(var(--zinc-400))" },
+  ".cm-content": { caretColor: "rgb(var(--zinc-400))", color: "rgb(var(--zinc-200))" },
+  ".cm-line": { color: "rgb(var(--zinc-200))" },
   // Whitespace dots (highlightWhitespace) default to near-invisible — nudge
   // them to a faint but legible zinc so the effect is actually visible.
-  ".cm-highlightSpace::before": { color: "#3f3f46" },
-  ".cm-gutters": { backgroundColor: "#09090b", border: "none", color: "#52525b" },
-  ".cm-activeLine": { backgroundColor: "#18181b" },
-  ".cm-activeLineGutter": { backgroundColor: "#18181b", color: "#a1a1aa" },
+  ".cm-highlightSpace::before": { color: "rgb(var(--zinc-700))" },
+  ".cm-gutters": { backgroundColor: "rgb(var(--zinc-950))", border: "none", color: "rgb(var(--zinc-600))" },
+  ".cm-activeLine": { backgroundColor: "rgb(var(--zinc-900))" },
+  ".cm-activeLineGutter": { backgroundColor: "rgb(var(--zinc-900))", color: "rgb(var(--zinc-400))" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": { backgroundColor: "#3730a3aa" },
-  "&.cm-focused .cm-matchingBracket": { backgroundColor: "#3f3f46", outline: "1px solid #71717a" },
-  ...panelTheme("#18181b", "#e4e4e7", "#27272a", "#3f3f46"),
+  "&.cm-focused .cm-matchingBracket": { backgroundColor: "rgb(var(--zinc-700))", outline: "1px solid rgb(var(--zinc-500))" },
+  ...panelTheme("rgb(var(--zinc-900))", "rgb(var(--zinc-200))", "rgb(var(--zinc-800))", "rgb(var(--zinc-700))"),
 }, { dark: true });
 
 const lightTheme = EditorView.theme({
@@ -103,9 +103,9 @@ const darkHighlight = syntaxHighlighting(HighlightStyle.define([
   { tag: [tags.string, tags.special(tags.string)], color: "#34d399" },
   { tag: tags.number, color: "#fbbf24" },
   { tag: [tags.bool, tags.null], color: "#f472b6" },
-  { tag: tags.comment, color: "#71717a", fontStyle: "italic" },
+  { tag: tags.comment, color: "#717594", fontStyle: "italic" },
   { tag: [tags.propertyName, tags.attributeName, tags.definition(tags.propertyName)], color: "#7dd3fc" },
-  { tag: tags.punctuation, color: "#a1a1aa" },
+  { tag: tags.punctuation, color: "#9a9eb8" },
   { tag: tags.invalid, color: "#f87171" },
 ]));
 

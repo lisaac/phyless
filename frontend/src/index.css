@@ -2,8 +2,51 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ── Neutral scale (Tailwind `zinc-*` reads these, see tailwind.config.js) ──
+   Light keeps Tailwind's stock zinc (most of it is remapped by the light
+   override table below anyway). Dark is an "ink" scale on the logo's indigo
+   hue (~235°): saturation fades toward the light end so text stays neutral,
+   while surfaces carry the brand tint. Channels are space-separated RGB so
+   opacity variants (bg-zinc-900/60) keep working. */
+:root {
+  --zinc-50: 250 250 250;  --zinc-100: 244 244 245; --zinc-200: 228 228 231;
+  --zinc-300: 212 212 216; --zinc-400: 161 161 170; --zinc-500: 113 113 122;
+  --zinc-600: 82 82 91;    --zinc-700: 63 63 70;    --zinc-800: 39 39 42;
+  --zinc-900: 24 24 27;    --zinc-950: 9 9 11;
+  /* Accent used by focus/selection/active-nav highlights */
+  --accent: 99 102 241;    /* indigo-500 */
+}
+html.dark {
+  --zinc-50: 246 247 251;  /* #f6f7fb */
+  --zinc-100: 236 238 247; /* #eceef7 */
+  --zinc-200: 216 218 234; /* #d8daea */
+  --zinc-300: 186 189 211; /* #babdd3 */
+  --zinc-400: 154 158 184; /* #9a9eb8 */
+  --zinc-500: 113 117 148; /* #717594 */
+  --zinc-600: 72 76 104;   /* #484c68 */
+  --zinc-700: 46 50 76;    /* #2e324c */
+  --zinc-800: 30 33 53;    /* #1e2135 */
+  --zinc-900: 19 21 36;    /* #131524 */
+  --zinc-950: 11 12 22;    /* #0b0c16 */
+  --accent: 129 140 248;   /* indigo-400, the logo's bowl */
+  color-scheme: dark;
+}
+
 html, body, #root { height: 100%; margin: 0; }
 body { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }
+
+::selection { background: rgb(var(--accent) / .32); }
+
+/* Sidebar active route: accent tint + a 2px rail on the left edge. */
+.nav-active {
+  background-color: rgb(var(--accent) / .14);
+  color: rgb(199 210 254); /* indigo-200 */
+  box-shadow: inset 2px 0 0 rgb(var(--accent));
+}
+.nav-active:hover { background-color: rgb(var(--accent) / .2); color: rgb(224 231 255); }
+/* Doubled class: beats the light override table further down (same specificity, later source). */
+html:not(.dark) .nav-active.nav-active { background-color: #eef2ff; color: #4338ca; box-shadow: inset 2px 0 0 #4f46e5; }
+html:not(.dark) .nav-active.nav-active:hover { background-color: #e0e7ff; color: #3730a3; }
 
 /* A newly queued task follows the initiating pointer into the persistent
    task control, like a browser download joining its shelf.
@@ -62,8 +105,8 @@ input[type="radio"] {
   height: 1rem;
   margin: 0;
   flex: 0 0 auto;
-  border: 1px solid #52525b;
-  background: #18181b;
+  border: 1px solid rgb(var(--zinc-600));
+  background: rgb(var(--zinc-900));
   color: #fff;
   vertical-align: middle;
   transition: background-color .15s, border-color .15s, box-shadow .15s, opacity .15s;
@@ -116,8 +159,8 @@ html:not(.dark) input[type="radio"]:checked {
 /* ── Subtle focus (not jarring blue) ──────────────────────────────────────── */
 input:focus, select:focus, textarea:focus {
   outline: none !important;
-  border-color: #52525b !important;   /* zinc-600 */
-  box-shadow: 0 0 0 2px rgba(82,82,91,0.18) !important;
+  border-color: rgb(var(--accent) / .55) !important;
+  box-shadow: 0 0 0 2px rgb(var(--accent) / .16) !important;
 }
 html:not(.dark) input:focus,
 html:not(.dark) select:focus,
@@ -126,14 +169,14 @@ html:not(.dark) textarea:focus {
   box-shadow: 0 0 0 2px rgba(148,163,184,0.2) !important;
 }
 /* Override Tailwind's focus:border-* utilities */
-.focus\:border-blue-500:focus { border-color: #52525b !important; }
+.focus\:border-blue-500:focus { border-color: rgb(var(--accent) / .55) !important; }
 html:not(.dark) .focus\:border-blue-500:focus { border-color: #94a3b8 !important; }
 
 /* ── Scrollbar ─────────────────────────────────────────────────────────────── */
 ::-webkit-scrollbar { width: 5px; height: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #3f3f46; }
-::-webkit-scrollbar-thumb:hover { background: #52525b; }
+::-webkit-scrollbar-thumb { background: rgb(var(--zinc-700)); }
+::-webkit-scrollbar-thumb:hover { background: rgb(var(--zinc-600)); }
 html:not(.dark) ::-webkit-scrollbar-thumb { background: #cbd5e1; }
 html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
 
@@ -152,7 +195,7 @@ html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
   }
   .resp-table td::before {
     content: attr(data-label);
-    color: #71717a;
+    color: rgb(var(--zinc-500));
     font-size: 0.7rem;
     text-transform: uppercase;
     letter-spacing: 0.05em;
@@ -161,7 +204,7 @@ html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
     padding-top: 2px;
   }
   .resp-table tr {
-    border-bottom: 1px solid #27272a;
+    border-bottom: 1px solid rgb(var(--zinc-800));
     padding: 8px 0;
   }
 }
@@ -179,7 +222,7 @@ html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
   width: 1px;
   height: 0.875rem;
   transform: translateY(-50%);
-  background: linear-gradient(to bottom, transparent, #52525b 30%, #52525b 70%, transparent);
+  background: linear-gradient(to bottom, transparent, rgb(var(--zinc-600)) 30%, rgb(var(--zinc-600)) 70%, transparent);
   pointer-events: none;
 }
 

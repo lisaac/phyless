@@ -4,7 +4,8 @@
 // it stays crisp at 16px. public/favicon.ico is a raster of the light variant.
 const COLORS = {
   light: { bg: "#4f46e5", stem: "#ffffff", bowl: "#c7d2fe", cursor: "#34d399" }, // indigo-600 / indigo-200 / emerald-400
-  dark:  { bg: "#3f3f46", stem: "#ffffff", bowl: "#818cf8", cursor: "#34d399" }, // zinc-700 / indigo-400 / emerald-400
+  // Dark tile is the same hue as the dark "ink" surfaces (index.css --zinc-*), one notch more saturated so it still reads as a mark.
+  dark:  { bg: "#2b2f63", stem: "#ffffff", bowl: "#818cf8", cursor: "#34d399" }, // ink-indigo / indigo-400 / emerald-400
 };
 
 // size: "100%" fills the inline container (Logo.tsx). The favicon must use a fixed

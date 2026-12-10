@@ -43,7 +43,7 @@ export const ContainerTerminal: Component<{ id: string; cmd?: string; user?: str
   };
 
   onMount(() => {
-    term = new Terminal({ convertEol: true, fontSize: 13, theme: { background: "#0c0c0c" } });
+    term = new Terminal({ convertEol: true, fontSize: 13, theme: { background: "#0b0c16" } });
     fit = new FitAddon();
     term.loadAddon(fit);
     term.open(host);
@@ -62,5 +62,5 @@ export const ContainerTerminal: Component<{ id: string; cmd?: string; user?: str
   });
   onCleanup(() => { ws?.close(); term?.dispose(); });
 
-  return <div ref={host} class="h-full w-full bg-[#0c0c0c] p-1" />;
+  return <div ref={host} class="h-full w-full bg-[#0b0c16] p-1" />;
 };
