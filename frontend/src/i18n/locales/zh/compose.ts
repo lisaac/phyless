@@ -22,6 +22,7 @@ export default {
     autoUpdateTitle: "定时检查镜像更新，可自动 pull + up",
     runTitle: "基于项目下所有容器创建容器 / 注册 Compose",
     runSelectedTitle: "基于选中项目的所有容器创建容器 / 注册 Compose",
+    noContainers: "项目没有容器，无法生成 run 命令",
     allRunning: "项目中的容器均已运行",
     selfNoPause: "phyless 自身所在项目不能暂停",
     noPause: "没有运行中的容器可暂停",

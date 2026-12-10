@@ -39,7 +39,6 @@ export const composeFileRel = (baseDir: string, file: string) => {
 };
 // Lucide "hammer".
 const BUILD_ICON = "m15 12-8.5 8.5c-.83.83-2.17.83-3 0a2.12 2.12 0 0 1 0-3L12 9M17.64 15 22 10.64M20.91 11.7l-1.25-1.25c-.6-.6-.93-1.4-.93-2.25v-.86L16.01 4.6a5.56 5.56 0 0 0-3.94-1.64H9l.92.82A6.18 6.18 0 0 1 12 8.4v1.56l2 2h2.47l2.26 1.91";
-const DEFAULT_RUN = "docker run -d --name my-container nginx:latest";
 const inState = (s: ComposeProjectState) => (p: ComposeProject) => composeProjectState(p) === s;
 // ListFilter labels are plain strings: getters translate them at render time.
 const STATUS_FILTERS: ListFilter<ComposeProject>[] = [
@@ -114,13 +113,17 @@ export const ComposeListPage: Component = () => {
       else request(a);
     }
   };
-  const bulkRun = () => void runProject(picked().flatMap((p) => containersOf(p, containers.items()).map((c) => c.Id)));
+  // Selected projects without containers (unregistered, never deployed, down)
+  // have nothing to turn into run commands; they are skipped, and the button
+  // is disabled when none of the selection has any.
+  const pickedContainerIds = () => picked().flatMap((p) => containersOf(p, containers.items()).map((c) => c.Id));
+  const bulkRun = () => void runProject(pickedContainerIds());
 
   const toggleExpand = (id: string) =>
     setExpanded((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
   const runProject = async (containerIds: string[]) => {
-    if (containerIds.length === 0) { setRunText(DEFAULT_RUN); return; }
+    if (containerIds.length === 0) return;
     const cmds = await Promise.all(containerIds.map(async (id) => {
       const container = await get<any>(`/api/containers/${id}/inspect`);
       let image: any = {};
@@ -181,7 +184,7 @@ export const ComposeListPage: Component = () => {
           </ToolGroup>
         </Show>
         <ToolGroup>
-          <Btn title={t("compose.action.runSelectedTitle")} onClick={bulkRun}>
+          <Btn title={pickedContainerIds().length || n() === 0 ? t("compose.action.runSelectedTitle") : t("compose.action.noContainers")} disabled={pickedContainerIds().length === 0} onClick={bulkRun}>
             <span class="inline-flex items-center gap-1"><ComposeIcon size={14} /> Run/Compose</span>
           </Btn>
         </ToolGroup>
@@ -267,7 +270,7 @@ export const ComposeListPage: Component = () => {
                     <IBtn title="inspect" onClick={() => setInspectFor(p)}>
                       <Ico path="M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM21 21l-4.35-4.35" />
                     </IBtn>
-                    <IBtn title={t("compose.action.runTitle")} onClick={() => void runProject(cs().map((c) => c.Id))}>
+                    <IBtn title={cs().length ? t("compose.action.runTitle") : t("compose.action.noContainers")} disabled={cs().length === 0} onClick={() => void runProject(cs().map((c) => c.Id))}>
                       <ComposeIcon size={14} />
                     </IBtn>
                   </ToolGroup>

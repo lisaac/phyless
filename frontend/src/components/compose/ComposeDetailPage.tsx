@@ -41,7 +41,6 @@ const TABS: { key: Tab; label: Text }[] = [
   { key: "logs", label: () => t("compose.detail.tabLogs") },
 ];
 
-const DEFAULT_RUN = "docker run -d --name my-container nginx:latest";
 
 export const ComposeDetailPage: Component = () => {
   const navigate = useNavigate();
@@ -97,7 +96,7 @@ export const ComposeDetailPage: Component = () => {
   const [runText, setRunText] = createSignal<string | null>(null);
   const runProject = async () => {
     const ids = cs().map((c) => c.Id);
-    if (ids.length === 0) { setRunText(DEFAULT_RUN); return; }
+    if (ids.length === 0) return;
     const cmds = await Promise.all(ids.map(async (cid) => {
       const container = await get<any>(`/api/containers/${cid}/inspect`);
       let image: any = {};
@@ -257,7 +256,7 @@ export const ComposeDetailPage: Component = () => {
             <ActBtn title={t("compose.action.autoUpdateTitle")} onClick={() => setAutoOpen(true)}>↻ {t("compose.action.autoUpdate")}</ActBtn>
           </ToolGroup>
           <ToolGroup>
-            <ActBtn title={t("compose.action.runTitle")} onClick={() => void runProject()}>
+            <ActBtn title={cs().length ? t("compose.action.runTitle") : t("compose.action.noContainers")} disabled={cs().length === 0} onClick={() => void runProject()}>
               <span class="inline-flex items-center gap-1"><ComposeIcon size={14} /> Run/Compose</span>
             </ActBtn>
           </ToolGroup>

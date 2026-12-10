@@ -22,6 +22,7 @@ export default {
     autoUpdateTitle: "Check for image updates on a schedule; can pull + up automatically",
     runTitle: "Create containers / register Compose from all of the project's containers",
     runSelectedTitle: "Create containers / register Compose from the selected projects' containers",
+    noContainers: "The project has no containers to generate run commands from",
     allRunning: "All containers in the project are running",
     selfNoPause: "The project running phyless cannot be paused",
     noPause: "No running containers to pause",

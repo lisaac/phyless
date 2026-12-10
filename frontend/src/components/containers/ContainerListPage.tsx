@@ -31,7 +31,6 @@ const statusFilters = (): ListFilter<ContainerSummary>[] => [
   { key: "dead", label: t("container.list.filter.dead"), tone: "red", match: has("dead") },
 ];
 
-const DEFAULT_BULK_RUN = "docker run -d --name my-container nginx:latest";
 
 // ── Main page ──────────────────────────────────────────────────────────────────
 export const ContainerListPage: Component = () => {
@@ -79,7 +78,7 @@ export const ContainerListPage: Component = () => {
 
   const bulkRun = async () => {
     const ids = [...selected()];
-    if (ids.length === 0) { setBulkRunText(DEFAULT_BULK_RUN); return; }
+    if (ids.length === 0) return;
     const cmds = await Promise.all(ids.map(async (id) => {
       const container = await get<any>(`/api/containers/${id}/inspect`);
       let image: any = {};
@@ -136,7 +135,7 @@ export const ContainerListPage: Component = () => {
         </Show>
 
         <ToolGroup>
-          <Btn title={t("container.list.runComposeSelected")} onClick={() => void bulkRun()}>
+          <Btn title={t("container.list.runComposeSelected")} disabled={n() === 0} onClick={() => void bulkRun()}>
             <span class="inline-flex items-center gap-1"><ComposeIcon size={14} /> Run/Compose</span>
           </Btn>
         </ToolGroup>
