@@ -2,7 +2,7 @@ import { createEffect, createRoot, createSignal, on } from "solid-js";
 import { createStore, unwrap } from "solid-js/store";
 import { getToken, reportBackendDown, setToken } from "../api/client";
 import { apiErrorFrom, coded, codedMsg, type Coded } from "../api/coded";
-import { awaitHelper, awaitRestart, helperStops, isHelperEvent, STOPPED_NOTE } from "../api/selfRestart";
+import { awaitHelper, awaitRestart, helperStops, isHelperEvent, isHelperPending, STOPPED_NOTE } from "../api/selfRestart";
 import type { RegistryCreds } from "../api/registryPull";
 import { runBrowserPull, runBrowserPullCompose, runBrowserCreate, runBrowserUpgrade, runComposeUpdate, type BrowserPullCallbacks } from "./browserPull";
 import { runUpdateCheck } from "./updateCheck";
@@ -619,6 +619,9 @@ function start(id: string) {
   // Set once phyless hands the operation to its helper container: from then
   // on the helper's result settles the task, whatever the stream does.
   let handedOff = false;
+  // Set when the backend announced a coming handoff (target includes phyless):
+  // a drop before the handoff line is then followed through the helper too.
+  let pendingStops: boolean | undefined;
   const note = noteFor(id);
   const fail = (e: unknown) => {
     if (!handedOff) { if (!err) err = e; return; }
@@ -646,6 +649,7 @@ function start(id: string) {
     // inspect them before status/id so a terminal error cannot look complete.
     const failure = eventError(evt);
     if (failure) { fail(failure); return; }
+    if (isHelperPending(evt)) pendingStops = helperStops(evt);
     if (isHelperEvent(evt) && !handedOff) handOff(helperStops(evt));
     if (evt.id && typeof evt.status === "string") {
       const lid = String(evt.id);
@@ -716,7 +720,7 @@ function start(id: string) {
       settle(id, "error", tx("task.queue.unauthorized"));
       return;
     }
-    if (req.status >= 500 && !isJSON() && selfDisconnected()) return;
+    if (req.status >= 500 && !isJSON() && (droppedBeforeHandoff() || selfDisconnected())) return;
     if (req.status < 200 || req.status >= 300) {
       settle(id, "error", httpError(req.status, req.responseText));
       return;
@@ -745,8 +749,17 @@ function start(id: string) {
     }
     return true;
   };
+  // The stream dropped after the handoff was announced but before its line
+  // arrived: the helper's result decides (a drop before the helper started
+  // reads as "no result" once phyless answers again). An error the backend
+  // already reported keeps deciding: the operation failed before any handoff.
+  const droppedBeforeHandoff = () => {
+    if (handedOff || pendingStops === undefined || err) return false;
+    handOff(pendingStops);
+    return true;
+  };
   req.onerror = () => {
-    if (handedOff || selfDisconnected()) return;
+    if (handedOff || droppedBeforeHandoff() || selfDisconnected()) return;
     settle(id, "error", reportBackendDown());
   };
   req.onabort = () => { watch.abort(); settle(id, "cancelled", cancelled); };

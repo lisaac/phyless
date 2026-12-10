@@ -82,4 +82,30 @@ describe("self restart handoff", () => {
     expect(progress.at(-1)).toBe("phyless 已停止，连接已断开；需在主机上手动启动");
     expect(reload).not.toHaveBeenCalled();
   });
+
+  it("follows the helper when the stream drops after the announcement, before the handoff line", async () => {
+    vi.stubGlobal("location", { ...window.location, reload: vi.fn() });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (String(input) === "/api/system/helper") return Response.json({ state: "ok", message: "✓ 升级完成" });
+      const enc = new TextEncoder();
+      let sent = false;
+      const body = new ReadableStream<Uint8Array>({
+        pull(c) {
+          if (!sent) { sent = true; c.enqueue(enc.encode('{"stream":"pending","helper_pending":true}\n')); return; }
+          c.error(new TypeError("network error")); // the handoff line was lost with phyless
+        },
+      });
+      return new Response(body, { status: 200 });
+    });
+    const progress: string[] = [];
+    await streamPost("/api/containers/x/upgrade", { token: "t", onProgress: (m) => progress.push(text(m)), signal: new AbortController().signal });
+    expect(progress).toEqual(["pending", "✓ 升级完成"]);
+  });
+
+  it("an error the backend reports after the announcement still fails the task", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response('{"stream":"pending","helper_pending":true}\n{"error":"拉取失败"}\n', { status: 200 }));
+    await expect(streamPost("/x", { token: "t", signal: new AbortController().signal })).rejects.toThrow("拉取失败");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

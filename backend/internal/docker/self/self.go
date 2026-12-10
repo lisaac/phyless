@@ -67,13 +67,18 @@ func Init(dataDir string) {
 	log.Printf("self: cannot write marker; own-container detection disabled")
 }
 
+// Disable turns own-container detection off again, undoing Init (tests).
+func Disable() { marker = "" }
+
 // ID scans the daemon's running containers for the one holding this
 // process's marker: "" when phyless runs bare or the daemon is on another
 // host. phyless's own container is running before the process starts, so one
 // successful scan is final; callers cache it per Docker runtime. The container
 // whose short ID is the hostname (Docker's default) is tried first, so the
-// usual case costs one stat. Errors other than "not found" are returned so a
-// transient failure is never cached as "not ours".
+// usual case costs one stat. A stat error on one container (one that is
+// exiting or being removed, say) does not end the scan; it is returned only
+// when no container holds the marker, so a failure is never read — or cached —
+// as "not ours".
 func ID(ctx context.Context, cli client.APIClient) (string, error) {
 	if marker == "" {
 		return "", nil
@@ -87,16 +92,17 @@ func ID(ctx context.Context, cli client.APIClient) (string, error) {
 	slices.SortStableFunc(list, func(a, b container.Summary) int {
 		return rank(a.ID, host) - rank(b.ID, host)
 	})
+	var firstErr error
 	for _, c := range list {
 		_, err := cli.ContainerStatPath(ctx, c.ID, client.ContainerStatPathOptions{Path: marker})
 		if err == nil {
 			return c.ID, nil
 		}
-		if !cerrdefs.IsNotFound(err) {
-			return "", err
+		if !cerrdefs.IsNotFound(err) && firstErr == nil {
+			firstErr = fmt.Errorf("stat %.12s: %w", c.ID, err)
 		}
 	}
-	return "", nil
+	return "", firstErr
 }
 
 func rank(id, host string) int {
@@ -119,18 +125,27 @@ func handoffEvent(w io.Writer, stops bool) {
 	flush(w)
 }
 
-// Launch starts the helper with `phyless -C <dataDir> helper <args...>` and
-// relays its NDJSON output to w until the helper exits — or until this process
-// is stopped by it, which is the expected end of a successful self-upgrade.
-func Launch(ctx context.Context, cli client.APIClient, selfID, dataDir string, w io.Writer, stops bool, args ...string) error {
-	meRes, err := cli.ContainerInspect(ctx, selfID, client.ContainerInspectOptions{})
-	if err != nil {
+// Announce opens a stream that will end in a handoff (its target includes
+// phyless itself). It clears the previous helper's result, so a result read
+// after this stream drops belongs to this operation or there is none, and
+// tells the client up front: the handoff line itself may never arrive — it
+// is written moments before the helper stops phyless, and data still in
+// flight then (a proxy's buffer, a browser's progress throttling) is lost.
+// pending marks this; the client then follows the helper if the stream drops
+// before the handoff line.
+func Announce(ctx context.Context, cli client.APIClient, dataDir string, w io.Writer, stops bool) error {
+	if err := clearPrevious(ctx, cli, dataDir); err != nil {
 		return err
 	}
-	me := meRes.Container
-	if me.Config == nil || me.HostConfig == nil {
-		return fmt.Errorf("cannot inspect own container")
-	}
+	msg := MsgHandoffPending.New(nil)
+	json.NewEncoder(w).Encode(map[string]any{"stream": msg.Error(), "code": msg.Code(), "helper_pending": true, "stops": stops}) //nolint:errcheck
+	flush(w)
+	return nil
+}
+
+// clearPrevious removes the last helper and its saved result; a running
+// helper is another self-operation in progress.
+func clearPrevious(ctx context.Context, cli client.APIClient, dataDir string) error {
 	if oldRes, err := cli.ContainerInspect(ctx, HelperName, client.ContainerInspectOptions{}); err == nil {
 		old := oldRes.Container
 		if old.State != nil && old.State.Running {
@@ -143,6 +158,24 @@ func Launch(ctx context.Context, cli client.APIClient, selfID, dataDir string, w
 		return err
 	}
 	_ = os.Remove(resultPath(dataDir))
+	return nil
+}
+
+// Launch starts the helper with `phyless -C <dataDir> helper <args...>` and
+// relays its NDJSON output to w until the helper exits — or until this process
+// is stopped by it, which is the expected end of a successful self-upgrade.
+func Launch(ctx context.Context, cli client.APIClient, selfID, dataDir string, w io.Writer, stops bool, args ...string) error {
+	meRes, err := cli.ContainerInspect(ctx, selfID, client.ContainerInspectOptions{})
+	if err != nil {
+		return err
+	}
+	me := meRes.Container
+	if me.Config == nil || me.HostConfig == nil {
+		return fmt.Errorf("cannot inspect own container")
+	}
+	if err := clearPrevious(ctx, cli, dataDir); err != nil {
+		return err
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return err

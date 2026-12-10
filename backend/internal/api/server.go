@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"log"
 	"mime"
 	"net/http"
 	"net/url"
@@ -54,18 +55,22 @@ type Server struct {
 }
 
 // selfID returns phyless's own container ID on this daemon, "" when it runs
-// bare or elsewhere. A failed scan is retried on the next call.
-func (s *Server) selfID(ctx context.Context) string {
+// bare or elsewhere. A failed scan is not cached and is retried on the next
+// call. Callers about to stop or recreate a target must treat the error as
+// "maybe ours" and refuse (self.ErrSelfUnknown), never as "not ours": that
+// would run a self upgrade in-process and leave phyless stopped.
+func (s *Server) selfID(ctx context.Context) (string, error) {
 	s.selfMu.Lock()
 	defer s.selfMu.Unlock()
 	if !s.selfKnown {
 		id, err := self.ID(ctx, s.docker)
 		if err != nil {
-			return ""
+			log.Printf("self: own-container scan failed: %v", err)
+			return "", self.ErrSelfUnknown.Wrap(err, nil)
 		}
 		s.selfKnown, s.selfCID = true, id
 	}
-	return s.selfCID
+	return s.selfCID, nil
 }
 
 func New(s *store.Store, jwtSecret []byte, dataDir string) http.Handler {

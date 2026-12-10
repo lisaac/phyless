@@ -437,7 +437,12 @@ func (s *Server) handleContainerRestart(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) handleContainerPause(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	if sid := s.selfID(r.Context()); sid != "" {
+	sid, err := s.selfID(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if sid != "" {
 		if info, err := s.docker.InspectContainer(r.Context(), id); err == nil && info.ID == sid {
 			writeErr(w, http.StatusBadRequest, ErrContainerPauseSelf.New(nil))
 			return
@@ -591,7 +596,14 @@ func (s *Server) upgradeAuth(info docker.ContainerInspect, skipPull bool, opts r
 // owns the outcome (handedOff); old-image cleanup is skipped in that case.
 func (s *Server) upgradeContainer(ctx context.Context, info docker.ContainerInspect, u containerUpgrade, w io.Writer) (handedOff bool, err error) {
 	uopts := dockercontainer.UpgradeOptions{EnvFromImage: u.envFromImage}
-	if info.ID == s.selfID(ctx) {
+	sid, err := s.selfID(ctx)
+	if err != nil {
+		return false, err
+	}
+	if info.ID == sid {
+		if err := self.Announce(ctx, s.docker, s.dataDir, w, false); err != nil {
+			return false, err
+		}
 		uopts.Handoff = func() error {
 			handedOff = true
 			if u.onHandoff != nil {

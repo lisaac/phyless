@@ -110,7 +110,12 @@ func (s *Server) helperAudit(user, action, target string, err error) {
 // handleSelf tells the UI which container is phyless itself ("" when bare), so
 // stop/restart/delete on it can warn first.
 func (s *Server) handleSelf(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"id": s.selfID(r.Context())})
+	id, err := s.selfID(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"id": id})
 }
 
 func (s *Server) handleHelperResult(w http.ResponseWriter, r *http.Request) {

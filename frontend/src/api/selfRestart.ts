@@ -15,7 +15,13 @@ type Msg = string | Text;
 export const isHelperEvent = (evt: unknown) => !!evt && typeof evt === "object" && (evt as { helper?: unknown }).helper === true;
 // The helper ends with phyless stopped for good (compose stop/down of its own
 // project): an unreachable backend is then the outcome, not a restart.
-export const helperStops = (evt: unknown) => isHelperEvent(evt) && (evt as { stops?: unknown }).stops === true;
+export const helperStops = (evt: unknown) => (isHelperEvent(evt) || isHelperPending(evt)) && (evt as { stops?: unknown }).stops === true;
+// Sent first when the operation's target includes phyless itself, so it will
+// end in a handoff. The handoff line can be lost — it is written moments
+// before the helper stops phyless — so a stream that drops after this one is
+// followed through the helper too (the backend cleared the previous helper
+// result here: whatever is read next belongs to this operation, or is none).
+export const isHelperPending = (evt: unknown) => !!evt && typeof evt === "object" && (evt as { helper_pending?: unknown }).helper_pending === true;
 
 // self.Result: error/message are zh fallbacks; *_code/*_params translate them.
 interface HelperResult {

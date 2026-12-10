@@ -232,7 +232,7 @@ func (s *Server) handleListCompose(w http.ResponseWriter, r *http.Request) {
 	for j, canBuild := range s.computeCanBuild(r.Context(), checked) {
 		out[rows[j]].CanBuild = canBuild
 	}
-	if sid := s.selfID(r.Context()); sid != "" {
+	if sid, _ := s.selfID(r.Context()); sid != "" {
 		for i := range out {
 			out[i].Self = out[i].ProjectName != "" && slices.ContainsFunc(groups[out[i].ProjectName], func(c phyDocker.ContainerSummary) bool { return c.ID == sid })
 		}
@@ -1114,7 +1114,11 @@ func (s *Server) composeRun(ctx context.Context, resolved composeResolution, c c
 	if project, err = selectComposeServices(project, c.operation, c.services); err != nil {
 		return false, err
 	}
-	if selfID := s.composeSelf(ctx, projectName, c.operation); selfID != "" {
+	selfID, err := s.composeSelf(ctx, projectName, c.operation)
+	if err != nil {
+		return false, err
+	}
+	if selfID != "" {
 		return true, s.composeHandoff(ctx, w, output, selfID, project, c)
 	}
 	return false, s.composeExec(ctx, c.operation, project, projectName, c.request, c.options, output)
@@ -1209,22 +1213,26 @@ func (s *Server) composeExec(ctx context.Context, operation string, project *com
 }
 
 // composeSelf returns phyless's own container ID when operation would stop or
-// recreate it as part of projectName.
-func (s *Server) composeSelf(ctx context.Context, projectName, operation string) string {
+// recreate it as part of projectName. An error means that could not be
+// determined; the operation must not run then.
+func (s *Server) composeSelf(ctx context.Context, projectName, operation string) (string, error) {
 	switch operation {
 	case "up", "redeploy", "restart", "stop", "down", "pause":
 	default:
-		return ""
+		return "", nil
 	}
-	sid := s.selfID(ctx)
+	sid, err := s.selfID(ctx)
 	if sid == "" {
-		return ""
+		return "", err
 	}
 	info, err := s.docker.InspectContainer(ctx, sid)
-	if err != nil || info.Config == nil || info.Config.Labels[labelProject] != projectName {
-		return ""
+	if err != nil {
+		return "", self.ErrSelfUnknown.Wrap(err, nil)
 	}
-	return sid
+	if info.Config == nil || info.Config.Labels[labelProject] != projectName {
+		return "", nil
+	}
+	return sid, nil
 }
 
 // composeHandoff runs an operation on phyless's own project in the helper
@@ -1234,6 +1242,11 @@ func (s *Server) composeHandoff(ctx context.Context, w io.Writer, output *docker
 	operation, request, options := c.operation, c.request, c.options
 	if operation == "pause" {
 		return ErrComposePauseSelf.New(nil)
+	}
+	stops := operation == "stop" || operation == "down"
+	output.Flush()
+	if err := self.Announce(ctx, s.docker, s.dataDir, w, stops); err != nil {
+		return err
 	}
 	if (operation == "up" || operation == "redeploy") && project != nil && options.PullPolicy != "never" {
 		service, err := s.composeRuntime.NewService(ctx, request)
@@ -1255,7 +1268,6 @@ func (s *Server) composeHandoff(ctx context.Context, w io.Writer, output *docker
 		}
 	}
 	output.Flush()
-	stops := operation == "stop" || operation == "down"
 	args := append([]string{"--user", c.user, "compose", operation, c.id}, c.services...)
 	if c.onHandoff != nil {
 		c.onHandoff()

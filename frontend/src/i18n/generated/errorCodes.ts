@@ -195,8 +195,10 @@ export type ErrorCode =
   | "helper.cleanup_failed"
   | "helper.create_failed"
   | "helper.exit_code"
+  | "helper.handoff_pending"
   | "helper.handoff_restart"
   | "helper.handoff_stop"
+  | "helper.self_unknown"
   | "helper.start_failed"
   | "image.delete_failed"
   | "image.delete_start"
@@ -472,8 +474,10 @@ export const ERROR_PARAMS: { [K in ErrorCode]: readonly string[] } = {
   "helper.cleanup_failed": ["detail"],
   "helper.create_failed": ["detail"],
   "helper.exit_code": ["code"],
+  "helper.handoff_pending": [],
   "helper.handoff_restart": [],
   "helper.handoff_stop": [],
+  "helper.self_unknown": ["detail"],
   "helper.start_failed": ["detail"],
   "image.delete_failed": ["detail", "id"],
   "image.delete_start": ["count"],
@@ -750,8 +754,10 @@ export const ERROR_ZH: Record<ErrorCode, string> = {
   "helper.cleanup_failed": "清理旧 helper 失败: {{detail}}",
   "helper.create_failed": "创建 helper 失败: {{detail}}",
   "helper.exit_code": "helper 退出码 {{code}}",
+  "helper.handoff_pending": "操作目标包含 phyless 自身容器，准备完成后将交给 helper 容器执行",
   "helper.handoff_restart": "phyless 将由 helper 容器完成此操作并重启，页面会在重启后自动重连…",
   "helper.handoff_stop": "phyless 将由 helper 容器完成此操作，之后 phyless 停止运行，需在主机上手动启动",
+  "helper.self_unknown": "无法确认操作目标是否包含 phyless 自身容器，已中止，请稍后重试: {{detail}}",
   "helper.start_failed": "启动 helper 失败: {{detail}}",
   "image.delete_failed": "镜像 {{id}}：{{detail}}",
   "image.delete_start": "开始删除 {{count}} 个镜像",

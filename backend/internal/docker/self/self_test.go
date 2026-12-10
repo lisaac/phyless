@@ -1,7 +1,9 @@
 package self
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -77,6 +79,11 @@ func TestInitAndID(t *testing.T) {
 	if _, err := ID(ctx, &statClient{ids: []string{"a"}, fail: "a"}); err == nil {
 		t.Fatal("a transient stat error must not read as \"not ours\"")
 	}
+	// One container failing its stat (exiting, being removed) must not hide
+	// phyless further down the list.
+	if id, err := ID(ctx, &statClient{ids: []string{"dying", "me"}, fail: "dying", fs: map[string]string{"me": marker}}); id != "me" || err != nil {
+		t.Fatalf("stat error before the match: ID = %q, %v", id, err)
+	}
 }
 
 type helperClient struct {
@@ -114,5 +121,50 @@ func TestLastResultSavesAndRemoves(t *testing.T) {
 	}
 	if res, _ := LastResult(ctx, cli, t.TempDir()); res.State != "none" {
 		t.Fatalf("no helper, no file: %+v", res)
+	}
+}
+
+type announceClient struct {
+	client.APIClient
+	running bool
+	removed bool
+}
+
+func (c *announceClient) ContainerInspect(context.Context, string, client.ContainerInspectOptions) (client.ContainerInspectResult, error) {
+	if c.removed {
+		return client.ContainerInspectResult{}, cerrdefs.ErrNotFound
+	}
+	return client.ContainerInspectResult{Container: container.InspectResponse{ID: "h", State: &container.State{Running: c.running}}}, nil
+}
+
+func (c *announceClient) ContainerRemove(context.Context, string, client.ContainerRemoveOptions) (client.ContainerRemoveResult, error) {
+	c.removed = true
+	return client.ContainerRemoveResult{}, nil
+}
+
+// Announce must clear the previous helper's result before promising a
+// handoff: a stream dropped before the helper starts then reads as "no
+// result", never as the last run's outcome.
+func TestAnnounceClearsPreviousResult(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(resultPath(dir), []byte(`{"state":"ok"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cli := &announceClient{}
+	var out bytes.Buffer
+	if err := Announce(context.Background(), cli, dir, &out, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(resultPath(dir)); !os.IsNotExist(err) || !cli.removed {
+		t.Fatalf("previous result kept: file err %v, container removed %v", err, cli.removed)
+	}
+	var evt map[string]any
+	if err := json.Unmarshal(out.Bytes(), &evt); err != nil || evt["helper_pending"] != true || evt["stops"] != true || evt["helper"] != nil {
+		t.Fatalf("event = %s (%v)", out.String(), err)
+	}
+
+	out.Reset()
+	if err := Announce(context.Background(), &announceClient{running: true}, dir, &out, false); !ErrHelperBusy.Matches(err) || out.Len() != 0 {
+		t.Fatalf("running helper: err %v, out %q", err, out.String())
 	}
 }

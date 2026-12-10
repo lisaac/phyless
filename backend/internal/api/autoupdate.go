@@ -187,13 +187,17 @@ func (s *Server) settleHandedOffAutoUpdates(ctx context.Context) {
 }
 
 func (s *Server) autoUpdateTargetsSelf(ctx context.Context, p models.AutoUpdatePolicy) bool {
-	sid := s.selfID(ctx)
+	sid, _ := s.selfID(ctx)
 	if sid == "" {
 		return false
 	}
 	if p.Kind == "compose" {
 		r, err := s.resolveCompose(ctx, p.Target)
-		return err == nil && s.composeSelf(ctx, r.projectName, "up") != ""
+		if err != nil {
+			return false
+		}
+		cid, _ := s.composeSelf(ctx, r.projectName, "up")
+		return cid != ""
 	}
 	info, err := s.docker.InspectContainer(ctx, p.Target)
 	return err == nil && info.ID == sid

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }));
-vi.mock("../api/client", () => ({ getToken: () => "token", setToken: vi.fn() }));
+vi.mock("../api/client", () => ({ getToken: () => "token", setToken: vi.fn(), quietBackendDown: vi.fn(), reportBackendDown: () => new Error("backend down") }));
 vi.mock("../components/shared/Toast", () => ({ toast: { error: toastError } }));
 
 class FakeXHR {
@@ -425,5 +425,49 @@ describe("backend codes and locale switches", () => {
     await setLocale("en");
     expect(q.tasks.list[0].error).toBe("Interrupted by a page reload");
     await setLocale("zh");
+  });
+});
+
+describe("taskQueue self handoff", () => {
+  const pending = '{"stream":"pending","code":"helper.handoff_pending","helper_pending":true,"stops":false}\n';
+  const stream = (r: FakeXHR, text: string) => { r.contentType = "text/plain"; r.responseText += text; r.onprogress?.(); };
+
+  it("follows the helper when the stream drops after the announcement but before the handoff line", async () => {
+    vi.stubGlobal("location", { ...window.location, reload: vi.fn() });
+    const fetchMock = vi.fn(async () => Response.json({ state: "ok" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const q = await load();
+    const t = q.enqueue({ title: "upgrade", url: "/api/containers/me/upgrade" });
+    const r = FakeXHR.requests[0];
+    stream(r, pending + '{"status":"Downloaded newer image"}\n');
+    r.onerror?.(); // phyless stopped before "helper":true reached the browser
+    expect((await t.done).status).toBe("done");
+    expect(fetchMock).toHaveBeenCalledWith("/api/system/helper", expect.anything());
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("still reports a dropped stream that announced nothing as a failure", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const q = await load();
+    const t = q.enqueue({ title: "upgrade", url: "/api/containers/other/upgrade" });
+    const r = FakeXHR.requests[0];
+    stream(r, '{"status":"Downloaded newer image"}\n');
+    r.onerror?.();
+    expect((await t.done).status).toBe("error");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the backend's own error when the stream drops after it", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const q = await load();
+    const t = q.enqueue({ title: "upgrade", url: "/api/containers/me/upgrade" });
+    const r = FakeXHR.requests[0];
+    stream(r, pending + '{"error":"拉取失败"}\n');
+    r.onerror?.();
+    const done = await t.done;
+    expect(done.status).toBe("error");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

@@ -9,6 +9,8 @@ phyless 运行在容器里时，也可以在界面上升级、重启、停止自
 - 启动时，phyless 在**当前工作目录**写一个隐藏的标记文件 `.phyless-self-<随机值>`，写之前先删掉上次运行留下的 `.phyless-self-*`。当前目录不可写（例如 `read_only` 容器）时改写到数据目录。
 - 需要判断时，phyless 通过 Docker API 的 `ContainerStatPath` 依次检查正在运行的容器里有没有这个文件，有就是自身。容器 ID 以 hostname 开头的那个先检查（Docker 默认 hostname 是短 ID），通常一次调用就能找到。
 - phyless 所在的容器在进程启动前就已经在运行，所以扫描一次的结果就是最终结论。结果按 Docker 运行时缓存，切换 Docker 服务器后重新扫描；扫描时出现暂时性错误不会被缓存。
+- 扫描中某个容器 stat 出错（例如正在退出或删除）不会中断扫描；只有找遍所有容器都没有标记文件时才报告这个错误。
+- **扫描出错时，会停止或重建目标的操作一律中止**（容器升级、Compose up/redeploy/restart/stop/down、容器暂停），返回 `helper.self_unknown`，不当作“不是自身”继续执行。否则自身升级会在 phyless 进程里直接重建：旧容器被停掉、进程随之退出，`phyless-upgrade-<id>` 已创建却没有启动。只用于显示的地方（Compose 列表的“自身”标记、自动升级状态）出错时按“不是自身”处理；`GET /api/system/self` 返回 502。
 - **裸运行**：标记文件在主机上，任何容器里都找不到它，所有操作都走原来的流程，行为不变。连接远程 Docker 主机时同理。
 - 没有采用的方案：解析 `/proc/self/mountinfo` 或比较 hostname（只能猜，`network_mode: host` 下 hostname 就是主机名）；watchtower 式的镜像 label（只能知道“这是一个 phyless”，不能确定是不是当前进程，而且要求使用官方镜像）。watchtower 能先启动新实例、再由新实例停掉旧实例，是因为它不占端口；phyless 要监听 8080，新旧两个实例不能同时运行。
 
@@ -45,6 +47,7 @@ helper 执行结束后不会立刻删除，phyless 重启后仍能读到结果�
 
 ## 前端
 
+- 目标包含 phyless 自身时，进度流的第一条是 `"helper_pending": true` 事件（带 `stops`），表示这次操作最终会交给 helper。后端发出它之前先清掉上一次 helper 的结果，所以之后读到的结果只可能属于这次操作，或者是 `none`。交接事件是在 helper 停掉 phyless 前一刻写出的，可能还没送到浏览器（代理缓冲、浏览器进度事件节流）连接就断了：收到预告后、交接事件之前断线（XHR `onerror`、代理的非 JSON 5xx、`streamPost` 读流出错），前端同样转为轮询 helper，不报“无法连接后端服务”。phyless 在 helper 启动前就退出时，恢复后读到 `none`，任务报“没有结果”。后端在流中报告的错误仍按失败处理。
 - 进度流中带有 `"helper": true` 的事件表示操作已交给 helper。从这一刻起，前端立即开始每 2 秒轮询 `/api/system/helper`，以 helper 的结果为准，不依赖进度流是否结束。经过反向代理时，phyless 退出后浏览器端的连接可能一直不断开（vite 实测如此）。任务队列（XHR）和 `streamPost` 共用 `frontend/src/api/selfRestart.ts` 的同一实现。
 - `"stops": true` 表示操作结束后 phyless 不会再启动（Compose stop/down）：后端变得不可达即为完成，不刷新页面。其他情况在 helper 成功后自动刷新页面，加载新版前端。
 - 代理在 phyless 停止后返回的 5xx 错误页（非 JSON）视为断线，不当作 phyless 的报错。

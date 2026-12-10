@@ -7,7 +7,7 @@ import { resolveImage, matchesRemote, remoteDigests, blobUrl, proxiedGet, authHe
 import { streamTarToDaemon } from "../api/imageLoadStream";
 import { backendFetch, get, imageInspectUrl } from "../api/client";
 import { apiErrorFrom, codedError, codedMsg } from "../api/coded";
-import { awaitHelper, helperStops, isHelperEvent } from "../api/selfRestart";
+import { awaitHelper, helperStops, isHelperEvent, isHelperPending } from "../api/selfRestart";
 import { upgradeImageRef, imagePlatform } from "../api/inspect";
 import { type Text, tx, textError, joinTx } from "../i18n";
 
@@ -174,6 +174,8 @@ export async function streamPost(
   let helper: Promise<void> | undefined;
   let helperEnded: Promise<typeof ended> | undefined;
   const ended = { done: true as const, value: undefined };
+  // Set when the backend announced a coming handoff (see isHelperPending).
+  let pendingStops: boolean | undefined;
   const consume = (line: string) => {
     if (line.length > MAX_STREAM_LINE) throw textError(tx("task.queue.lineTooLarge"));
     const s = line.trim();
@@ -186,6 +188,7 @@ export async function streamPost(
         if (helper) { const m = codedMsg(evt.code, evt.params, err.message); opts.onProgress?.(joinTx("✕ ", m)); return; }
         throw err;
       }
+      if (isHelperPending(evt)) pendingStops = helperStops(evt);
       if (isHelperEvent(evt) && !helper) {
         helper = awaitHelper((m) => opts.onProgress?.(m), opts.signal, helperStops(evt));
         helperEnded = helper.then(() => ended, () => ended); // also marks the rejection handled; awaited below
@@ -199,7 +202,14 @@ export async function streamPost(
   };
   try {
     for (;;) {
-      const read = reader.read();
+      const read = reader.read().catch((e: unknown) => {
+        // Dropped after the announcement but before the handoff line: follow
+        // the helper as if that line had arrived. Errors the backend reported
+        // come from consume() and still fail the task.
+        if (helper || pendingStops === undefined || opts.signal.aborted) throw e;
+        helper = awaitHelper((m) => opts.onProgress?.(m), opts.signal, pendingStops);
+        return ended;
+      });
       const { value, done } = helperEnded ? await Promise.race([read, helperEnded]) : await read;
       if (done) break;
       buf += value;
