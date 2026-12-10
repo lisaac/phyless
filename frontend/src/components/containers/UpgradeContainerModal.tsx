@@ -8,10 +8,10 @@ import { enqueue } from "../../stores/taskQueue";
 import { updateCheckFor, staleEnvCandidates } from "../../stores/updateCheck";
 import { UpdateBadge } from "./UpdateBadge";
 import { ImageRef } from "../shared/ImageRef";
-import { UPGRADE_IMAGE_REF_LABEL, containerImageRef, type EnvCandidate } from "../../api/inspect";
+import { UPGRADE_IMAGE_REF_LABEL, containerImageRef, isLocalSource, registryRefs, type EnvCandidate } from "../../api/inspect";
 import { containerName } from "./containerActions";
 import { RemoveOldImageCheckbox, getRemoveOldImage, setRemoveOldImageDefault } from "../shared/RemoveOldImage";
-import type { ContainerSummary } from "../../types";
+import type { ContainerSummary, ImageSource } from "../../types";
 
 export interface UpgradeTarget {
   id: string;
@@ -19,11 +19,13 @@ export interface UpgradeTarget {
   imageId?: string;
   /** Pull reference, for showing only its registry's accounts. */
   image?: string;
+  /** Backend provenance of image; local/build never pull. */
+  source?: ImageSource;
   labels?: Record<string, string>;
 }
 
 export const toUpgradeTarget = (c: ContainerSummary): UpgradeTarget =>
-  ({ id: c.Id, name: containerName(c) || c.Id.slice(0, 8), imageId: c.ImageID, image: containerImageRef(c), labels: c.Labels });
+  ({ id: c.Id, name: containerName(c) || c.Id.slice(0, 8), imageId: c.ImageID, image: containerImageRef(c), source: c.ImageSource, labels: c.Labels });
 
 const LABEL_SERVICE = "com.docker.compose.service";
 // Upgrading one compose-managed container recreates it outside compose; the
@@ -95,7 +97,9 @@ export const UpgradeContainerModal: Component<{
       const env = envFromImage(t.id);
       // A local-newer tag already points at the newer image (possibly a local
       // build): rebuild from it instead of pulling, which could fail or undo it.
-      const localOnly = check(t)?.status === "local-newer";
+      // A local or phyless-built image is never pulled: a same-named registry
+      // image is someone else's.
+      const localOnly = check(t)?.status === "local-newer" || isLocalSource(t.source);
       if (browser && !localOnly) {
         enqueue({
           title: `升级 — ${t.name}`,
@@ -135,7 +139,7 @@ export const UpgradeContainerModal: Component<{
             <>
               <Show when={props.targets![0].image}>
                 <p class="mb-2 flex flex-wrap items-baseline gap-x-1.5 text-xs text-zinc-500">
-                  镜像：<ImageRef image={props.targets![0].image} />
+                  镜像：<ImageRef image={props.targets![0].image} source={props.targets![0].source} />
                 </p>
               </Show>
               <Show when={check(props.targets![0])}>
@@ -162,7 +166,7 @@ export const UpgradeContainerModal: Component<{
                       <span class="ml-auto" />
                       <UpdateBadge check={check(t)} showLatest />
                     </span>
-                    <ImageRef image={t.image} class="block" />
+                    <ImageRef image={t.image} source={t.source} class="block" />
                   </span>
                 </label>
               )}
@@ -194,7 +198,7 @@ export const UpgradeContainerModal: Component<{
             </For>
           </div>
         </Show>
-        <PullOptions options={pull} allowBrowser images={props.targets!.map((t) => t.image ?? "")} />
+        <PullOptions options={pull} allowBrowser images={registryRefs(props.targets!.map((t) => ({ ref: t.image ?? "", source: t.source })))} />
         <RemoveOldImageCheckbox checked={removeOld()} onChange={setRemoveOld} />
         <div class="mt-4 flex justify-end gap-2">
           <Button onClick={close}>取消</Button>

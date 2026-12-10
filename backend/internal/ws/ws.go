@@ -19,6 +19,7 @@ import (
 
 	"phyless/backend/internal/docker"
 	"phyless/backend/internal/docker/debugshell"
+	"phyless/backend/internal/docker/imagesource"
 )
 
 const (
@@ -333,6 +334,10 @@ func Events(cli *docker.Client) http.HandlerFunc {
 			case e, ok := <-eventCh:
 				if !ok {
 					eventCh = nil
+					continue
+				}
+				// Source markers are phyless bookkeeping, not user actions.
+				if e.Type == "image" && imagesource.IsMarker(e.Actor.Attributes["name"]) {
 					continue
 				}
 				line, err := json.Marshal(eventLine{e.Time, string(e.Type), string(e.Action), e.Actor.ID, e.Actor.Attributes})

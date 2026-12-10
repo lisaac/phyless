@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { streamTarToDaemon } from "./imageLoadStream";
+import { streamTarToDaemon, withRegistrySource } from "./imageLoadStream";
 
 function tarOf(chunks: Uint8Array[]): ReadableStream<Uint8Array> {
   let i = 0;
@@ -118,5 +118,24 @@ describe("streamTarToDaemon", () => {
     expect(s.sent.filter((x) => x instanceof Uint8Array).length).toBe(2);
     s.emit('{"status":"done"}');
     await expect(p).resolves.toBeUndefined();
+  });
+});
+
+describe("registry source params", () => {
+  it("are opt-in and carry each digest once", () => {
+    expect(withRegistrySource("ws://h/ws/images/load?token=t")).toBe("ws://h/ws/images/load?token=t");
+    expect(withRegistrySource("ws://h/ws/images/load?token=t", ["sha256:c", "sha256:m", "sha256:m", ""]))
+      .toBe("ws://h/ws/images/load?token=t&source=registry&expect=sha256%3Ac%2Csha256%3Am");
+  });
+
+  it("are sent only when the caller passes registry digests", async () => {
+    const p = streamTarToDaemon({ tar: tarOf([new Uint8Array([1])]), token: "t", wsUrl: "ws://x", WebSocketCtor: FakeSocket as never, registryDigests: ["sha256:c"] });
+    expect(FakeSocket.last.url).toBe("ws://x?source=registry&expect=sha256%3Ac");
+    FakeSocket.last.emit(`{"status":"done"}`);
+    await p;
+    const plain = streamTarToDaemon({ tar: tarOf([new Uint8Array([1])]), token: "t", wsUrl: "ws://x", WebSocketCtor: FakeSocket as never });
+    expect(FakeSocket.last.url).toBe("ws://x");
+    FakeSocket.last.emit(`{"status":"done"}`);
+    await plain;
   });
 });

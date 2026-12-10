@@ -12,12 +12,29 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/moby/moby/api/types/image"
+	"github.com/moby/moby/client"
+	"phyless/backend/internal/docker/imagesource"
 )
 
 type fakeLoader struct {
+	imagesource.API
 	mu       sync.Mutex
 	received bytes.Buffer
 	progress string
+	imageID  string   // what ImageInspect reports for any loaded tag
+	tagged   []string // ImageTag source→target
+}
+
+func (f *fakeLoader) ImageInspect(_ context.Context, ref string, _ ...client.ImageInspectOption) (client.ImageInspectResult, error) {
+	return client.ImageInspectResult{InspectResponse: image.InspectResponse{ID: f.imageID, RepoTags: []string{ref}}}, nil
+}
+
+func (f *fakeLoader) ImageTag(_ context.Context, o client.ImageTagOptions) (client.ImageTagResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tagged = append(f.tagged, o.Source+"→"+o.Target)
+	return client.ImageTagResult{}, nil
 }
 
 func (f *fakeLoader) LoadImage(_ context.Context, input io.Reader) (io.ReadCloser, error) {
@@ -38,6 +55,10 @@ func (f *fakeLoader) got() string {
 // dialImageLoad starts the handler and returns a connected client plus a
 // channel closed when the handler returns (to detect leaks/hangs).
 func dialImageLoad(t *testing.T, cli imageLoader) (*websocket.Conn, chan struct{}) {
+	return dialImageLoadQuery(t, cli, "")
+}
+
+func dialImageLoadQuery(t *testing.T, cli imageLoader, query string) (*websocket.Conn, chan struct{}) {
 	t.Helper()
 	handlerDone := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -45,7 +66,7 @@ func dialImageLoad(t *testing.T, cli imageLoader) (*websocket.Conn, chan struct{
 		ImageLoad(cli)(w, r)
 	}))
 	t.Cleanup(server.Close)
-	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http")+query, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,5 +150,56 @@ func TestImageLoadAbortsOnClientCloseWithoutEOF(t *testing.T) {
 	case <-handlerDone:
 	case <-time.After(2 * time.Second):
 		t.Fatal("handler leaked after client abort")
+	}
+}
+
+func loadOnce(t *testing.T, fake *fakeLoader, query string) []string {
+	t.Helper()
+	conn, handlerDone := dialImageLoadQuery(t, fake, query)
+	_ = conn.WriteMessage(websocket.BinaryMessage, []byte("tar"))
+	_ = conn.WriteMessage(websocket.TextMessage, []byte(imageLoadEOF))
+	frames := readFrames(t, conn)
+	<-handlerDone
+	return frames
+}
+
+func TestImageLoadMarksRegistrySourceOnlyWhenIDMatchesExpect(t *testing.T) {
+	cfg := "sha256:" + strings.Repeat("a", 64)
+	manifest := "sha256:" + strings.Repeat("b", 64)
+	progress := `{"stream":"Loaded image: nginx:1.27\n"}` + "\n"
+	query := "?source=registry&expect=" + cfg + "," + manifest
+
+	// Classic store: ID = config digest.
+	fake := &fakeLoader{progress: progress, imageID: cfg}
+	loadOnce(t, fake, query)
+	if want := cfg + "→phyless.local/registry/docker.io/library/nginx:1.27"; len(fake.tagged) != 1 || fake.tagged[0] != want {
+		t.Fatalf("classic: tagged %v", fake.tagged)
+	}
+	// containerd store: ID = manifest digest.
+	fake = &fakeLoader{progress: progress, imageID: manifest}
+	loadOnce(t, fake, query)
+	if len(fake.tagged) != 1 {
+		t.Fatalf("containerd: tagged %v", fake.tagged)
+	}
+	// A different image than announced is never marked.
+	fake = &fakeLoader{progress: progress, imageID: "sha256:" + strings.Repeat("c", 64)}
+	loadOnce(t, fake, query)
+	if len(fake.tagged) != 0 {
+		t.Fatalf("mismatch: tagged %v", fake.tagged)
+	}
+	// A plain upload (no source) is never marked.
+	fake = &fakeLoader{progress: progress, imageID: cfg}
+	if frames := loadOnce(t, fake, ""); !strings.Contains(strings.Join(frames, "|"), `"done"`) || len(fake.tagged) != 0 {
+		t.Fatalf("plain upload: frames %v tagged %v", frames, fake.tagged)
+	}
+}
+
+func TestImageLoadRejectsInvalidSourceParams(t *testing.T) {
+	for _, q := range []string{"?source=build&expect=sha256:" + strings.Repeat("a", 64), "?source=registry", "?source=registry&expect=sha256:xyz"} {
+		rec := httptest.NewRecorder()
+		ImageLoad(&fakeLoader{})(rec, httptest.NewRequest(http.MethodGet, "/ws/images/load"+q, nil))
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: status %d", q, rec.Code)
+		}
 	}
 }

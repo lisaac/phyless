@@ -1,5 +1,5 @@
 import { Component, Show, createSignal, createResource, onCleanup } from "solid-js";
-import { containerImageRef, displayImage } from "../../api/inspect";
+import { containerSourcedRef, displayImage } from "../../api/inspect";
 import { useNavigate } from "@solidjs/router";
 import { hasRole } from "../../stores/auth";
 import { IBtn, Ico } from "../shared/ActionButton";
@@ -175,7 +175,7 @@ export const ContainerRow: Component<{
         <div class={`flex h-[18px] max-w-[12rem] items-center gap-1 ${META}`}>
           <ImageLink class="text-[11px] text-zinc-400" id={c().ImageID} label={displayImage(c().Image, c().Labels)} />
           <UpdateBadge check={update()} />
-          <AutoUpdateBadge kind="container" target={name()} images={[containerImageRef(c())]} />
+          <AutoUpdateBadge kind="container" target={name()} images={[containerSourcedRef(c())]} />
         </div>
         <div class={`text-zinc-400 ${META}`}>
           <ContainerStatus state={c().State} status={c().Status} />

@@ -21,6 +21,11 @@ export interface StreamOpts {
   token: string;
   onProgress?: (line: string) => void;
   signal?: AbortSignal;
+  /** Digests the browser received from the registry (config, manifest, index).
+   *  Sent as ?source=registry&expect=…: the server marks the loaded tag as
+   *  registry-sourced only if its image ID is one of them. Omit for a plain
+   *  tar upload, which is never marked. */
+  registryDigests?: string[];
   // Test seams:
   wsUrl?: string;
   WebSocketCtor?: new (url: string) => SocketLike;
@@ -31,7 +36,7 @@ export interface StreamOpts {
 export function streamTarToDaemon(opts: StreamOpts): Promise<void> {
   const threshold = opts.bufferedThreshold ?? 4 << 20;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const url = opts.wsUrl ?? defaultWsUrl(opts.token);
+  const url = withRegistrySource(opts.wsUrl ?? defaultWsUrl(opts.token), opts.registryDigests);
   const Ctor = (opts.WebSocketCtor ?? (WebSocket as unknown)) as new (url: string) => SocketLike;
   const socket = new Ctor(url);
   socket.binaryType = "arraybuffer";
@@ -116,6 +121,13 @@ async function pump(
   } finally {
     reader.releaseLock();
   }
+}
+
+/** Appends the opt-in registry-source params (unique digests). */
+export function withRegistrySource(url: string, digests?: string[]): string {
+  const expect = [...new Set((digests ?? []).filter(Boolean))];
+  if (!expect.length) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}source=registry&expect=${encodeURIComponent(expect.join(","))}`;
 }
 
 function defaultWsUrl(token: string): string {

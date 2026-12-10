@@ -20,6 +20,7 @@ import (
 	"golang.org/x/sync/singleflight"
 	"phyless/backend/internal/docker"
 	dockercontainer "phyless/backend/internal/docker/container"
+	"phyless/backend/internal/docker/imagesource"
 )
 
 // sortMounts gives Mounts a deterministic order. The daemon builds this slice
@@ -48,11 +49,26 @@ func (s *Server) handleListContainers(w http.ResponseWriter, r *http.Request) {
 	}
 	containers = slices.DeleteFunc(containers, func(c docker.ContainerSummary) bool { return docker.IsHelper(c.Labels) })
 	s.restoreImageRefs(r.Context(), containers)
+	// One ImageList per request; without it the field is simply absent.
+	sources, _ := imagesource.ListIndex(r.Context(), s.docker)
+	out := make([]containerWithSource, len(containers))
 	for i := range containers {
 		sortMounts(containers[i].Mounts)
 		sortPorts(containers[i].Ports)
+		out[i].ContainerSummary = containers[i]
+		if sources != nil {
+			c := &containers[i]
+			out[i].ImageSource = sources.Source(dockercontainer.SummaryImageRef(c.Labels, c.Image), c.ImageID)
+		}
 	}
-	writeJSON(w, http.StatusOK, containers)
+	writeJSON(w, http.StatusOK, out)
+}
+
+// containerWithSource adds where the container's image reference came from
+// (registry | build | local); Docker's own fields are unchanged.
+type containerWithSource struct {
+	docker.ContainerSummary
+	ImageSource imagesource.Kind `json:"ImageSource,omitempty"`
 }
 
 func (s *Server) handleCreateContainer(w http.ResponseWriter, r *http.Request) {
@@ -377,7 +393,10 @@ func (s *Server) handleGetContainer(w http.ResponseWriter, r *http.Request) {
 		// Name of the `container:<ref>` network-mode target, so the detail
 		// page needn't inspect the target just to label it.
 		NetworkContainerName string `json:"NetworkContainerName,omitempty"`
+		// Where the upgrade reference's image came from, as in the list.
+		ImageSource imagesource.Kind `json:"ImageSource,omitempty"`
 	}{ContainerInspect: info}
+	_, resp.ImageSource = s.upgradeMayPull(r.Context(), info)
 	if info.HostConfig != nil && info.HostConfig.NetworkMode.IsContainer() {
 		if target, err := s.docker.InspectContainer(r.Context(), info.HostConfig.NetworkMode.ConnectedContainer()); err == nil {
 			resp.NetworkContainerName = strings.TrimPrefix(target.Name, "/")
@@ -547,7 +566,9 @@ func (s *Server) handleContainerUpgrade(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	auth, err := s.upgradeAuth(info, body.PullPolicy == "never", body.requestPullOptions)
+	mayPull, source := s.upgradeMayPull(ctx, info)
+	skipPull := body.PullPolicy == "never" || !mayPull
+	auth, err := s.upgradeAuth(info, skipPull, body.requestPullOptions)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -555,7 +576,7 @@ func (s *Server) handleContainerUpgrade(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Accel-Buffering", "no")
 	handedOff, err = s.upgradeContainer(ctx, info, containerUpgrade{
-		user: auditUser(r), auth: auth, skipPull: body.PullPolicy == "never",
+		user: auditUser(r), auth: auth, skipPull: skipPull, source: source,
 		envFromImage: body.EnvFromImage, removeOldImage: body.RemoveOldImage,
 	}, w)
 	if err != nil {
@@ -569,6 +590,7 @@ type containerUpgrade struct {
 	user           string // audit user the self-upgrade helper reports as
 	auth           string // encoded registry auth; unused with skipPull
 	skipPull       bool
+	source         imagesource.Kind // of the upgrade reference; non-registry never pulls
 	envFromImage   []string
 	removeOldImage bool
 }
@@ -599,6 +621,9 @@ func (s *Server) upgradeContainer(ctx context.Context, info docker.ContainerInsp
 		}
 	}
 	var newID string
+	if u.source != "" && u.source != imagesource.Registry {
+		dockercontainer.EmitStream(w, "%s：只使用本地镜像，不拉取", localSourceLabel(u.source))
+	}
 	if u.skipPull {
 		newID, err = dockercontainer.UpgradeWithoutPull(ctx, s.docker, info.ID, w, uopts)
 	} else {
@@ -637,8 +662,8 @@ func (s *Server) removeUnusedImages(ctx context.Context, ids []string, w io.Writ
 			dockercontainer.EmitStream(w, "旧镜像 %s 未删除：%v", shortImageID(id), err)
 			continue
 		}
-		if len(img.RepoTags) > 0 {
-			dockercontainer.EmitStream(w, "旧镜像 %s 仍有 tag %s，保留", shortImageID(id), strings.Join(img.RepoTags, ", "))
+		if tags := imagesource.Visible(img.RepoTags); len(tags) > 0 {
+			dockercontainer.EmitStream(w, "旧镜像 %s 仍有 tag %s，保留", shortImageID(id), strings.Join(tags, ", "))
 			continue
 		}
 		if err := s.removeImage(ctx, id, false); err != nil {

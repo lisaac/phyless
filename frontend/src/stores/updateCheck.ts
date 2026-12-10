@@ -1,7 +1,8 @@
 import { createSignal } from "solid-js";
 import { get, imageInspectUrl, request } from "../api/client";
 import { resolveImage, matchesRemote, remoteDigests, credsFor, type Creds, type RegistryCreds, type RemoteDigests } from "../api/registryPull";
-import { upgradeImageRef, imagePlatform, envDifferingFromImage, type EnvCandidate } from "../api/inspect";
+import { upgradeImageRef, imagePlatform, envDifferingFromImage, isLocalSource, type EnvCandidate } from "../api/inspect";
+import type { ImageSource } from "../types";
 import type { BrowserPullCallbacks } from "./browserPull";
 
 // "Is there a newer image?" results, keyed by container id. Server mode asks
@@ -81,7 +82,13 @@ export interface UpdateCheckParams {
   creds?: RegistryCreds;
 }
 
-type Inspect = { Id?: string; Image?: string; Config?: { Image?: string; Labels?: Record<string, string> } };
+type Inspect = { Id?: string; Image?: string; Config?: { Image?: string; Labels?: Record<string, string> }; ImageSource?: ImageSource };
+
+// The server's wording for an image it never checks against a registry.
+const LOCAL_SOURCE_REASON: Record<string, string> = {
+  build: "本地构建的镜像（phyless build），不从 registry 检查",
+  local: "本地镜像（无 registry 来源），不从 registry 检查",
+};
 type ImageInfo = { Id?: string; Os?: string; Architecture?: string; Variant?: string; RepoDigests?: string[] };
 
 export interface UpdateCheckDeps {
@@ -137,6 +144,13 @@ export async function runUpdateCheck(p: UpdateCheckParams, cb: BrowserPullCallba
         cb.note(`检查 ${i + 1}/${p.ids.length}：${r.ref}`);
         const tag = await inspectImage(r.ref);
         const tagMoved = !!tag?.Id && tag.Id !== r.local_id;
+        // Same rule as the server: a local or phyless-built image is never
+        // compared with (or fetched from) a registry.
+        if (isLocalSource(info.ImageSource)) {
+          if (tagMoved) r.status = "local-newer";
+          else { r.status = "unsupported"; r.error = LOCAL_SOURCE_REASON[info.ImageSource!]; }
+          continue;
+        }
         let remote: RemoteDigests;
         try {
           if (!remotes.has(key)) remotes.set(key, deps.resolve(r.ref, platform, p.workerUrl, credsFor(p.creds, r.ref), cb.signal));

@@ -527,6 +527,15 @@ func UpgradeImageRef(info container.InspectResponse) string {
 	return info.Config.Image
 }
 
+// SummaryImageRef is UpgradeImageRef for a container list entry: the label
+// when set, else the list's Image.
+func SummaryImageRef(labels map[string]string, image string) string {
+	if ref := labels[upgradeImageRefLabel]; ref != "" {
+		return ref
+	}
+	return image
+}
+
 // NeedsEnvReview reports whether an older phyless upgrade may have frozen a
 // previous image's ENV into this container: it carries upgradeImageRefLabel
 // and sets a variable its image also sets, to another value. Such values look

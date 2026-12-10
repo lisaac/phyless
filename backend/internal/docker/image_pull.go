@@ -27,6 +27,7 @@ import (
 	dockerclient "github.com/moby/moby/client"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	xproxy "golang.org/x/net/proxy"
+	"phyless/backend/internal/docker/imagesource"
 )
 
 // pullProxyContextKey is deliberately private so callers cannot accidentally
@@ -890,11 +891,16 @@ func (p *pullPipeline) coordinate(apiClient dockerclient.APIClient, tag name.Tag
 		p.emitError(safePullError("image tarball generation failed", producerErr))
 		return
 	}
-	if err := verifyLoaded(p.parentCtx, apiClient, tag, expected, platform); err != nil {
+	loadedID, err := verifyLoaded(p.parentCtx, apiClient, tag, expected, platform)
+	if err != nil {
 		p.abort(err)
 		p.emitError(safePullError("loaded image verification failed", err))
 		return
 	}
+	// phyless fetched and verified the manifest itself: the tag is from the
+	// registry. Best effort; a missing marker only means "local" later.
+	imagesource.LogMark(tarTag(tag), imagesource.Registry,
+		imagesource.Mark(p.parentCtx, apiClient, loadedID, tarTag(tag), imagesource.Registry))
 	p.cancel()
 	p.finish(nil)
 }
@@ -944,19 +950,21 @@ func choosePullError(loadErr, producerErr error) error {
 	return loadErr
 }
 
-func verifyLoaded(ctx context.Context, apiClient dockerclient.APIClient, tag name.Tag, expected expectedImage, platform v1.Platform) error {
+// verifyLoaded returns the loaded image's ID once it matches what was
+// downloaded.
+func verifyLoaded(ctx context.Context, apiClient dockerclient.APIClient, tag name.Tag, expected expectedImage, platform v1.Platform) (string, error) {
 	loaded, err := apiClient.ImageInspect(ctx, tarTag(tag))
 	if err != nil {
-		return errors.New("cannot inspect loaded image")
+		return "", errors.New("cannot inspect loaded image")
 	}
 	if !expected.matches(loaded.ID) {
-		return errors.New("loaded image ID does not match downloaded image")
+		return "", errors.New("loaded image ID does not match downloaded image")
 	}
 	if !hasLoadedTag(loaded.RepoTags, tag) {
-		return errors.New("loaded image tag does not match requested tag")
+		return "", errors.New("loaded image tag does not match requested tag")
 	}
 	if loaded.Os == "" {
-		return errors.New("loaded image OS is unavailable")
+		return "", errors.New("loaded image OS is unavailable")
 	}
 	loadedPlatform := normalizePullPlatform(v1.Platform{
 		OS:           loaded.Os,
@@ -964,18 +972,18 @@ func verifyLoaded(ctx context.Context, apiClient dockerclient.APIClient, tag nam
 		Variant:      loaded.Variant,
 	})
 	if !strings.EqualFold(loadedPlatform.OS, platform.OS) {
-		return errors.New("loaded image OS does not match requested platform")
+		return "", errors.New("loaded image OS does not match requested platform")
 	}
 	if loaded.Architecture == "" {
-		return errors.New("loaded image architecture is unavailable")
+		return "", errors.New("loaded image architecture is unavailable")
 	}
 	if !strings.EqualFold(loadedPlatform.Architecture, platform.Architecture) {
-		return errors.New("loaded image architecture does not match requested platform")
+		return "", errors.New("loaded image architecture does not match requested platform")
 	}
 	if platform.Variant != "" && loaded.Variant != "" && !strings.EqualFold(loadedPlatform.Variant, platform.Variant) {
-		return errors.New("loaded image variant does not match requested platform")
+		return "", errors.New("loaded image variant does not match requested platform")
 	}
-	return nil
+	return loaded.ID, nil
 }
 
 func tarTag(tag name.Tag) string {

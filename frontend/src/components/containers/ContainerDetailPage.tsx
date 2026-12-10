@@ -7,7 +7,7 @@ import { queued, SETTLED_EVENT, type Task } from "../../stores/taskQueue";
 import { createContainerActions } from "./containerActions";
 import { toast } from "../shared/Toast";
 import { UpgradeContainerModal, type UpgradeTarget } from "./UpgradeContainerModal";
-import { CheckUpdatesModal } from "./CheckUpdatesModal";
+import { CheckUpdatesModal, type CheckTarget } from "./CheckUpdatesModal";
 import { UpdateBadge } from "./UpdateBadge";
 import { AutoUpdateBadge, AutoUpdateModal } from "../shared/AutoUpdate";
 import { LABEL_PROJECT } from "../compose/composeShared";
@@ -24,7 +24,7 @@ import { FileBrowser } from "../shared/FileBrowser";
 import { TarTextViewer } from "../shared/TarTextViewer";
 import { fileSource } from "../../api/fileSources";
 import { confirmOpenText } from "../../api/textFile";
-import { inspectToRunCmd, displayImage, upgradeImageRef } from "../../api/inspect";
+import { inspectToRunCmd, displayImage, upgradeImageRef, type SourcedRef } from "../../api/inspect";
 import { hasRole } from "../../stores/auth";
 import { setTabLabel, removeTab } from "../../stores/tabs";
 import { KV, Sec } from "../shared/KV";
@@ -33,7 +33,7 @@ import { confirmAction } from "../shared/ConfirmModal";
 import { Tabs } from "../shared/Tabs";
 import { ContainerIcon } from "./ContainerIcon";
 import { ComposeIcon, ComposeLink } from "../compose/composeShared";
-import type { NetworkSummary } from "../../types";
+import type { ImageSource, NetworkSummary } from "../../types";
 import { JsonView } from "../shared/JsonView";
 import { ImageLink } from "../shared/Inspect";
 import { LayerTable } from "../shared/LayerTable";
@@ -151,6 +151,8 @@ export const ContainerDetailPage: Component = () => {
   });
   const inspect = () => settled(inspectResult)?.data;
   const imageRef = () => { const i = inspect(); return i ? upgradeImageRef(i) : ""; };
+  const imageSource = () => inspect()?.ImageSource as ImageSource | undefined;
+  const sourcedImage = (): SourcedRef => ({ ref: imageRef(), source: imageSource() });
   const inspectError = () => settled(inspectResult)?.error;
 
   createEffect(() => {
@@ -178,7 +180,7 @@ export const ContainerDetailPage: Component = () => {
   const [copySource, setCopySource] = createSignal<{ containerId: string; path: string } | null>(null);
   const [upgradeTargets, setUpgradeTargets] = createSignal<UpgradeTarget[] | null>(null);
   const [autoTarget, setAutoTarget] = createSignal<string | null>(null);
-  const [checkTargets, setCheckTargets] = createSignal<{ id: string; name: string; image?: string }[] | null>(null);
+  const [checkTargets, setCheckTargets] = createSignal<CheckTarget[] | null>(null);
 
   // React to queued tasks on this container finishing (while mounted): refetch
   // after any of them; after a successful upgrade or delete, move to the new
@@ -351,16 +353,16 @@ export const ContainerDetailPage: Component = () => {
               {(h) => <span class="whitespace-nowrap text-xs text-zinc-400">· {h()}</span>}
             </Show>
             <UpdateBadge check={update()} />
-            <AutoUpdateBadge kind="container" target={name()} images={[imageRef()]} />
+            <AutoUpdateBadge kind="container" target={name()} images={[sourcedImage()]} />
             <ComposeLink class="text-xs" labels={cfg().Labels} />
           </div>
           <p class="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 font-mono text-[11px] text-zinc-400">
-            <ImageLink wrap full id={inspect()?.Image} label={imageRef() || (cfg().Image ?? "")} />
+            <ImageLink wrap full id={inspect()?.Image} label={imageRef() || (cfg().Image ?? "")} source={imageSource()} />
             <Show when={hasRole("operator")}>
               <button
                 class="whitespace-nowrap font-sans text-[11px] text-zinc-500 transition-colors hover:text-zinc-200"
                 title="检查该容器的镜像是否有新版本"
-                onClick={() => setCheckTargets([{ id: id(), name: name(), image: imageRef() }])}
+                onClick={() => setCheckTargets([{ id: id(), name: name(), image: imageRef(), source: imageSource() }])}
               >↻ 检查升级</button>
             </Show>
           </p>
@@ -389,7 +391,7 @@ export const ContainerDetailPage: Component = () => {
             <Btn
               accent={isUpgradable(update())}
               title={isUpgradable(update()) ? "有新镜像可升级" : undefined}
-              onClick={() => setUpgradeTargets([{ id: id(), name: name(), imageId: inspect()?.Image, image: imageRef(), labels: cfg().Labels }])}
+              onClick={() => setUpgradeTargets([{ id: id(), name: name(), imageId: inspect()?.Image, image: imageRef(), source: imageSource(), labels: cfg().Labels }])}
             >↑ 升级</Btn>
             {/* Compose-managed containers are updated through their project. */}
             <Show when={!cfg().Labels?.[LABEL_PROJECT]}>
@@ -426,7 +428,7 @@ export const ContainerDetailPage: Component = () => {
               <KV k="Compose"><ComposeLink labels={cfg().Labels} /></KV>
             </Show>
             <KV k="镜像">
-              <ImageLink wrap full id={inspect()?.Image} label={imageRef() || displayImage(cfg().Image, cfg().Labels)} />
+              <ImageLink wrap full id={inspect()?.Image} label={imageRef() || displayImage(cfg().Image, cfg().Labels)} source={imageSource()} />
             </KV>
             <KV k="状态">
               <span class={STATE_COLOR[state()] ?? "text-zinc-300"}>{STATE_ZH[state()] ?? state()}</span>
@@ -770,7 +772,7 @@ export const ContainerDetailPage: Component = () => {
       <CopyToContainerModal source={copySource()} onClose={() => setCopySource(null)} />
 
       <UpgradeContainerModal targets={upgradeTargets()} onClose={() => setUpgradeTargets(null)} />
-      <AutoUpdateModal kind="container" target={autoTarget()} title={name()} images={[imageRef()]} onClose={() => setAutoTarget(null)} />
+      <AutoUpdateModal kind="container" target={autoTarget()} title={name()} images={[sourcedImage()]} onClose={() => setAutoTarget(null)} />
       <CheckUpdatesModal targets={checkTargets()} onClose={() => setCheckTargets(null)} />
 
       {/* ── Download progress — non-blocking floating card ───────────────── */}

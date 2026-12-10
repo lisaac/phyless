@@ -7,7 +7,8 @@ import { resolveImage, matchesRemote, remoteDigests, blobUrl, proxiedGet, authHe
 import { streamTarToDaemon } from "../api/imageLoadStream";
 import { backendFetch, get, imageInspectUrl } from "../api/client";
 import { awaitHelper, helperStops, isHelperEvent } from "../api/selfRestart";
-import { upgradeImageRef, imagePlatform } from "../api/inspect";
+import { upgradeImageRef, imagePlatform, isLocalSource } from "../api/inspect";
+import type { ImageSource } from "../types";
 
 export interface BrowserPullParams {
   ref: string;
@@ -102,7 +103,10 @@ export async function runBrowserPull(params: BrowserPullParams, cb: BrowserPullC
     platform: img.platform,
     openLayer: (i) => deps.openLayer(img, i, params.workerUrl, cb.signal, credsFor(params.creds, params.ref)),
   });
-  await deps.streamTarToDaemon({ tar, token: params.token, onProgress: cb.progress, signal: cb.signal });
+  // Every digest we got from the registry: the server marks the loaded tag
+  // as registry-sourced only when the daemon's image ID is one of them.
+  const d = remoteDigests(img);
+  await deps.streamTarToDaemon({ tar, token: params.token, onProgress: cb.progress, signal: cb.signal, registryDigests: [d.config, d.manifest, d.digest] });
 }
 
 // --- Compose: preload every project image, then orchestrate locally ---
@@ -336,6 +340,7 @@ export async function runBrowserCreate(
 type UpgradeInspect = {
   Image?: string;
   Config?: { Image?: string; Labels?: Record<string, string> };
+  ImageSource?: ImageSource;
 };
 type ImageInspect = { Os?: string; Architecture?: string; Variant?: string };
 
@@ -382,14 +387,23 @@ export async function runBrowserUpgrade(
   const image = await deps.inspectImage(imageID, cb.signal);
   if (cb.signal.aborted) throw new Error("已取消");
   const target = upgradeTarget(info, image);
+  const body = {
+    pull_policy: "never",
+    ...(params.envFromImage?.length ? { env_from_image: params.envFromImage } : {}),
+    ...(params.removeOldImage ? { remove_old_image: true } : {}),
+  };
+  const path = `/api/containers/${encodeURIComponent(params.id)}/upgrade`;
+  if (isLocalSource(info.ImageSource)) {
+    // A local or phyless-built image has no registry: never download a
+    // same-named image from one; upgrade from the local image only.
+    cb.note("本地镜像，不从 registry 下载；升级容器（使用本地镜像）…");
+    await deps.streamPost(path, { body, token: params.token, onProgress: cb.progress, signal: cb.signal });
+    return;
+  }
   await runBrowserAction({
     pull: { ref: target.ref, platform: target.platform, workerUrl: params.workerUrl, token: params.token, creds: params.creds },
-    path: `/api/containers/${encodeURIComponent(params.id)}/upgrade`,
-    body: {
-      pull_policy: "never",
-      ...(params.envFromImage?.length ? { env_from_image: params.envFromImage } : {}),
-      ...(params.removeOldImage ? { remove_old_image: true } : {}),
-    },
+    path,
+    body,
     note: "升级容器（使用本地镜像）…",
   }, cb, deps);
 }

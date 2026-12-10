@@ -365,7 +365,8 @@ func (s *Server) autoUpdateContainer(ctx context.Context, p models.AutoUpdatePol
 	if img, err := s.docker.InspectImage(ctx, info.Image); err == nil && dockercontainer.NeedsEnvReview(info, img) {
 		return autoSkipped, errors.New("容器带有旧版升级残留的环境变量，需手动升级一次以确认")
 	}
-	skipPull := res.Status == updateLocalNewer
+	mayPull, source := s.upgradeMayPull(ctx, info)
+	skipPull := res.Status == updateLocalNewer || !mayPull
 	opts := requestPullOptions{ProxyURL: p.ProxyURL, RegistryIDs: p.RegistryIDs}
 	auth, err := s.upgradeAuth(info, skipPull, opts)
 	if err != nil {
@@ -373,7 +374,7 @@ func (s *Server) autoUpdateContainer(ctx context.Context, p models.AutoUpdatePol
 	}
 	attempt(fmt.Sprintf("%s：%s → %s", res.Ref, shortImageID(res.LocalID), shortImageID(res.RemoteID)))
 	handedOff, err := s.upgradeContainer(ctx, info, containerUpgrade{
-		user: autoUpdateUser, auth: auth, skipPull: skipPull, removeOldImage: p.RemoveOldImage,
+		user: autoUpdateUser, auth: auth, skipPull: skipPull, source: source, removeOldImage: p.RemoveOldImage,
 	}, w)
 	switch {
 	case err != nil:

@@ -53,6 +53,20 @@ describe("runUpdateCheck (browser)", () => {
   });
 });
 
+it("never resolves a local or phyless-built image against a registry", async () => {
+  const d = deps();
+  const local: Record<string, { Image: string; Config: { Image: string }; ImageSource: string }> = {
+    l: { Image: "sha256:x", Config: { Image: "redis:7" }, ImageSource: "local" },
+    m: { Image: "sha256:old", Config: { Image: "nginx:latest" }, ImageSource: "build" },
+  };
+  d.inspectContainer = vi.fn(async (id: string) => ({ Id: id, ...local[id] })) as never;
+  await runUpdateCheck({ ids: ["l", "m"], mode: "browser", workerUrl: "https://w" }, cb(), d);
+  expect(d.resolve).not.toHaveBeenCalled();
+  expect(updateCheckFor("l", "sha256:x")).toMatchObject({ status: "unsupported", error: expect.stringContaining("本地镜像") });
+  // The tag already points at a newer local image: 待重建, still without a registry.
+  expect(updateCheckFor("m", "sha256:old")?.status).toBe("local-newer");
+});
+
 it("does not claim an update when the current image cannot be inspected", async () => {
   const d = deps();
   d.inspectImage = vi.fn(async () => null);

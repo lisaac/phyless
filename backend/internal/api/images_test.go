@@ -188,6 +188,10 @@ type imageHelperClientList struct {
 	client.APIClient
 }
 
+func (c *imageHelperClientList) ImageList(context.Context, client.ImageListOptions) (client.ImageListResult, error) {
+	return client.ImageListResult{}, nil
+}
+
 func (c *imageHelperClientList) ContainerList(context.Context, client.ContainerListOptions) (client.ContainerListResult, error) {
 	return client.ContainerListResult{Items: []container.Summary{
 		{ID: "app1", Names: []string{"/app"}},
@@ -243,6 +247,10 @@ func TestListImagesReportsCachedPlatform(t *testing.T) {
 type movedTagClient struct {
 	client.APIClient
 	inspects int
+}
+
+func (c *movedTagClient) ImageList(context.Context, client.ImageListOptions) (client.ImageListResult, error) {
+	return client.ImageListResult{}, nil
 }
 
 func (c *movedTagClient) ContainerList(context.Context, client.ContainerListOptions) (client.ContainerListResult, error) {

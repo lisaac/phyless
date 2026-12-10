@@ -3,6 +3,7 @@ import { enqueue, queued, isPending, SETTLED_EVENT, type Task } from "../../stor
 import { A } from "@solidjs/router";
 import { createResourceStore } from "../../stores/resource";
 import { Modal } from "../shared/Modal";
+import { ImageSourceChip } from "../shared/ImageRef";
 import { Button, PageHeader, buttonCls, fieldCls } from "../shared/Button";
 import { confirmAction } from "../shared/ConfirmModal";
 import { PullOptions, createPullOptions, isBrowserDownload, browserPullSpec, browserWorkerReady, browserCreds } from "../shared/PullOptions";
@@ -81,6 +82,7 @@ const TagChip: Component<{
           title="点击编辑，回车保存"
           onClick={(e) => { e.stopPropagation(); setDraft(p.tag); setEditing(true); }}
         >{p.tag}</span>
+        <ImageSourceChip source={p.img.TagSources?.[p.tag]} />
         <button
           class="text-[10px] leading-none text-zinc-600 transition-colors hover:text-red-400"
           title="删除标签"

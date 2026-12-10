@@ -67,3 +67,20 @@ it("pulls a chosen platform exactly and lets only the daemon's own fall back", a
   await expect(runBrowserPull({ ref: "nginx", platform: "", workerUrl: "https://w", token: "t" }, cb, deps)).rejects.toThrow("stop");
   expect(resolveImage.mock.calls.map((c) => [c[1], c[5]])).toEqual([["linux/arm64", true], ["linux/arm/v7", false]]);
 });
+
+it("tells the server which registry digests the loaded tar must match", async () => {
+  const { runBrowserPull } = await import("./browserPull");
+  const img = {
+    repoTag: "nginx:1.27", digest: "sha256:idx", registryHost: "registry-1.docker.io", repository: "library/nginx",
+    config: { hex: "c".repeat(64), size: 1, bytes: new Uint8Array() }, layers: [],
+    manifest: { mediaType: "m", digest: "sha256:man", size: 1, bytes: new Uint8Array() },
+    platform: { os: "linux", architecture: "amd64" }, authHeader: null,
+  };
+  const streamTarToDaemon = vi.fn(async () => {});
+  const deps = {
+    resolveImage: vi.fn(async () => img), daemonPlatform: async () => "linux/amd64", inspectLocal: async () => null,
+    buildDockerLoadTar: vi.fn(() => new ReadableStream()), streamTarToDaemon, openLayer: vi.fn(),
+  } as never;
+  await runBrowserPull({ ref: "nginx:1.27", platform: "", workerUrl: "https://w", token: "t" }, { note: vi.fn(), signal: sig() }, deps);
+  expect(streamTarToDaemon).toHaveBeenCalledWith(expect.objectContaining({ registryDigests: [`sha256:${"c".repeat(64)}`, "sha256:man", "sha256:idx"] }));
+});

@@ -51,6 +51,21 @@ describe("browser preload actions", () => {
     expect(streamPost).toHaveBeenCalledWith("/api/containers/abc/upgrade", expect.objectContaining({ body: { pull_policy: "never" } }));
   });
 
+  it("never downloads a local or phyless-built image; upgrades from the local image", async () => {
+    for (const source of ["local", "build"] as const) {
+      const runBrowserPull = vi.fn(async () => {});
+      const streamPost = vi.fn(async () => {});
+      await runBrowserUpgrade({ id: "abc", workerUrl: "https://worker", token: "token" }, callbacks(), {
+        inspectContainer: vi.fn(async () => ({ Image: "sha256:old", Config: { Image: "myapp:dev" }, ImageSource: source })),
+        inspectImage: vi.fn(async () => ({ Os: "linux", Architecture: "amd64" })),
+        runBrowserPull,
+        streamPost,
+      });
+      expect(runBrowserPull).not.toHaveBeenCalled();
+      expect(streamPost).toHaveBeenCalledWith("/api/containers/abc/upgrade", expect.objectContaining({ body: { pull_policy: "never" } }));
+    }
+  });
+
   it("does not call upgrade when browser preload fails", async () => {
     const streamPost = vi.fn(async () => {});
     await expect(runBrowserUpgrade({ id: "abc", workerUrl: "https://worker", token: "token" }, callbacks(), {
