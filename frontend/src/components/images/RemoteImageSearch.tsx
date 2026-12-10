@@ -7,7 +7,7 @@ import {
 import { credsFor } from "../../api/registryPull";
 import { fmtRelTime } from "../containers/containerActions";
 import { validWorkerUrl } from "../../stores/browserPullSettings";
-import { fmt } from "../../i18n";
+import { errorText, fmt, t, T } from "../../i18n";
 
 const TAG_STEP = 50;
 
@@ -21,14 +21,14 @@ function request<T>(delay: number, fetch: (signal: AbortSignal) => Promise<T>, a
   const debounce = setTimeout(async () => {
     timeout = setTimeout(() => {
       controller.abort();
-      setError("请求超时，请检查 Worker 地址和网络后重试");
+      setError(t("image.search.timeout"));
       setLoading(false);
     }, 15000);
     try {
       const value = await fetch(controller.signal);
       if (!controller.signal.aborted) apply(value);
     } catch (e) {
-      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "远程搜索失败");
+      if (!controller.signal.aborted) setError(e instanceof Error ? errorText(e) : t("image.search.failed"));
     } finally {
       clearTimeout(timeout);
       if (!controller.signal.aborted) setLoading(false);
@@ -51,7 +51,7 @@ const Skeleton: Component<{ rows: number }> = (props) => (
 const ErrorLine: Component<{ message: string; onRetry: () => void }> = (props) => (
   <div class="m-3 flex items-start gap-2 border border-red-900/50 bg-red-950/20 px-3 py-2 text-xs text-red-300">
     <span class="min-w-0 flex-1 break-words">{props.message}</span>
-    <button type="button" class="shrink-0 text-indigo-400 hover:text-indigo-300" onClick={props.onRetry}>重试</button>
+    <button type="button" class="shrink-0 text-indigo-400 hover:text-indigo-300" onClick={props.onRetry}>{t("common.action.retry")}</button>
   </div>
 );
 
@@ -175,7 +175,7 @@ export const RemoteImageSearch: Component<{
     const repo = tagRepo();
     if (!repo || tagHub() || isHubRef(repo) || tagLoading()) return;
     const route = JSON.parse(tagRoute()) as RemoteRoute;
-    const names = visibleTags().slice(0, tagShown()).map((t) => t.name).filter((n) => untrack(() => details[n]) === undefined);
+    const names = visibleTags().slice(0, tagShown()).map((tag) => tag.name).filter((n) => untrack(() => details[n]) === undefined);
     if (!names.length) return;
     const controller = new AbortController();
     for (const n of names) setDetails(n, "pending");
@@ -200,7 +200,7 @@ export const RemoteImageSearch: Component<{
   const detailOf = (name: string) => { const d = details[name]; return typeof d === "object" ? d : undefined; };
   // Repository facts from image labels (latest first): description, source, license.
   const repoInfo = createMemo(() => {
-    const names = ["latest", ...visibleTags().map((t) => t.name)];
+    const names = ["latest", ...visibleTags().map((tag) => tag.name)];
     for (const n of names) {
       const labels = detailOf(n)?.labels;
       if (!labels) continue;
@@ -230,16 +230,16 @@ export const RemoteImageSearch: Component<{
   const tagsPane = () => !!tagTarget();
 
   return (
-    <section class="flex min-w-0 flex-col gap-3" aria-label="远程镜像搜索">
+    <section class="flex min-w-0 flex-col gap-3" aria-label={t("image.search.label")}>
       <label class="relative block">
-        <span class="sr-only">搜索关键词 / 完整仓库名</span>
+        <span class="sr-only">{t("image.search.query")}</span>
         <svg class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
         </svg>
         <input
           class="w-full rounded-md border border-zinc-700 bg-zinc-800/80 py-2.5 pl-9 pr-3 text-sm outline-none transition-colors focus:border-indigo-500"
-          placeholder="搜索 Docker Hub，或输入完整仓库名，如 ghcr.io/owner/app"
-          aria-label="搜索关键词 / 完整仓库名"
+          placeholder={t("image.search.placeholder")}
+          aria-label={t("image.search.query")}
           autocomplete="off"
           spellcheck={false}
           maxlength={MAX_REGISTRY_REF_LENGTH}
@@ -252,31 +252,35 @@ export const RemoteImageSearch: Component<{
 
       <Show when={!viaWorker()}>
         <div class="flex min-h-[1.5rem] flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
-          <span class="rounded bg-zinc-800 px-1.5 leading-5 text-zinc-300">{proxyLabel() ? "服务端代理" : "服务端直连"}</span>
-          <span class="min-w-0 break-all text-zinc-500">由 phyless 服务端{proxyLabel() ? <>经 <span class="font-mono text-zinc-400">{proxyLabel()}</span> </> : "直接"}访问，与当前拉取方式一致</span>
+          <span class="rounded bg-zinc-800 px-1.5 leading-5 text-zinc-300">{proxyLabel() ? t("image.search.serverProxy") : t("image.search.serverDirect")}</span>
+          <span class="min-w-0 break-all text-zinc-500">
+            <Show when={proxyLabel()} fallback={t("image.search.viaDirect")}>
+              {(proxy) => <T k="image.search.viaProxy" slots={{ proxy: <span class="font-mono text-zinc-400">{proxy()}</span> }} />}
+            </Show>
+          </span>
         </div>
       </Show>
       <Show when={worker()}>
         <div class="flex min-h-[1.5rem] flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
           <Show when={hubUser()} fallback={
             <>
-              <span class="rounded bg-amber-500/10 px-1.5 leading-5 text-amber-300">匿名</span>
-              <span class="text-zinc-500">Docker Hub 匿名访问共享 Worker 出口 IP 的限额，基本都会 429；添加账号后按账号额度访问。</span>
+              <span class="rounded bg-amber-500/10 px-1.5 leading-5 text-amber-300">{t("image.search.anonymous")}</span>
+              <span class="text-zinc-500">{t("image.search.anonymousHint")}</span>
               <Show when={props.onAddAccount}>
-                <button type="button" class="text-indigo-400 hover:text-indigo-300" onClick={() => props.onAddAccount!("docker.io")}>添加 Docker Hub 账号</button>
+                <button type="button" class="text-indigo-400 hover:text-indigo-300" onClick={() => props.onAddAccount!("docker.io")}>{t("image.search.addHubAccount")}</button>
               </Show>
             </>
           }>
             <Show when={hubError()} fallback={
               <>
-                <span class="rounded bg-emerald-500/10 px-1.5 leading-5 text-emerald-300">已登录</span>
-                <span class="text-zinc-500">以 <span class="font-mono text-zinc-300">{hubUser()}</span> 访问 Docker Hub</span>
+                <span class="rounded bg-emerald-500/10 px-1.5 leading-5 text-emerald-300">{t("image.search.loggedIn")}</span>
+                <span class="text-zinc-500"><T k="image.search.loggedInAs" slots={{ user: <span class="font-mono text-zinc-300">{hubUser()}</span> }} /></span>
               </>
             }>
-              <span class="rounded bg-red-500/10 px-1.5 leading-5 text-red-300">登录失败</span>
-              <span class="min-w-0 break-words text-zinc-500">{hubError()}，已改为匿名访问。</span>
+              <span class="rounded bg-red-500/10 px-1.5 leading-5 text-red-300">{t("image.search.loginFailed")}</span>
+              <span class="min-w-0 break-words text-zinc-500">{t("image.search.loginFailedHint", { error: hubError() })}</span>
               <Show when={props.onAddAccount}>
-                <button type="button" class="text-indigo-400 hover:text-indigo-300" onClick={() => props.onAddAccount!("docker.io")}>修改账号</button>
+                <button type="button" class="text-indigo-400 hover:text-indigo-300" onClick={() => props.onAddAccount!("docker.io")}>{t("image.search.editAccount")}</button>
               </Show>
             </Show>
           </Show>
@@ -285,29 +289,29 @@ export const RemoteImageSearch: Component<{
 
       <Show when={ready()} fallback={
         <div class="flex min-h-[16rem] flex-col items-center justify-center gap-2 rounded-md border border-dashed border-zinc-700 px-6 text-center">
-          <span class="text-sm text-zinc-300">搜索需要 CF Worker</span>
-          <span class="max-w-sm text-xs text-zinc-500">在「前端代理地址（CF worker）」中填写有效的 HTTPS 地址，Worker 白名单需允许 hub.docker.com 与目标 registry。也可以直接在下方填写镜像引用拉取。</span>
+          <span class="text-sm text-zinc-300">{t("image.search.needWorker")}</span>
+          <span class="max-w-sm text-xs text-zinc-500">{t("image.search.needWorkerHint")}</span>
         </div>
       }>
         <Show when={keyword().length > queryLimit()}>
-          <p class="text-xs text-amber-400">搜索内容不能超过 {queryLimit()} 个字符</p>
+          <p class="text-xs text-amber-400">{t("image.search.tooLong", { n: queryLimit() })}</p>
         </Show>
         <div class={`grid min-h-[20rem] grid-cols-1 overflow-hidden rounded-md border border-zinc-800 sm:h-[28rem] ${showRepos() ? "sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]" : ""}`}>
           {/* Repositories */}
           <Show when={showRepos()}>
             <div class={`min-h-0 flex-col border-zinc-800 sm:flex sm:border-r ${tagsPane() ? "hidden" : "flex"}`}>
               <div class="flex h-9 shrink-0 items-center justify-between border-b border-zinc-800 bg-zinc-900/60 px-3 text-[11px] text-zinc-500">
-                <span>Docker Hub 仓库</span>
-                <Show when={repoTotal() > 0}><span>{fmt.compact(repoTotal())} 个结果</span></Show>
+                <span>{t("image.search.hubRepos")}</span>
+                <Show when={repoTotal() > 0}><span>{t("image.search.results", { n: repoTotal(), count: fmt.compact(repoTotal()) })}</span></Show>
               </div>
               <div class={`min-h-0 flex-1 overflow-y-auto transition-opacity ${repoLoading() && repos().length ? "opacity-50" : ""}`}>
                 <Show when={repoError()}><ErrorLine message={repoError()} onRetry={() => setRepoAttempt((n) => n + 1)} /></Show>
                 <Show when={!queryValid()}>
-                  <Hint title="输入至少 2 个字符开始搜索">关键词搜索 Docker Hub 公开镜像</Hint>
+                  <Hint title={t("image.search.minChars")}>{t("image.search.minCharsHint")}</Hint>
                 </Show>
                 <Show when={queryValid() && repoLoading() && !repos().length}><Skeleton rows={6} /></Show>
                 <Show when={queryValid() && !repoLoading() && !repoError() && !repos().length}>
-                  <Hint title="没有匹配的仓库">可直接在下方填写镜像引用</Hint>
+                  <Hint title={t("image.search.noRepos")}>{t("image.search.manualHint")}</Hint>
                 </Show>
                 <For each={repos()}>{(item) => (
                   <button
@@ -321,12 +325,12 @@ export const RemoteImageSearch: Component<{
                     <span class="flex items-center gap-2">
                       <span class="min-w-0 truncate font-mono text-[13px] text-zinc-100">{item.name}</span>
                       <Show when={item.official}>
-                        <span class="shrink-0 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 text-[10px] leading-4 text-emerald-300">官方</span>
+                        <span class="shrink-0 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 text-[10px] leading-4 text-emerald-300">{t("image.search.official")}</span>
                       </Show>
                     </span>
                     <span class="mt-1 flex gap-3 text-[11px] text-zinc-500">
                       <span title="Stars">★ {fmt.compact(item.stars)}</span>
-                      <span title="下载次数">↓ {fmt.compact(item.pulls)}</span>
+                      <span title={t("image.search.pulls")}>↓ {fmt.compact(item.pulls)}</span>
                     </span>
                     <Show when={item.description}>
                       <span class="mt-1 line-clamp-2 text-[11px] leading-4 text-zinc-500">{item.description}</span>
@@ -335,7 +339,7 @@ export const RemoteImageSearch: Component<{
                 )}</For>
                 <Show when={repoMore() && repos().length}>
                   <button type="button" class="w-full py-2.5 text-xs text-indigo-400 hover:bg-zinc-800/50 disabled:text-zinc-600" disabled={repoLoading()} onClick={() => setRepoPage((n) => n + 1)}>
-                    {repoLoading() ? "加载中…" : "加载更多仓库"}
+                    {repoLoading() ? t("common.state.loading") : t("image.search.moreRepos")}
                   </button>
                 </Show>
               </div>
@@ -344,22 +348,22 @@ export const RemoteImageSearch: Component<{
 
           {/* Tags */}
           <div class={`min-h-0 flex-col sm:flex ${tagsPane() || !showRepos() ? "flex" : "hidden"}`}>
-            <Show when={tagsPane()} fallback={<Hint title="选择左侧仓库查看标签" />}>
+            <Show when={tagsPane()} fallback={<Hint title={t("image.search.pickRepo")} />}>
               <div class="flex h-9 shrink-0 items-center gap-2 border-b border-zinc-800 bg-zinc-900/60 px-3 text-[11px] text-zinc-500">
                 <Show when={repository()}>
-                  <button type="button" class="shrink-0 text-indigo-400 sm:hidden" onClick={() => chooseRepository("")}>← 返回</button>
+                  <button type="button" class="shrink-0 text-indigo-400 sm:hidden" onClick={() => chooseRepository("")}>← {t("common.action.back")}</button>
                 </Show>
                 <span class="min-w-0 truncate font-mono text-zinc-300" title={tagRepo() || tagTarget()}>{tagRepo() || tagTarget()}</span>
                 <span class="ml-auto shrink-0">
-                  <Show when={tagTotal() !== undefined}>{tagTotal()} 个标签 · </Show>
-                  {tagHub() ? "按更新时间" : "按版本号"}
+                  <Show when={tagTotal() !== undefined}>{t("image.search.tagCount", { n: tagTotal()! })}</Show>
+                  {tagHub() ? t("image.search.byUpdated") : t("image.search.byVersion")}
                 </span>
               </div>
               <div class="shrink-0 border-b border-zinc-800 px-3 py-2">
                 <input
                   class="w-full rounded border border-zinc-700 bg-zinc-800/80 px-2.5 py-1 font-mono text-xs outline-none focus:border-indigo-500"
-                  placeholder="过滤标签，如 1.27 或 alpine"
-                  aria-label="过滤标签"
+                  placeholder={t("image.search.filterPlaceholder")}
+                  aria-label={t("image.search.filter")}
                   autocomplete="off"
                   spellcheck={false}
                   maxlength={128}
@@ -374,9 +378,9 @@ export const RemoteImageSearch: Component<{
                       <Show when={info().description}><p class="line-clamp-2 text-zinc-400">{info().description}</p></Show>
                       <div class="mt-0.5 flex flex-wrap gap-x-3">
                         <Show when={info().source}>
-                          <a class="min-w-0 truncate text-indigo-400 hover:text-indigo-300" href={info().source} target="_blank" rel="noopener noreferrer">源码 ↗</a>
+                          <a class="min-w-0 truncate text-indigo-400 hover:text-indigo-300" href={info().source} target="_blank" rel="noopener noreferrer">{t("image.search.source")}</a>
                         </Show>
-                        <Show when={info().license}><span>许可证 {info().license}</span></Show>
+                        <Show when={info().license}><span>{t("image.search.license", { license: info().license })}</span></Show>
                       </div>
                     </div>
                   )}
@@ -387,7 +391,7 @@ export const RemoteImageSearch: Component<{
                 <Show when={tagError()}><ErrorLine message={tagError()} onRetry={() => setTagAttempt((n) => n + 1)} /></Show>
                 <Show when={tagLoading() && !tags().length}><Skeleton rows={8} /></Show>
                 <Show when={!tagLoading() && !tagError() && !visibleTags().length}>
-                  <Hint title={tagFilter().trim() ? "没有匹配的标签" : "该仓库没有可用标签"} />
+                  <Hint title={tagFilter().trim() ? t("image.search.noTagMatch") : t("image.search.noTags")} />
                 </Show>
                 <For each={visibleTags().slice(0, tagShown())}>{(tag) => {
                   const ref = () => `${tagRepo()}:${tag.name}`;
@@ -411,14 +415,14 @@ export const RemoteImageSearch: Component<{
                         <span class="flex min-w-0 items-center gap-2">
                           <span class="min-w-0 truncate font-mono text-[13px] text-zinc-100">{tag.name}</span>
                           <Show when={local()}>
-                            <span class="shrink-0 rounded border border-sky-500/30 bg-sky-500/10 px-1.5 text-[10px] leading-4 text-sky-300">本地已有</span>
+                            <span class="shrink-0 rounded border border-sky-500/30 bg-sky-500/10 px-1.5 text-[10px] leading-4 text-sky-300">{t("image.search.local")}</span>
                           </Show>
                           <Show when={updated()}>
                             <span class="ml-auto shrink-0 text-[11px] tabular-nums text-zinc-500" title={fmt.dateTime(updated()! * 1000, "full")}>{fmtRelTime(updated()!)}</span>
                           </Show>
                         </span>
                         <Show when={pending()}>
-                          <span class="flex animate-pulse gap-1" aria-label="读取镜像信息"><span class="h-3 w-24 rounded bg-zinc-800" /><span class="ml-auto h-3 w-12 rounded bg-zinc-800" /></span>
+                          <span class="flex animate-pulse gap-1" aria-label={t("image.search.reading")}><span class="h-3 w-24 rounded bg-zinc-800" /><span class="ml-auto h-3 w-12 rounded bg-zinc-800" /></span>
                         </Show>
                         <Show when={platforms().length || size()}>
                           <span class="flex min-w-0 items-center gap-1 overflow-hidden text-[11px] text-zinc-500">
@@ -434,23 +438,23 @@ export const RemoteImageSearch: Component<{
                         <button
                           type="button"
                           class="shrink-0 px-3 text-xs text-indigo-400 transition-opacity hover:text-indigo-300 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
-                          aria-label={`拉取 ${ref()}`}
+                          aria-label={t("image.search.pullRef", { ref: ref() })}
                           onClick={() => props.onPull!(ref())}
-                        >拉取</button>
+                        >{t("common.action.pull")}</button>
                       </Show>
                     </div>
                   );
                 }}</For>
                 <Show when={moreTags() && visibleTags().length}>
                   <button type="button" class="w-full py-2.5 text-xs text-indigo-400 hover:bg-zinc-800/50 disabled:text-zinc-600" disabled={tagLoading()} onClick={showMoreTags}>
-                    {tagLoading() ? "加载中…" : "加载更多标签"}
+                    {tagLoading() ? t("common.state.loading") : t("image.search.moreTags")}
                   </button>
                 </Show>
               </div>
             </Show>
           </div>
         </div>
-        <p class="text-[11px] text-zinc-600">单击标签填入镜像引用，双击或点「拉取」直接拉取。私有仓库自动使用对应 registry 的「仓库账号」。</p>
+        <p class="text-[11px] text-zinc-600">{t("image.search.footer")}</p>
       </Show>
     </section>
   );

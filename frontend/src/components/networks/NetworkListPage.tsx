@@ -12,7 +12,7 @@ import { toast } from "../shared/Toast";
 import { hasRole } from "../../stores/auth";
 import type { NetworkSummary } from "../../types";
 import { JsonView } from "../shared/JsonView";
-import { fmt } from "../../i18n";
+import { errorText, fmt, t, T } from "../../i18n";
 
 const fmtDate = (s?: string): string => {
   if (!s) return "—";
@@ -56,37 +56,37 @@ export const NetworkListPage: Component = () => {
     if (f.gateway) body.gateway = f.gateway;
     if (f.parent) body.parent = f.parent;
     try {
-      await queued(`创建网络 ${f.name}`, "POST", "/api/networks", body);
+      await queued(() => t("network.create.task", { name: f.name }), "POST", "/api/networks", body);
       setShow(false);
       setForm({ name: "", driver: "bridge", subnet: "", gateway: "", parent: "" });
       await store.refresh();
-    } catch (e) { toast.error((e as Error).message); }
+    } catch (e) { toast.error(errorText(e)); }
   };
   const remove = async (id: string, name: string) => {
-    if (!await confirmAction(`删除网络 ${name}？`, { title: "删除网络", confirmText: "删除", danger: true })) return;
-    try { await queued(`删除网络 ${name}`, "DELETE", `/api/networks/${id}`); await store.refresh(); }
-    catch (e) { toast.error((e as Error).message); }
+    if (!await confirmAction(t("network.delete.confirm", { name }), { title: t("network.delete.title"), confirmText: t("common.action.delete"), danger: true })) return;
+    try { await queued(() => t("network.delete.task", { name }), "DELETE", `/api/networks/${id}`); await store.refresh(); }
+    catch (e) { toast.error(errorText(e)); }
   };
 
   return (
     <div>
-      <PageHeader title="网络">
+      <PageHeader title={t("nav.link.networks")}>
         <Show when={hasRole("operator")}>
-          <Button variant="primary" onClick={() => setShow(true)}>创建网络</Button>
+          <Button variant="primary" onClick={() => setShow(true)}>{t("network.create.title")}</Button>
         </Show>
       </PageHeader>
       <div class="mb-3">
-        <SearchBox value={view.query()} onInput={view.setQuery} placeholder="搜索网络…" />
+        <SearchBox value={view.query()} onInput={view.setQuery} placeholder={t("network.list.search")} />
       </div>
       <Show when={store.error()}><p class="mb-2 text-sm text-red-400">{store.error()}</p></Show>
 
       <div class="overflow-x-auto border border-zinc-800">
         <div class="hidden border-b border-zinc-800 text-xs text-zinc-500 sm:flex">
-          <SortHead view={view} k="name" class="min-w-0 flex-1 px-3 py-2">名称</SortHead>
-          <SortHead view={view} k="driver" class="w-28 shrink-0 px-3 py-2">驱动 / 范围</SortHead>
-          <SortHead view={view} k="subnet" class="w-48 shrink-0 px-3 py-2">子网 / 网关</SortHead>
-          <SortHead view={view} k="used" class="w-44 shrink-0 px-3 py-2">使用容器</SortHead>
-          <SortHead view={view} k="created" class="w-40 shrink-0 px-3 py-2 text-center">创建时间</SortHead>
+          <SortHead view={view} k="name" class="min-w-0 flex-1 px-3 py-2">{t("common.field.name")}</SortHead>
+          <SortHead view={view} k="driver" class="w-28 shrink-0 px-3 py-2">{t("network.list.driverScope")}</SortHead>
+          <SortHead view={view} k="subnet" class="w-48 shrink-0 px-3 py-2">{t("network.list.subnetGateway")}</SortHead>
+          <SortHead view={view} k="used" class="w-44 shrink-0 px-3 py-2">{t("network.list.usedBy")}</SortHead>
+          <SortHead view={view} k="created" class="w-40 shrink-0 px-3 py-2 text-center">{t("common.field.created")}</SortHead>
         </div>
         <div class="divide-y divide-zinc-800">
           <For each={view.visible()}>
@@ -96,7 +96,7 @@ export const NetworkListPage: Component = () => {
                   <div class="truncate font-medium" title={n.Name}>{n.Name}</div>
                   <button
                     class="mt-0.5 block font-mono text-[11px] text-zinc-400 transition-colors hover:text-indigo-400"
-                    title="查看 inspect"
+                    title={t("network.list.inspect")}
                     onClick={() => setInspectFor(n)}
                   >{n.Id.slice(0, 12)}</button>
                   <div class="mt-1 flex items-center gap-0.5">
@@ -104,7 +104,7 @@ export const NetworkListPage: Component = () => {
                       <Ico path="M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM21 21l-4.35-4.35" />
                     </IBtn>
                     <Show when={hasRole("operator")}>
-                      <IBtn title="删除" danger onClick={() => remove(n.Id, n.Name)}>
+                      <IBtn title={t("common.action.delete")} danger onClick={() => remove(n.Id, n.Name)}>
                         ⊖
                       </IBtn>
                     </Show>
@@ -119,8 +119,8 @@ export const NetworkListPage: Component = () => {
                     <More each={ipamRanges(n)} max={2} class="space-y-px">
                       {(c) => (
                         <div class="min-w-0 text-xs leading-4" title={`${c.Subnet ?? "—"} → ${c.Gateway ?? "—"}`}>
-                          <div class="truncate text-zinc-500">子网：<span class="font-mono text-[11px] text-zinc-400">{c.Subnet ?? "—"}</span></div>
-                          <div class="truncate text-zinc-500">网关：<span class="font-mono text-[11px] text-zinc-400">{c.Gateway ?? "—"}</span></div>
+                          <div class="truncate text-zinc-500"><T k="network.list.subnet" slots={{ value: <span class="font-mono text-[11px] text-zinc-400">{c.Subnet ?? "—"}</span> }} /></div>
+                          <div class="truncate text-zinc-500"><T k="network.list.gateway" slots={{ value: <span class="font-mono text-[11px] text-zinc-400">{c.Gateway ?? "—"}</span> }} /></div>
                         </div>
                       )}
                     </More>
@@ -149,31 +149,31 @@ export const NetworkListPage: Component = () => {
         </div>
         <Show when={view.filtered().length === 0 && !store.error()}>
           <div class="py-16 text-center text-zinc-400">
-            {store.items().length === 0 ? "暂无网络" : "无匹配结果"}
+            {store.items().length === 0 ? t("network.list.empty") : t("common.state.noResults")}
           </div>
         </Show>
       </div>
 
-      <Modal open={show()} onClose={() => setShow(false)} title="创建网络">
-        <input class={`mb-2 ${fieldCls}`} placeholder="名称" value={form().name} onInput={(e) => set("name", e.currentTarget.value)} />
+      <Modal open={show()} onClose={() => setShow(false)} title={t("network.create.title")}>
+        <input class={`mb-2 ${fieldCls}`} placeholder={t("common.field.name")}value={form().name} onInput={(e) => set("name", e.currentTarget.value)} />
         <select class={`mb-2 ${fieldCls}`} value={form().driver} onChange={(e) => set("driver", e.currentTarget.value)}>
           <option value="bridge">bridge</option>
           <option value="macvlan">macvlan</option>
           <option value="ipvlan">ipvlan</option>
         </select>
-        <input class={`mb-2 ${fieldCls}`} placeholder="子网 192.168.1.0/24 (可选)" value={form().subnet} onInput={(e) => set("subnet", e.currentTarget.value)} />
-        <input class={`mb-2 ${fieldCls}`} placeholder="网关 192.168.1.1 (可选)" value={form().gateway} onInput={(e) => set("gateway", e.currentTarget.value)} />
+        <input class={`mb-2 ${fieldCls}`} placeholder={t("network.create.subnet")} value={form().subnet} onInput={(e) => set("subnet", e.currentTarget.value)} />
+        <input class={`mb-2 ${fieldCls}`} placeholder={t("network.create.gateway")} value={form().gateway} onInput={(e) => set("gateway", e.currentTarget.value)} />
         <Show when={needsParent()}>
-          <input class={`mb-2 ${fieldCls}`} placeholder="父接口 eth0" value={form().parent} onInput={(e) => set("parent", e.currentTarget.value)} />
+          <input class={`mb-2 ${fieldCls}`} placeholder={t("network.create.parent")} value={form().parent} onInput={(e) => set("parent", e.currentTarget.value)} />
         </Show>
         <div class="flex justify-end gap-2">
-          <Button onClick={() => setShow(false)}>取消</Button>
-          <Button variant="primary" onClick={create}>创建</Button>
+          <Button onClick={() => setShow(false)}>{t("common.action.cancel")}</Button>
+          <Button variant="primary" onClick={create}>{t("common.action.create")}</Button>
         </div>
       </Modal>
 
       <Modal open={!!inspectFor()} onClose={() => setInspectFor(null)} title={`Inspect · ${inspectFor()?.Name ?? ""}`} wide>
-        <Show when={!inspectData.loading} fallback={<p class="text-xs text-zinc-500">加载中…</p>}>
+        <Show when={!inspectData.loading} fallback={<p class="text-xs text-zinc-500">{t("common.state.loading")}</p>}>
           <JsonView data={inspectData()} />
         </Show>
       </Modal>

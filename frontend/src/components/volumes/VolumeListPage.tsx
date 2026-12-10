@@ -16,7 +16,7 @@ import { midPath } from "../containers/containerActions";
 import { createListView, SearchBox, LoadMore, SortHead, More, by } from "../shared/ListView";
 import type { VolumeSummary } from "../../types";
 import { JsonView } from "../shared/JsonView";
-import { fmt } from "../../i18n";
+import { errorText, fmt, t } from "../../i18n";
 
 const fmtDate = (s?: string): string => {
   if (!s) return "—";
@@ -51,24 +51,25 @@ export const VolumeListPage: Component = () => {
   onCleanup(() => store.stopPolling());
 
   const create = async () => {
-    try { await queued(`创建卷 ${name()}`, "POST", "/api/volumes", { name: name() }); setShow(false); setName(""); await store.refresh(); }
-    catch (e) { toast.error((e as Error).message); }
+    const n = name();
+    try { await queued(() => t("volume.create.task", { name: n }), "POST", "/api/volumes", { name: n }); setShow(false); setName(""); await store.refresh(); }
+    catch (e) { toast.error(errorText(e)); }
   };
   const remove = async (n: string) => {
-    if (!await confirmAction(`确定删除存储卷 ${n}？卷内数据将永久丢失。`, { title: "删除存储卷", confirmText: "删除", danger: true })) return;
-    try { await queued(`删除卷 ${n}`, "DELETE", `/api/volumes/${encodeURIComponent(n)}`); await store.refresh(); }
-    catch (e) { toast.error((e as Error).message); }
+    if (!await confirmAction(t("volume.delete.confirm", { name: n }), { title: t("volume.delete.title"), confirmText: t("common.action.delete"), danger: true })) return;
+    try { await queued(() => t("volume.delete.task", { name: n }), "DELETE", `/api/volumes/${encodeURIComponent(n)}`); await store.refresh(); }
+    catch (e) { toast.error(errorText(e)); }
   };
 
   return (
     <div>
-      <PageHeader title="存储卷">
+      <PageHeader title={t("nav.link.volumes")}>
         <Show when={hasRole("operator")}>
-          <Button variant="primary" onClick={() => setShow(true)}>创建卷</Button>
+          <Button variant="primary" onClick={() => setShow(true)}>{t("volume.create.button")}</Button>
         </Show>
       </PageHeader>
       <div class="mb-3">
-        <SearchBox value={view.query()} onInput={view.setQuery} placeholder="搜索存储卷…" />
+        <SearchBox value={view.query()} onInput={view.setQuery} placeholder={t("volume.list.search")} />
       </div>
 
       <Show when={store.error()}><p class="mb-2 text-sm text-red-400">{store.error()}</p></Show>
@@ -78,11 +79,11 @@ export const VolumeListPage: Component = () => {
           whenever a name happened to be long. */}
       <div class="overflow-x-auto border border-zinc-800">
         <div class="hidden border-b border-zinc-800 text-xs text-zinc-500 sm:flex">
-          <SortHead view={view} k="name" class="w-64 shrink-0 px-3 py-2">名称</SortHead>
-          <SortHead view={view} k="driver" class="w-24 shrink-0 px-3 py-2">驱动 / 范围</SortHead>
-          <SortHead view={view} k="mountpoint" class="min-w-0 flex-1 px-3 py-2">挂载点</SortHead>
-          <SortHead view={view} k="used" class="w-48 shrink-0 px-3 py-2">使用容器</SortHead>
-          <SortHead view={view} k="created" class="w-40 shrink-0 px-3 py-2 text-center">创建时间</SortHead>
+          <SortHead view={view} k="name" class="w-64 shrink-0 px-3 py-2">{t("common.field.name")}</SortHead>
+          <SortHead view={view} k="driver" class="w-24 shrink-0 px-3 py-2">{t("volume.list.driverScope")}</SortHead>
+          <SortHead view={view} k="mountpoint" class="min-w-0 flex-1 px-3 py-2">{t("volume.list.mountpoint")}</SortHead>
+          <SortHead view={view} k="used" class="w-48 shrink-0 px-3 py-2">{t("volume.list.usedBy")}</SortHead>
+          <SortHead view={view} k="created" class="w-40 shrink-0 px-3 py-2 text-center">{t("common.field.created")}</SortHead>
         </div>
         <div class="divide-y divide-zinc-800">
           <For each={view.visible()}>
@@ -91,14 +92,14 @@ export const VolumeListPage: Component = () => {
                 <div class="w-full px-3 py-2 sm:w-64 sm:shrink-0">
                   <div class="min-w-0 break-all font-medium" title={v.Name}>{midPath(v.Name)}</div>
                   <div class="mt-1 flex items-center gap-0.5">
-                    <IBtn title="浏览文件" onClick={() => setBrowse(v)}>
+                    <IBtn title={t("volume.list.browse")}onClick={() => setBrowse(v)}>
                       <Ico path="M3 7v13a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1h-9l-2-3H4a1 1 0 0 0-1 1z" />
                     </IBtn>
                     <IBtn title="inspect" onClick={() => setInspectFor(v)}>
                       <Ico path="M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM21 21l-4.35-4.35" />
                     </IBtn>
                     <Show when={hasRole("operator")}>
-                      <IBtn title="删除" danger onClick={() => remove(v.Name)}>
+                      <IBtn title={t("common.action.delete")} danger onClick={() => remove(v.Name)}>
                         ⊖
                       </IBtn>
                     </Show>
@@ -132,20 +133,20 @@ export const VolumeListPage: Component = () => {
         </div>
         <Show when={view.filtered().length === 0 && !store.error()}>
           <div class="py-16 text-center text-zinc-400">
-            {store.items().length === 0 ? "暂无存储卷" : "无匹配结果"}
+            {store.items().length === 0 ? t("volume.list.empty") : t("common.state.noResults")}
           </div>
         </Show>
       </div>
 
-      <Modal open={show()} onClose={() => setShow(false)} title="创建存储卷">
-        <input class={`mb-3 ${fieldCls}`} placeholder="卷名" value={name()} onInput={(e) => setName(e.currentTarget.value)} />
+      <Modal open={show()} onClose={() => setShow(false)} title={t("volume.create.title")}>
+        <input class={`mb-3 ${fieldCls}`} placeholder={t("volume.create.name")} value={name()} onInput={(e) => setName(e.currentTarget.value)} />
         <div class="flex justify-end gap-2">
-          <Button onClick={() => setShow(false)}>取消</Button>
-          <Button variant="primary" onClick={create}>创建</Button>
+          <Button onClick={() => setShow(false)}>{t("common.action.cancel")}</Button>
+          <Button variant="primary" onClick={create}>{t("common.action.create")}</Button>
         </div>
       </Modal>
 
-      <Modal open={!!browse()} onClose={() => setBrowse(null)} title={`浏览 ${browse()?.Name ?? ""}`} wide>
+      <Modal open={!!browse()} onClose={() => setBrowse(null)} title={t("volume.list.browseTitle", { name: browse()?.Name ?? "" })} wide>
         <Show when={browse()}>
           {(v) => (
             <SourceFileBrowser src={{ kind: "volume", id: v().Name, name: v().Name }} download={download} writable />
@@ -155,7 +156,7 @@ export const VolumeListPage: Component = () => {
       <DownloadStatusWidget task={download} />
 
       <Modal open={!!inspectFor()} onClose={() => setInspectFor(null)} title={`Inspect · ${inspectFor()?.Name ?? ""}`} wide>
-        <Show when={!inspectData.loading} fallback={<p class="text-xs text-zinc-500">加载中…</p>}>
+        <Show when={!inspectData.loading} fallback={<p class="text-xs text-zinc-500">{t("common.state.loading")}</p>}>
           <JsonView data={inspectData()} />
         </Show>
       </Modal>
