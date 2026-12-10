@@ -8,8 +8,8 @@ import { confirmAction } from "../shared/ConfirmModal";
 import { PullOptions, createPullOptions, isBrowserDownload, browserPullSpec, browserWorkerReady, browserCreds } from "../shared/PullOptions";
 import { CreateContainerModal } from "../containers/CreateContainerModal";
 import { RemoteImageSearch } from "./RemoteImageSearch";
-import { Btn, IBtn, Ico } from "../shared/ActionButton";
-import { createListView, SearchBox, LoadMore, SortHead, More, by } from "../shared/ListView";
+import { Btn, IBtn, Ico, Toolbar, ToolGroup } from "../shared/ActionButton";
+import { createListView, SearchBox, LoadMore, SortHead, More, by, ListFrame } from "../shared/ListView";
 import { SourceFileBrowser } from "../shared/SourceFileBrowser";
 import { LayerTable } from "../shared/LayerTable";
 import { DownloadStatusWidget } from "../shared/UploadStatusWidget";
@@ -301,30 +301,35 @@ export const ImageListPage: Component = () => {
         <SearchBox value={view.query()} onInput={view.setQuery} placeholder={t("image.list.search")} />
       </div>
 
-      <div class="mb-3 flex flex-wrap items-center gap-1.5 border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs">
-        <input type="checkbox" aria-label={t("image.list.selectAll")} checked={allSelected()} onChange={(e) => toggleAll(e.currentTarget.checked)} />
-        <span class="min-w-[4rem] text-zinc-500">{selectedCount() > 0 ? t("image.list.selected", { n: selectedCount() }) : t("image.list.selectAllShort")}</span>
+      <Toolbar class="mb-3 border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs">
+        <ToolGroup>
+          <input type="checkbox" aria-label={t("image.list.selectAll")} checked={allSelected()} onChange={(e) => toggleAll(e.currentTarget.checked)} />
+          <span class="min-w-[4rem] text-zinc-500">{selectedCount() > 0 ? t("image.list.selected", { n: selectedCount() }) : t("image.list.selectAllShort")}</span>
+        </ToolGroup>
         <Show when={hasRole("operator")}>
-          <span class="text-zinc-400">│</span>
-          <Btn
-            title={t("image.list.deleteSelected")}
-            danger
-            disabled={selectedCount() === 0}
-            onClick={() => void confirmBulkRemove()}
-          >
-            ⊖ {t("common.action.delete")}
-          </Btn>
+          <ToolGroup>
+            <Btn
+              title={t("image.list.deleteSelected")}
+              danger
+              disabled={selectedCount() === 0}
+              onClick={() => void confirmBulkRemove()}
+            >
+              ⊖ {t("common.action.delete")}
+            </Btn>
+          </ToolGroup>
         </Show>
         <Show when={selectedCount() > 0}>
-          <button class="ml-auto text-zinc-400 hover:text-zinc-100" onClick={() => setSelected(new Set<string>())}>
-            {t("common.action.clear")}
-          </button>
+          <ToolGroup end>
+            <button class="text-zinc-400 hover:text-zinc-100" onClick={() => setSelected(new Set<string>())}>
+              {t("common.action.clear")}
+            </button>
+          </ToolGroup>
         </Show>
-      </div>
+      </Toolbar>
 
       <Show when={store.error()}><p class="mb-2 text-sm text-red-400">{store.error()}</p></Show>
 
-      <div class="overflow-x-auto border border-zinc-800">
+      <ListFrame min="sm:min-w-[48rem]">
         <div class="hidden border-b border-zinc-800 text-xs text-zinc-500 sm:flex">
           <SortHead view={view} k="tag" class="min-w-0 flex-1 px-3 py-2">{t("common.field.tag")}</SortHead>
           <SortHead view={view} k="size" class="w-24 shrink-0 px-3 py-2 text-center">{t("common.field.size")}</SortHead>
@@ -439,7 +444,7 @@ export const ImageListPage: Component = () => {
             {store.items().length === 0 ? t("image.list.empty") : t("common.state.noResults")}
           </div>
         </Show>
-      </div>
+      </ListFrame>
 
       {/* Docker import accepts a container-exported rootfs tar from either a URL or a local file. */}
       <Modal open={showRemoteImport()} onClose={closeRemoteImport} title={t("image.import.title")}>

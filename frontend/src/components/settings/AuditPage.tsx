@@ -1,6 +1,7 @@
 import { Component, createMemo, createSignal, onCleanup, For, Show } from "solid-js";
 import { createTabState } from "../../stores/tabs";
 import { Chip, PageHeader } from "../shared/Button";
+import { Toolbar, ToolGroup } from "../shared/ActionButton";
 import { createListView, SearchBox, LoadMore } from "../shared/ListView";
 import { TimeRangePicker, appendTimeRange, presetRange, type TimeRange } from "../shared/TimeRangePicker";
 import { createResourceStore } from "../../stores/resource";
@@ -99,14 +100,17 @@ export const AuditPage: Component = () => {
 
       <div class="mb-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <SearchBox value={view.query()} onInput={view.setQuery} placeholder={t("audit.search")} />
-        <div class="flex flex-wrap items-center gap-1.5">
-          <Chip active={types().size === 0} onClick={() => setTypes(new Set<string>())}>{t("common.choice.all")}</Chip>
-          <For each={TYPES}>
-            {(ty) => <Chip active={types().has(ty)} onClick={() => toggleType(ty)}>{t(TYPE_LABEL[ty])}</Chip>}
-          </For>
-          <span class="mx-1 h-4 w-px bg-zinc-700" />
-          <Chip active={failedOnly()} warn onClick={() => setFailedOnly((v) => !v)}>{t("audit.failedOnly")}</Chip>
-        </div>
+        <Toolbar>
+          <ToolGroup>
+            <Chip active={types().size === 0} onClick={() => setTypes(new Set<string>())}>{t("common.choice.all")}</Chip>
+            <For each={TYPES}>
+              {(ty) => <Chip active={types().has(ty)} onClick={() => toggleType(ty)}>{t(TYPE_LABEL[ty])}</Chip>}
+            </For>
+          </ToolGroup>
+          <ToolGroup>
+            <Chip active={failedOnly()} warn onClick={() => setFailedOnly((v) => !v)}>{t("audit.failedOnly")}</Chip>
+          </ToolGroup>
+        </Toolbar>
         <span class="text-xs text-zinc-500 sm:ml-auto">
           {t("audit.count", { shown: view.filtered().length, total: entries().length })}
         </span>
@@ -117,7 +121,7 @@ export const AuditPage: Component = () => {
           {(e) => (
             <div class="flex flex-wrap items-baseline gap-x-3 border-b border-zinc-900 px-3 py-1.5 hover:bg-white/[0.03] sm:flex-nowrap">
               <span class="shrink-0 text-zinc-500 sm:w-28" title={fmt.dateTime(Date.parse(e.time), "full")}>{fmtTime(Date.parse(e.time))}</span>
-              <span class={`w-10 shrink-0 ${TYPE_COLOR[typeOf(e)]}`}>{t(TYPE_LABEL[typeOf(e)])}</span>
+              <span class={`shrink-0 sm:w-[9ch] ${TYPE_COLOR[typeOf(e)]}`}>{t(TYPE_LABEL[typeOf(e)])}</span>
               <span class={`w-32 shrink-0 truncate ${actionColor(e.action)}`} title={e.action}>{actionText(e)}</span>
               <span class="shrink-0 truncate text-zinc-400 sm:w-20" title={e.user}>{e.user}</span>
               <span class="min-w-0 max-w-full truncate text-zinc-200" title={e.target}>{e.target}</span>

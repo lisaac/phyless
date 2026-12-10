@@ -23,6 +23,31 @@ export const Btn: Component<{
       </button>;
 };
 
+// Action toolbar made of groups divided by a thin rule — the one way to put a
+// separator between buttons (never a literal "│" span). The rule is each
+// group's left border; the row is shifted left by (spacing + 1px) inside an
+// x-clipped box, so whichever group starts a line — the first one, or one
+// wrapped by longer translated labels — has its rule clipped away and no
+// separator is ever left dangling at a line end. Every direct child must be a
+// ToolGroup. `tight` is the 24px icon-strip spacing used in list rows.
+export const Toolbar: Component<{ class?: string; tight?: boolean; children: JSX.Element }> = (p) => (
+  <div class={p.class}>
+    <div class="overflow-x-clip">
+      <div class={`ml-[calc(-1*var(--tb-sep)-1px)] flex flex-wrap items-center gap-y-[var(--tb-gap)] ${
+        p.tight ? "[--tb-gap:0.125rem] [--tb-sep:0.25rem]" : "[--tb-gap:0.375rem] [--tb-sep:0.5rem]"
+      }`}>{p.children}</div>
+    </div>
+  </div>
+);
+
+// One group of a Toolbar. `end` pushes it to the right edge without a rule
+// (e.g. a "clear selection" link).
+export const ToolGroup: Component<{ end?: boolean; children: JSX.Element }> = (p) => (
+  <div class={`flex flex-wrap items-center gap-[var(--tb-gap)] border-l pl-[var(--tb-sep)] empty:hidden ${
+    p.end ? "ml-auto border-transparent" : "ml-[var(--tb-sep)] border-zinc-700"
+  }`}>{p.children}</div>
+);
+
 // Toggleable tag in a multi-select tag panel (Cap Add/Drop, compose filter).
 // `colors` = [idle, active] classes to override the default blue/red scheme.
 export const ToggleTag: Component<{ active: boolean; danger?: boolean; colors?: [string, string]; title?: string; onClick: () => void; children: JSX.Element }> = (p) => (

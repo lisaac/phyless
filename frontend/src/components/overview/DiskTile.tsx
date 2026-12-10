@@ -48,7 +48,7 @@ export const DiskTile: Component = () => {
             <For each={rows(d())}>{(r) => (
               <div class="flex min-w-0 items-center gap-1" title={tip(r)}>
                 <span class={`h-1.5 w-1.5 shrink-0 ${r.color}`} />
-                <dt class="hidden truncate text-zinc-500 lg:block">{"short" in r ? r.short : r.label}</dt>
+                <dt class="hidden min-w-0 truncate text-zinc-500 xl:block">{"short" in r ? r.short : r.label}</dt>
                 <dd class="ml-auto whitespace-nowrap font-mono text-zinc-300">{fmt.bytes(r.c.size)}</dd>
               </div>
             )}</For>

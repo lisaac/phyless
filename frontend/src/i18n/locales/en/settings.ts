@@ -25,7 +25,8 @@ export default {
     use: "Use",
     namePlaceholder: "Production",
     hostLabel: "Docker API address",
-    hostPlaceholder: "Empty for local Docker, or tcp://docker.example.com:2375, unix:///var/run/docker.sock",
+    hostPlaceholder: "tcp://docker.example.com:2375",
+    hostHelp: "Empty for local Docker; tcp://… and unix:///var/run/docker.sock also work",
     presets: "Presets:",
     preset: {
       docker: "Docker",

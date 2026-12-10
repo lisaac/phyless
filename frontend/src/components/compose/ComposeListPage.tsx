@@ -19,15 +19,15 @@ import { ConsoleModal } from "../containers/ConsoleModal";
 import { CreateContainerModal } from "../containers/CreateContainerModal";
 import { RegisterComposeModal } from "./RegisterComposeModal";
 import { ComposeSettingsModal } from "./ComposeSettingsModal";
-import { createListView, SearchBox, LoadMore, SortHead, FilterChips, More, by, type ListFilter } from "../shared/ListView";
+import { createListView, SearchBox, LoadMore, SortHead, FilterChips, More, by, type ListFilter, ListFrame } from "../shared/ListView";
 import { composeActionAvailability, composeProjectState, containersOf, representative, ComposeIcon, ComposeInfo, type ComposeProjectState } from "./composeShared";
-import { Btn, IBtn, Ico } from "../shared/ActionButton";
+import { Btn, IBtn, Ico, Toolbar, ToolGroup } from "../shared/ActionButton";
 import { confirmAction } from "../shared/ConfirmModal";
 import type { ComposeProject, ContainerSummary } from "../../types";
 import { JsonView } from "../shared/JsonView";
 import { AutoUpdateBadge } from "../shared/AutoUpdate";
 import { sumUsage, useContainerStats } from "../../stores/stats";
-import { ACTION_LINE, META_LINE, UsageLine } from "../containers/UsageLine";
+import { META_LINE, UsageLine } from "../containers/UsageLine";
 import { errorText, t, T } from "../../i18n";
 
 // Files-tab links for the Compose 文件 column; only files under base_dir are reachable there.
@@ -166,30 +166,37 @@ export const ComposeListPage: Component = () => {
         <SearchBox value={view.query()} onInput={view.setQuery} placeholder={t("compose.list.search")} />
       </div>
 
-      <div class="mb-3 flex flex-wrap items-center gap-1.5 border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs">
-        <input type="checkbox" aria-label={t("compose.list.selectAllLabel")} checked={allSel()} onChange={(e) => toggleAll(e.currentTarget.checked)} />
-        <span class="min-w-[4rem] text-zinc-500">{n() > 0 ? t("compose.list.selected", { n: n() }) : t("compose.list.selectAll")}</span>
+      <Toolbar class="mb-3 border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs">
+        <ToolGroup>
+          <input type="checkbox" aria-label={t("compose.list.selectAllLabel")} checked={allSel()} onChange={(e) => toggleAll(e.currentTarget.checked)} />
+          <span class="min-w-[4rem] text-zinc-500">{n() > 0 ? t("compose.list.selected", { n: n() }) : t("compose.list.selectAll")}</span>
+        </ToolGroup>
         <Show when={hasRole("operator")}>
-          <span class="text-zinc-400">│</span>
-          <Btn title={t("compose.action.upDefaultTitle")} disabled={n() === 0} onClick={() => void bulk("up")}>▶ {t("common.action.start")}</Btn>
-          <Btn title="docker compose stop" disabled={n() === 0} onClick={() => void bulk("stop")}>■ {t("common.action.stop")}</Btn>
-          <Btn title="docker compose pause" disabled={n() === 0} onClick={() => void bulk("pause")}>⏸ {t("common.action.pause")}</Btn>
-          <Btn title="docker compose restart" disabled={n() === 0} onClick={() => void bulk("restart")}>↺ {t("common.action.restart")}</Btn>
-          <Btn title={t("compose.action.downTitle")} danger disabled={n() === 0} onClick={() => void bulk("down")}>⏻ Down</Btn>
+          <ToolGroup>
+            <Btn title={t("compose.action.upDefaultTitle")} disabled={n() === 0} onClick={() => void bulk("up")}>▶ {t("common.action.start")}</Btn>
+            <Btn title="docker compose stop" disabled={n() === 0} onClick={() => void bulk("stop")}>■ {t("common.action.stop")}</Btn>
+            <Btn title="docker compose pause" disabled={n() === 0} onClick={() => void bulk("pause")}>⏸ {t("common.action.pause")}</Btn>
+            <Btn title="docker compose restart" disabled={n() === 0} onClick={() => void bulk("restart")}>↺ {t("common.action.restart")}</Btn>
+            <Btn title={t("compose.action.downTitle")} danger disabled={n() === 0} onClick={() => void bulk("down")}>⏻ Down</Btn>
+          </ToolGroup>
         </Show>
-        <span class="text-zinc-400">│</span>
-        <Btn title={t("compose.action.runSelectedTitle")} onClick={bulkRun}>
-          <span class="inline-flex items-center gap-1"><ComposeIcon size={14} /> Run/Compose</span>
-        </Btn>
-        <span class="text-zinc-400">│</span>
-        <FilterChips view={view} onChange={() => setSelected(new Set<string>())} />
+        <ToolGroup>
+          <Btn title={t("compose.action.runSelectedTitle")} onClick={bulkRun}>
+            <span class="inline-flex items-center gap-1"><ComposeIcon size={14} /> Run/Compose</span>
+          </Btn>
+        </ToolGroup>
+        <ToolGroup>
+          <FilterChips view={view} onChange={() => setSelected(new Set<string>())} />
+        </ToolGroup>
         <Show when={n() > 0}>
-          <button class="ml-auto text-zinc-400 hover:text-zinc-100" onClick={() => setSelected(new Set<string>())}>{t("common.action.clear")}</button>
+          <ToolGroup end>
+            <button class="text-zinc-400 hover:text-zinc-100" onClick={() => setSelected(new Set<string>())}>{t("common.action.clear")}</button>
+          </ToolGroup>
         </Show>
-      </div>
+      </Toolbar>
       <Show when={store.error()}><p class="mb-2 text-sm text-red-400">{store.error()}</p></Show>
 
-      <div class="overflow-x-auto border border-zinc-800">
+      <ListFrame min="sm:min-w-[50rem]">
         <div class="hidden border-b border-zinc-800 text-xs text-zinc-500 sm:flex">
           <SortHead view={view} k="name" class="w-96 shrink-0 px-3 py-2">{t("compose.list.colProject")}</SortHead>
           <SortHead view={view} k="status" class="w-32 shrink-0 px-3 py-2">{t("compose.list.colStatus")}</SortHead>
@@ -243,37 +250,42 @@ export const ComposeListPage: Component = () => {
               const actionButtons = () => (
                 <>
                   <Show when={hasRole("operator")}>
-                    <IBtn title={available().up ? "docker compose up -d" : t("compose.action.allRunning")} disabled={!available().up} loading={isRunning(p.id, "up")} onClick={() => request({ id: p.id, name: p.name, verb: "up" })}>▶</IBtn>
-                    <IBtn title={available().pause ? "docker compose pause" : p.self ? t("compose.action.selfNoPause") : t("compose.action.noPause")} disabled={!available().pause} loading={isRunning(p.id, "pause")} onClick={() => request({ id: p.id, name: p.name, verb: "pause" })}>⏸</IBtn>
-                    <IBtn title={available().restart ? "docker compose restart" : t("compose.action.noRestart")} disabled={!available().restart} loading={isRunning(p.id, "restart")} onClick={() => request({ id: p.id, name: p.name, verb: "restart" })}>↺</IBtn>
-                    <IBtn title={available().stop ? "docker compose stop" : t("compose.action.noStop")} disabled={!available().stop} loading={isRunning(p.id, "stop")} onClick={() => request({ id: p.id, name: p.name, verb: "stop", self: p.self })}>■</IBtn>
-                    <span class="mx-0.5 text-zinc-400">│</span>
-                    <IBtn title={p.can_build ? t("compose.action.buildTitle") : t("compose.action.pullTitle")} loading={isRunning(p.id, "pull")} onClick={() => request({ id: p.id, name: p.name, verb: "pull", canBuild: p.can_build })}>
-                      <Show when={p.can_build} fallback="↓"><Ico path={BUILD_ICON} /></Show>
-                    </IBtn>
-                    <IBtn title={t("compose.action.updateTitle")} loading={isRunning(p.id, "update")} onClick={() => request({ id: p.id, name: p.name, verb: "update", canBuild: p.can_build })}>↑</IBtn>
-                    <span class="mx-0.5 text-zinc-400">│</span>
+                    <ToolGroup>
+                      <IBtn title={available().up ? "docker compose up -d" : t("compose.action.allRunning")} disabled={!available().up} loading={isRunning(p.id, "up")} onClick={() => request({ id: p.id, name: p.name, verb: "up" })}>▶</IBtn>
+                      <IBtn title={available().pause ? "docker compose pause" : p.self ? t("compose.action.selfNoPause") : t("compose.action.noPause")} disabled={!available().pause} loading={isRunning(p.id, "pause")} onClick={() => request({ id: p.id, name: p.name, verb: "pause" })}>⏸</IBtn>
+                      <IBtn title={available().restart ? "docker compose restart" : t("compose.action.noRestart")} disabled={!available().restart} loading={isRunning(p.id, "restart")} onClick={() => request({ id: p.id, name: p.name, verb: "restart" })}>↺</IBtn>
+                      <IBtn title={available().stop ? "docker compose stop" : t("compose.action.noStop")} disabled={!available().stop} loading={isRunning(p.id, "stop")} onClick={() => request({ id: p.id, name: p.name, verb: "stop", self: p.self })}>■</IBtn>
+                    </ToolGroup>
+                    <ToolGroup>
+                      <IBtn title={p.can_build ? t("compose.action.buildTitle") : t("compose.action.pullTitle")} loading={isRunning(p.id, "pull")} onClick={() => request({ id: p.id, name: p.name, verb: "pull", canBuild: p.can_build })}>
+                        <Show when={p.can_build} fallback="↓"><Ico path={BUILD_ICON} /></Show>
+                      </IBtn>
+                      <IBtn title={t("compose.action.updateTitle")} loading={isRunning(p.id, "update")} onClick={() => request({ id: p.id, name: p.name, verb: "update", canBuild: p.can_build })}>↑</IBtn>
+                    </ToolGroup>
                   </Show>
-                  <IBtn title="inspect" onClick={() => setInspectFor(p)}>
-                    <Ico path="M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM21 21l-4.35-4.35" />
-                  </IBtn>
-                  <IBtn title={t("compose.action.runTitle")} onClick={() => void runProject(cs().map((c) => c.Id))}>
-                    <ComposeIcon size={14} />
-                  </IBtn>
-                  <Show when={hasRole("operator")}>
-                    <span class="mx-0.5 text-zinc-400">│</span>
-                    <Show when={p.discovered} fallback={<IBtn danger title={t("compose.list.unregister")} onClick={() => remove(p.id, p.name)}>⊖</IBtn>}>
-                      <IBtn title={p.discovery_source === "directory" ? t("compose.list.registerDirTitle") : t("compose.list.registerDiscoveredTitle")} loading={isPending((t) => t.key === `compose:${p.id}`)} onClick={() => void register(p)}>⊕</IBtn>
-                    </Show>
-                    <IBtn
-                      danger
-                      title={available().down ? t("compose.action.downTitle") : t("compose.action.noDown")}
-                      disabled={!available().down}
-                      loading={isRunning(p.id, "down")}
-                      onClick={() => request({ id: p.id, name: p.name, verb: "down", self: p.self })}
-                    >
-                      <Ico path="M12 2v10M18.4 6.4a8 8 0 1 1-12.8 0" />
+                  <ToolGroup>
+                    <IBtn title="inspect" onClick={() => setInspectFor(p)}>
+                      <Ico path="M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM21 21l-4.35-4.35" />
                     </IBtn>
+                    <IBtn title={t("compose.action.runTitle")} onClick={() => void runProject(cs().map((c) => c.Id))}>
+                      <ComposeIcon size={14} />
+                    </IBtn>
+                  </ToolGroup>
+                  <Show when={hasRole("operator")}>
+                    <ToolGroup>
+                      <Show when={p.discovered} fallback={<IBtn danger title={t("compose.list.unregister")} onClick={() => remove(p.id, p.name)}>⊖</IBtn>}>
+                        <IBtn title={p.discovery_source === "directory" ? t("compose.list.registerDirTitle") : t("compose.list.registerDiscoveredTitle")} loading={isPending((t) => t.key === `compose:${p.id}`)} onClick={() => void register(p)}>⊕</IBtn>
+                      </Show>
+                      <IBtn
+                        danger
+                        title={available().down ? t("compose.action.downTitle") : t("compose.action.noDown")}
+                        disabled={!available().down}
+                        loading={isRunning(p.id, "down")}
+                        onClick={() => request({ id: p.id, name: p.name, verb: "down", self: p.self })}
+                      >
+                        <Ico path="M12 2v10M18.4 6.4a8 8 0 1 1-12.8 0" />
+                      </IBtn>
+                    </ToolGroup>
                   </Show>
                 </>
               );
@@ -310,7 +322,7 @@ export const ComposeListPage: Component = () => {
                             {(r) => <div class={`text-zinc-400 ${META_LINE}`}><ContainerStatus state={r().State} status={r().Status} />{t("compose.list.createdAgo", { time: fmtRelTime(r().Created) })}</div>}
                           </Show>
                           {usageLine(`sm:hidden ${META_LINE}`)}
-                          <div class={`hidden flex-wrap sm:flex ${ACTION_LINE}`}>{actionButtons()}</div>
+                          <Toolbar tight class="hidden -my-[3px] sm:block">{actionButtons()}</Toolbar>
                         </div>
                       </div>
                     </div>
@@ -337,8 +349,8 @@ export const ComposeListPage: Component = () => {
                         </div>
                       </Show>
                     </div>
-                    <div class="flex flex-wrap items-center gap-0.5 border-t border-zinc-800/60 pl-10 pr-2 py-1.5 sm:hidden" onClick={(e) => e.stopPropagation()}>
-                      {actionButtons()}
+                    <div class="border-t border-zinc-800/60 pl-10 pr-2 py-1.5 sm:hidden" onClick={(e) => e.stopPropagation()}>
+                      <Toolbar tight>{actionButtons()}</Toolbar>
                     </div>
                   </div>
                   <Show when={hasContainers()}>
@@ -386,7 +398,7 @@ export const ComposeListPage: Component = () => {
             {store.items().length === 0 ? t("compose.list.empty") : t("common.state.noResults")}
           </div>
         </Show>
-      </div>
+      </ListFrame>
 
       <RegisterComposeModal
         open={show()}

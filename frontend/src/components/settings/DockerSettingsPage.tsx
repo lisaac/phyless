@@ -127,6 +127,8 @@ export const DockerSettingsPage: Component = () => {
         <label class="mb-3 block text-sm text-zinc-300">
           {t("settings.docker.hostLabel")}
           <input class={`mt-1 ${fieldCls}`} placeholder={t("settings.docker.hostPlaceholder")} value={form().host} onInput={(e) => setText("host", e.currentTarget.value)} />
+          {/* Examples live under the field: a placeholder this long is clipped on phones and in English. */}
+          <span class="mt-1 block text-xs text-zinc-500">{t("settings.docker.hostHelp")}</span>
         </label>
         <div class="-mt-2 mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
           <span>{t("settings.docker.presets")}</span>

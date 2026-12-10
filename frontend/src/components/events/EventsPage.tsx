@@ -2,6 +2,7 @@ import { Component, createEffect, createMemo, createSignal, onCleanup, For, Show
 import { createTabState } from "../../stores/tabs";
 import { connectWS, reportWSError } from "../../api/ws";
 import { Chip, PageHeader } from "../shared/Button";
+import { Toolbar, ToolGroup } from "../shared/ActionButton";
 import { createListView, SearchBox, LoadMore } from "../shared/ListView";
 import { TimeRangePicker, appendTimeRange, presetRange, type TimeRange } from "../shared/TimeRangePicker";
 import { t, type Key } from "../../i18n";
@@ -109,15 +110,18 @@ export const EventsPage: Component = () => {
 
       <div class="mb-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <SearchBox value={view.query()} onInput={view.setQuery} placeholder={t("events.search")} />
-        <div class="flex flex-wrap items-center gap-1.5">
-          <Chip active={types().size === 0} onClick={() => setTypes(new Set<string>())}>{t("common.choice.all")}</Chip>
-          <For each={TYPES}>
-            {(ty) => <Chip active={types().has(ty)} onClick={() => toggleType(ty)}>{t(TYPE_LABEL[ty])}</Chip>}
-          </For>
-          <span class="mx-1 h-4 w-px bg-zinc-700" />
-          <Chip active={hideNoise()} onClick={() => setHideNoise((v) => !v)}>{t("events.hideNoise")}</Chip>
-          <Chip active={paused()} warn onClick={() => setPaused((v) => !v)}>{paused() ? t("events.resume") : t("events.pause")}</Chip>
-        </div>
+        <Toolbar>
+          <ToolGroup>
+            <Chip active={types().size === 0} onClick={() => setTypes(new Set<string>())}>{t("common.choice.all")}</Chip>
+            <For each={TYPES}>
+              {(ty) => <Chip active={types().has(ty)} onClick={() => toggleType(ty)}>{t(TYPE_LABEL[ty])}</Chip>}
+            </For>
+          </ToolGroup>
+          <ToolGroup>
+            <Chip active={hideNoise()} onClick={() => setHideNoise((v) => !v)}>{t("events.hideNoise")}</Chip>
+            <Chip active={paused()} warn onClick={() => setPaused((v) => !v)}>{paused() ? t("events.resume") : t("events.pause")}</Chip>
+          </ToolGroup>
+        </Toolbar>
         <span class="text-xs text-zinc-500 sm:ml-auto">
           {t("events.count", { shown: view.filtered().length, total: events().length })}
         </span>
@@ -128,7 +132,7 @@ export const EventsPage: Component = () => {
           {(e) => (
             <div class="flex flex-wrap items-baseline gap-x-3 border-b border-zinc-900 px-3 py-1.5 hover:bg-white/[0.03] sm:flex-nowrap">
               <span class="shrink-0 text-zinc-500 sm:w-28">{fmtTime(e.time)}</span>
-              <span class={`w-10 shrink-0 ${TYPE_COLOR[e.type] ?? "text-zinc-400"}`}>{e.type in TYPE_LABEL ? t(TYPE_LABEL[e.type]) : e.type}</span>
+              <span class={`shrink-0 sm:w-[9ch] ${TYPE_COLOR[e.type] ?? "text-zinc-400"}`}>{e.type in TYPE_LABEL ? t(TYPE_LABEL[e.type]) : e.type}</span>
               <span class={`w-28 shrink-0 truncate ${actionColor(e.action)}`} title={e.action}>{e.action}</span>
               <span class="min-w-0 max-w-full truncate text-zinc-200" title={e.id}>{eventName(e)}</span>
               <Show when={eventDetail(e)}>

@@ -2,6 +2,7 @@ import { Component, For, Show, createSignal, onMount } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import { PageHeader } from "../shared/Button";
 import { IBtn } from "../shared/ActionButton";
+import { ListFrame } from "../shared/ListView";
 import { confirmAction } from "../shared/ConfirmModal";
 import { toast } from "../shared/Toast";
 import { AutoUpdateModal, AutoUpdateRecord, scheduleText } from "../shared/AutoUpdate";
@@ -54,7 +55,7 @@ export const AutoUpdatesPage: Component = () => {
   return (
     <div>
       <PageHeader title={t("nav.link.autoUpdates")} description={t("settings.autoUpdates.description")} />
-      <div class="overflow-x-auto border border-zinc-800">
+      <ListFrame min="sm:min-w-[42rem]">
         <div class="hidden border-b border-zinc-800 text-xs text-zinc-500 sm:flex">
           <div class="min-w-0 flex-1 px-3 py-2">{t("common.field.target")}</div>
           <div class="w-40 shrink-0 px-3 py-2">{t("settings.autoUpdates.col.schedule")}</div>
@@ -110,7 +111,7 @@ export const AutoUpdatesPage: Component = () => {
             <p class="px-3 py-6 text-center text-xs text-zinc-500">{t("settings.autoUpdates.empty")}</p>
           </Show>
         </div>
-      </div>
+      </ListFrame>
       <AutoUpdateModal
         kind={editing()?.kind ?? "container"}
         target={editing()?.target ?? null}

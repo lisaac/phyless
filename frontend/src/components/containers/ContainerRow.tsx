@@ -2,7 +2,7 @@ import { Component, Show, createSignal, createResource, onCleanup } from "solid-
 import { containerImageRef, displayImage } from "../../api/inspect";
 import { useNavigate } from "@solidjs/router";
 import { hasRole } from "../../stores/auth";
-import { IBtn, Ico } from "../shared/ActionButton";
+import { IBtn, Ico, Toolbar, ToolGroup } from "../shared/ActionButton";
 import { ComposeIcon, ComposeLink } from "../compose/composeShared";
 import { Modal } from "../shared/Modal";
 import { confirmAction } from "../shared/ConfirmModal";
@@ -184,36 +184,35 @@ export const ContainerRow: Component<{
         </div>
         <Show when={usage()}>{(u) => <UsageLine u={u()} class={META} />}</Show>
         <Show when={hasRole("operator")}>
-          <div class={ACTION_LINE}>
-            <Show when={!running() && !paused()}>
-              <IBtn title={t("common.action.start")} loading={p.isP(c().Id, "start")} onClick={() => void p.act(c().Id, "start", name())}>▶</IBtn>
-            </Show>
-            <Show when={paused()}>
-              <IBtn title={t("container.common.resume")} loading={p.isP(c().Id, "unpause")} onClick={() => void p.act(c().Id, "unpause", name())}>▶</IBtn>
-            </Show>
-            <Show when={running()}>
-              <IBtn title={t("common.action.stop")} loading={p.isP(c().Id, "stop")} onClick={() => void p.act(c().Id, "stop", name())}>■</IBtn>
-              <IBtn title={t("common.action.pause")} loading={p.isP(c().Id, "pause")} onClick={() => void p.act(c().Id, "pause", name())}>⏸</IBtn>
-              <IBtn title={t("common.action.restart")} loading={p.isP(c().Id, "restart")} onClick={() => void p.act(c().Id, "restart", name())}>↺</IBtn>
-            </Show>
+          <Toolbar tight class="-my-[3px]">
+            <ToolGroup>
+              <Show when={!running() && !paused()}>
+                <IBtn title={t("common.action.start")} loading={p.isP(c().Id, "start")} onClick={() => void p.act(c().Id, "start", name())}>▶</IBtn>
+              </Show>
+              <Show when={paused()}>
+                <IBtn title={t("container.common.resume")} loading={p.isP(c().Id, "unpause")} onClick={() => void p.act(c().Id, "unpause", name())}>▶</IBtn>
+              </Show>
+              <Show when={running()}>
+                <IBtn title={t("common.action.stop")} loading={p.isP(c().Id, "stop")} onClick={() => void p.act(c().Id, "stop", name())}>■</IBtn>
+                <IBtn title={t("common.action.pause")} loading={p.isP(c().Id, "pause")} onClick={() => void p.act(c().Id, "pause", name())}>⏸</IBtn>
+                <IBtn title={t("common.action.restart")} loading={p.isP(c().Id, "restart")} onClick={() => void p.act(c().Id, "restart", name())}>↺</IBtn>
+              </Show>
 
-            <Show when={p.onUpgrade}>
-              <IBtn
-                title={isUpgradable(update()) ? t("container.row.upgradeAvailable") : t("container.row.upgrade")}
-                accent={isUpgradable(update())}
-                onClick={() => p.onUpgrade?.(toUpgradeTarget(c()))}
-              >↑</IBtn>
-            </Show>
-
-            <span class="mx-0.5 text-zinc-400">│</span>
-
-            {viewBtns()}
-
+              <Show when={p.onUpgrade}>
+                <IBtn
+                  title={isUpgradable(update()) ? t("container.row.upgradeAvailable") : t("container.row.upgrade")}
+                  accent={isUpgradable(update())}
+                  onClick={() => p.onUpgrade?.(toUpgradeTarget(c()))}
+                >↑</IBtn>
+              </Show>
+            </ToolGroup>
+            <ToolGroup>{viewBtns()}</ToolGroup>
             <Show when={!running()}>
-              <span class="mx-0.5 text-zinc-400">│</span>
-              <IBtn title={t("container.common.deleteTitle")} danger loading={p.isP(c().Id, "delete")} onClick={() => void remove()}>⊖</IBtn>
+              <ToolGroup>
+                <IBtn title={t("container.common.deleteTitle")} danger loading={p.isP(c().Id, "delete")} onClick={() => void remove()}>⊖</IBtn>
+              </ToolGroup>
             </Show>
-          </div>
+          </Toolbar>
         </Show>
         <Show when={!hasRole("operator")}>
           <div class={ACTION_LINE}>

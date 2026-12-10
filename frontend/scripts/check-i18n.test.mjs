@@ -3,6 +3,7 @@ import { scanSource } from "./check-i18n.mjs";
 
 const cjk = (src, file) => scanSource(src, file).cjk.map((h) => h.line);
 const api = (src, file) => scanSource(src, file).api.map((h) => h.text);
+const layout = (src) => scanSource(src, "x.tsx").layout.map((h) => h.line);
 
 describe("check-i18n scanner", () => {
   it("ignores every comment form", () => {
@@ -48,5 +49,18 @@ describe("check-i18n scanner", () => {
 
   it("ignores a comment mentioning an API", () => {
     expect(api(`// d.toLocaleString("zh-CN")\nconst a = 1;`, "a.ts")).toEqual([]);
+  });
+
+  it("flags layout patterns that break with translated labels", () => {
+    const src = [
+      `const a = <span class={\`w-10 shrink-0 \${c}\`}>{t(K[x])}</span>;`,
+      `const b = <span class="w-8 shrink-0">{i === 0 ? t("x.y") : "#2"}</span>;`,
+      `const c = <span class="text-zinc-400">│</span>;`,
+      `const d = <span class="shrink-0 sm:w-[9ch]">{t("x.y")}</span>;`,
+      `const e = <span class="w-28 shrink-0">{t("x.y")}</span>;`,
+      `const f = <span class="w-10">{e.id}</span>;`,
+      `const g = <span class="sm:w-10">{t("x.y")}</span>;`,
+    ].join("\n");
+    expect(layout(src)).toEqual([1, 2, 3]);
   });
 });

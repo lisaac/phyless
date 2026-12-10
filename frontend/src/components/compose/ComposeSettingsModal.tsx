@@ -39,7 +39,7 @@ export const ComposeSettingsModal: Component<{ open: boolean; onClose: () => voi
         <Index each={dirs()}>
           {(dir, i) => (
             <div class="flex items-center gap-2">
-              <span class="w-8 shrink-0 text-[11px] text-zinc-500">{i === 0 ? t("compose.settings.default") : `#${i + 1}`}</span>
+              <span class="w-14 shrink-0 text-[11px] text-zinc-500">{i === 0 ? t("compose.settings.default") : `#${i + 1}`}</span>
               <div class="min-w-0 flex-1"><PathPicker value={dir()} onChange={(v) => setAt(i, v)} placeholder="/srv" /></div>
               <Button variant="danger" disabled={dirs().length <= 1} onClick={() => setDirs((d) => d.filter((_, j) => j !== i))}>{t("common.action.delete")}</Button>
             </div>

@@ -10,6 +10,8 @@ import { canSaveFile, createLatestFileRequest } from "../../stores/latestFile";
 import { createTabState, removeTab, setTabLabel } from "../../stores/tabs";
 import { CodeEditor } from "../shared/CodeEditor";
 import { Button } from "../shared/Button";
+import { Toolbar, ToolGroup } from "../shared/ActionButton";
+import { ListFrame } from "../shared/ListView";
 import { FileBrowser } from "../shared/FileBrowser";
 import { fileSource } from "../../api/fileSources";
 import { LogsView } from "../shared/LogsView";
@@ -267,33 +269,36 @@ export const ComposeDetailPage: Component = () => {
       </h1>
 
       <Show when={hasRole("operator")}>
-        <div class="mb-3 flex flex-wrap items-center gap-0.5 border border-zinc-800 bg-zinc-900/60 px-2 py-1.5">
-          <ActBtn title="docker compose up -d" loading={isRunning("up")} onClick={() => request({ id: id(), name: project()?.name ?? id(), verb: "up" })}>▶ Up</ActBtn>
-          <ActBtn title="docker compose restart" loading={isRunning("restart")} onClick={() => request({ id: id(), name: project()?.name ?? id(), verb: "restart" })}>↺ Restart</ActBtn>
-          <ActBtn title="docker compose stop" loading={isRunning("stop")} onClick={() => request({ id: id(), name: project()?.name ?? id(), verb: "stop", self: project()?.self })}>■ Stop</ActBtn>
-          <ActBtn title="docker compose pause" loading={isRunning("pause")} onClick={() => request({ id: id(), name: project()?.name ?? id(), verb: "pause" })}>⏸ Pause</ActBtn>
-          <ActBtn
-            danger
-            title={t("compose.action.downTitle")}
-            loading={isRunning("down")}
-            onClick={() => void down()}
-          >⊖ Down</ActBtn>
-          <ActBtn
-            title={t("compose.action.pullBuildTitle")}
-            loading={isRunning("pull")}
-            onClick={() => request({ id: id(), name: project()?.name ?? id(), verb: "pull", canBuild: servicesHaveBuild(detail()?.services) })}
-          >↓ Pull/Build</ActBtn>
-          <ActBtn
-            title={t("compose.action.updateTitle")}
-            loading={isRunning("update")}
-            onClick={() => request({ id: id(), name: project()?.name ?? id(), verb: "update", canBuild: servicesHaveBuild(detail()?.services) })}
-          >↑ Update</ActBtn>
-          <ActBtn title={t("compose.action.autoUpdateTitle")} onClick={() => setAutoOpen(true)}>↻ {t("compose.action.autoUpdate")}</ActBtn>
-          <span class="mx-0.5 text-zinc-600">│</span>
-          <ActBtn title={t("compose.action.runTitle")} onClick={() => void runProject()}>
-            <span class="inline-flex items-center gap-1"><ComposeIcon size={14} /> Run/Compose</span>
-          </ActBtn>
-        </div>
+        <Toolbar tight class="mb-3 border border-zinc-800 bg-zinc-900/60 px-2 py-1.5">
+          <ToolGroup>
+            <ActBtn title="docker compose up -d" loading={isRunning("up")} onClick={() => request({ id: id(), name: project()?.name ?? id(), verb: "up" })}>▶ Up</ActBtn>
+            <ActBtn title="docker compose restart" loading={isRunning("restart")} onClick={() => request({ id: id(), name: project()?.name ?? id(), verb: "restart" })}>↺ Restart</ActBtn>
+            <ActBtn title="docker compose stop" loading={isRunning("stop")} onClick={() => request({ id: id(), name: project()?.name ?? id(), verb: "stop", self: project()?.self })}>■ Stop</ActBtn>
+            <ActBtn title="docker compose pause" loading={isRunning("pause")} onClick={() => request({ id: id(), name: project()?.name ?? id(), verb: "pause" })}>⏸ Pause</ActBtn>
+            <ActBtn
+              danger
+              title={t("compose.action.downTitle")}
+              loading={isRunning("down")}
+              onClick={() => void down()}
+            >⊖ Down</ActBtn>
+            <ActBtn
+              title={t("compose.action.pullBuildTitle")}
+              loading={isRunning("pull")}
+              onClick={() => request({ id: id(), name: project()?.name ?? id(), verb: "pull", canBuild: servicesHaveBuild(detail()?.services) })}
+            >↓ Pull/Build</ActBtn>
+            <ActBtn
+              title={t("compose.action.updateTitle")}
+              loading={isRunning("update")}
+              onClick={() => request({ id: id(), name: project()?.name ?? id(), verb: "update", canBuild: servicesHaveBuild(detail()?.services) })}
+            >↑ Update</ActBtn>
+            <ActBtn title={t("compose.action.autoUpdateTitle")} onClick={() => setAutoOpen(true)}>↻ {t("compose.action.autoUpdate")}</ActBtn>
+          </ToolGroup>
+          <ToolGroup>
+            <ActBtn title={t("compose.action.runTitle")} onClick={() => void runProject()}>
+              <span class="inline-flex items-center gap-1"><ComposeIcon size={14} /> Run/Compose</span>
+            </ActBtn>
+          </ToolGroup>
+        </Toolbar>
       </Show>
 
       <div class="mb-3">
@@ -350,16 +355,18 @@ export const ComposeDetailPage: Component = () => {
 
           <div>
             <Sec noLine>{t("compose.detail.containers")}</Sec>
-            <div class="mt-1 border border-zinc-800">
-              <Show when={cs().length > 0} fallback={<div class="px-3 py-3 text-xs text-zinc-500">{t("compose.detail.noContainers")}</div>}>
-                <div class="divide-y divide-zinc-800">
-                  <For each={cs()}>
-                    {(c) => (
-                      <ContainerRow noCompose c={c} all={containers.items()} isP={isP} act={act} onViewCmd={setRunTarget} onConsole={setConsoleTarget} />
-                    )}
-                  </For>
-                </div>
-              </Show>
+            <div class="mt-1">
+              <ListFrame min="sm:min-w-[46rem]">
+                <Show when={cs().length > 0} fallback={<div class="px-3 py-3 text-xs text-zinc-500">{t("compose.detail.noContainers")}</div>}>
+                  <div class="divide-y divide-zinc-800">
+                    <For each={cs()}>
+                      {(c) => (
+                        <ContainerRow noCompose c={c} all={containers.items()} isP={isP} act={act} onViewCmd={setRunTarget} onConsole={setConsoleTarget} />
+                      )}
+                    </For>
+                  </div>
+                </Show>
+              </ListFrame>
             </div>
           </div>
         </div>

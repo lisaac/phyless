@@ -13,7 +13,7 @@ import { toast } from "../shared/Toast";
 import { confirmAction } from "../shared/ConfirmModal";
 import { hasRole } from "../../stores/auth";
 import { midPath } from "../containers/containerActions";
-import { createListView, SearchBox, LoadMore, SortHead, More, by } from "../shared/ListView";
+import { createListView, SearchBox, LoadMore, SortHead, More, by, ListFrame } from "../shared/ListView";
 import type { VolumeSummary } from "../../types";
 import { JsonView } from "../shared/JsonView";
 import { errorText, fmt, t } from "../../i18n";
@@ -77,7 +77,7 @@ export const VolumeListPage: Component = () => {
       {/* div-simulated table (same approach as ContainerRow) — a fixed-width
           name column left the mountpoint/used-by columns starved for room
           whenever a name happened to be long. */}
-      <div class="overflow-x-auto border border-zinc-800">
+      <ListFrame min="sm:min-w-[56rem]">
         <div class="hidden border-b border-zinc-800 text-xs text-zinc-500 sm:flex">
           <SortHead view={view} k="name" class="w-64 shrink-0 px-3 py-2">{t("common.field.name")}</SortHead>
           <SortHead view={view} k="driver" class="w-24 shrink-0 px-3 py-2">{t("common.field.driverScope")}</SortHead>
@@ -136,7 +136,7 @@ export const VolumeListPage: Component = () => {
             {store.items().length === 0 ? t("volume.list.empty") : t("common.state.noResults")}
           </div>
         </Show>
-      </div>
+      </ListFrame>
 
       <Modal open={show()} onClose={() => setShow(false)} title={t("volume.create.title")}>
         <input class={`mb-3 ${fieldCls}`} placeholder={t("volume.create.name")} value={name()} onInput={(e) => setName(e.currentTarget.value)} />

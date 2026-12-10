@@ -241,6 +241,17 @@ export const SearchBox: Component<{
   </div>
 );
 
+/** Frame of every div-simulated list table (header row + rows).
+ *  `min` is the table's own `sm:min-w-[…rem]`: the fixed columns plus ~12rem for
+ *  the flex-1 column. Between `sm` and the width where everything fits (with
+ *  the sidebar, lg main is only ~48rem) the list scrolls sideways instead of
+ *  squeezing the flex column to nothing and letting headers/cells overlap. */
+export const ListFrame: Component<{ min: string; children: JSX.Element }> = (p) => (
+  <div class="overflow-x-auto border border-zinc-800">
+    <div class={p.min}>{p.children}</div>
+  </div>
+);
+
 export const LoadMore: Component<{ when: boolean; onMore: () => void }> = (p) => {
   let el: HTMLDivElement | undefined;
   const io = new IntersectionObserver((entries) => {

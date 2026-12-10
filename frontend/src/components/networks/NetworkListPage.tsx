@@ -5,7 +5,7 @@ import { Button, PageHeader, fieldCls } from "../shared/Button";
 import { Modal } from "../shared/Modal";
 import { confirmAction } from "../shared/ConfirmModal";
 import { IBtn, Ico } from "../shared/ActionButton";
-import { createListView, SearchBox, LoadMore, SortHead, More, by } from "../shared/ListView";
+import { createListView, SearchBox, LoadMore, SortHead, More, by, ListFrame } from "../shared/ListView";
 import { get } from "../../api/client";
 import { queued } from "../../stores/taskQueue";
 import { toast } from "../shared/Toast";
@@ -80,7 +80,7 @@ export const NetworkListPage: Component = () => {
       </div>
       <Show when={store.error()}><p class="mb-2 text-sm text-red-400">{store.error()}</p></Show>
 
-      <div class="overflow-x-auto border border-zinc-800">
+      <ListFrame min="sm:min-w-[52rem]">
         <div class="hidden border-b border-zinc-800 text-xs text-zinc-500 sm:flex">
           <SortHead view={view} k="name" class="min-w-0 flex-1 px-3 py-2">{t("common.field.name")}</SortHead>
           <SortHead view={view} k="driver" class="w-28 shrink-0 px-3 py-2">{t("common.field.driverScope")}</SortHead>
@@ -152,7 +152,7 @@ export const NetworkListPage: Component = () => {
             {store.items().length === 0 ? t("network.list.empty") : t("common.state.noResults")}
           </div>
         </Show>
-      </div>
+      </ListFrame>
 
       <Modal open={show()} onClose={() => setShow(false)} title={t("network.create.title")}>
         <input class={`mb-2 ${fieldCls}`} placeholder={t("common.field.name")}value={form().name} onInput={(e) => set("name", e.currentTarget.value)} />

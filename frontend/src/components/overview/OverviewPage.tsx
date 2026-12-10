@@ -151,12 +151,16 @@ export const OverviewPage: Component = () => {
             <a
               href={c.to}
               title={t("overview.card.title", { label: c.label, sub: c.sub })}
-              class="flex min-w-0 items-center gap-2 border border-zinc-800 bg-zinc-900 px-3 py-2 transition-colors hover:border-zinc-700"
+              class="flex min-w-0 flex-col gap-0.5 border border-zinc-800 bg-zinc-900 px-3 py-2 transition-colors hover:border-zinc-700"
               onClick={go(c.to)}
             >
-              <span aria-hidden="true" class="hidden text-zinc-500 sm:inline">{c.icon}</span>
-              <span class="truncate text-xs text-zinc-500">{c.label}</span>
-              <span class="ml-auto whitespace-nowrap font-semibold text-zinc-100">{c.value}</span>
+              {/* Label above value, like the metric tiles below: a translated label
+                  never has to share a 1/3-width row with the number. */}
+              <span class="flex min-w-0 items-center gap-1.5 text-xs text-zinc-500">
+                <span aria-hidden="true" class="hidden shrink-0 sm:inline">{c.icon}</span>
+                <span class="truncate">{c.label}</span>
+              </span>
+              <span class="whitespace-nowrap font-semibold text-zinc-100">{c.value}</span>
             </a>
           )}
         </For>

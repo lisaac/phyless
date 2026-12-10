@@ -6,7 +6,7 @@ import { hasRole } from "../../stores/auth";
 import { PageHeader } from "../shared/Button";
 import { IBtn } from "../shared/ActionButton";
 import { confirmAction } from "../shared/ConfirmModal";
-import { createListView, SearchBox, LoadMore, SortHead, More, by } from "../shared/ListView";
+import { createListView, SearchBox, LoadMore, SortHead, More, by, ListFrame } from "../shared/ListView";
 import { STATE_DOT, fmtRelTime } from "../containers/containerActions";
 import { t, type Key } from "../../i18n";
 import type { Pod } from "../../types";
@@ -52,7 +52,7 @@ export const PodListPage: Component = () => {
       </div>
       <Show when={store.error()}><p class="mb-2 text-sm text-red-400">{store.error()}</p></Show>
 
-      <div class="overflow-x-auto border border-zinc-800">
+      <ListFrame min="sm:min-w-[42rem]">
         <div class="hidden border-b border-zinc-800 text-xs text-zinc-500 sm:flex">
           <SortHead view={view} k="name" class="min-w-0 flex-1 px-3 py-2">{t("common.field.name")}</SortHead>
           <SortHead view={view} k="status" class="w-28 shrink-0 px-3 py-2">{t("common.field.status")}</SortHead>
@@ -115,7 +115,7 @@ export const PodListPage: Component = () => {
         <Show when={view.filtered().length === 0 && !store.error()}>
           <div class="py-16 text-center text-zinc-400">{store.items().length === 0 ? t("podman.pod.empty") : t("common.state.noResults")}</div>
         </Show>
-      </div>
+      </ListFrame>
     </div>
   );
 };

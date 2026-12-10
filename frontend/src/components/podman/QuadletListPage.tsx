@@ -8,7 +8,7 @@ import { IBtn, Ico } from "../shared/ActionButton";
 import { Modal } from "../shared/Modal";
 import { CodeEditor } from "../shared/CodeEditor";
 import { confirmAction } from "../shared/ConfirmModal";
-import { createListView, SearchBox, LoadMore, SortHead, by } from "../shared/ListView";
+import { createListView, SearchBox, LoadMore, SortHead, by, ListFrame } from "../shared/ListView";
 import { toast } from "../shared/Toast";
 import type { Quadlet } from "../../types";
 import { errorText, t } from "../../i18n";
@@ -77,7 +77,7 @@ export const QuadletListPage: Component = () => {
       </div>
       <Show when={store.error()}><p class="mb-2 text-sm text-red-400">{store.error()}</p></Show>
 
-      <div class="overflow-x-auto border border-zinc-800">
+      <ListFrame min="sm:min-w-[32rem]">
         <div class="hidden border-b border-zinc-800 text-xs text-zinc-500 sm:flex">
           <SortHead view={view} k="name" class="min-w-0 flex-1 px-3 py-2">{t("podman.quadlet.col.fileUnit")}</SortHead>
           <SortHead view={view} k="status" class="w-36 shrink-0 px-3 py-2">{t("common.field.status")}</SortHead>
@@ -114,15 +114,16 @@ export const QuadletListPage: Component = () => {
         <Show when={view.filtered().length === 0 && !store.error()}>
           <div class="py-16 text-center text-zinc-400">{store.items().length === 0 ? t("podman.quadlet.empty") : t("common.state.noResults")}</div>
         </Show>
-      </div>
+      </ListFrame>
 
       <Modal open={!!draft()} onClose={() => setDraft(null)} title={draft()?.existing ? `Quadlet · ${draft()?.name}` : t("podman.quadlet.create")} wide noBackdropClose>
         <Show when={draft()}>
           {(d) => (
             <>
               <Show when={!d().existing}>
-                <input class={`mb-2 ${fieldCls}`} placeholder={t("podman.quadlet.filePlaceholder")}
+                <input class={fieldCls} placeholder={t("podman.quadlet.filePlaceholder")}
                   value={d().name} onInput={(e) => setDraft({ ...d(), name: e.currentTarget.value.trim() })} />
+                <p class="mb-2 mt-1 text-xs text-zinc-500">{t("podman.quadlet.fileHelp")}</p>
               </Show>
               <div class="h-80 border border-zinc-800">
                 <CodeEditor value={d().content} readOnly={!hasRole("operator")} onChange={(v) => setDraft({ ...d(), content: v })} onSave={() => void save()} />

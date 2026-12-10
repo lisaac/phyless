@@ -14,10 +14,10 @@ import { UpgradeContainerModal, toUpgradeTarget, type UpgradeTarget } from "./Up
 import { CheckUpdatesModal } from "./CheckUpdatesModal";
 import { updateCheckFor, isUpgradable } from "../../stores/updateCheck";
 import { ImportContainerModal } from "./ImportContainerModal";
-import { Btn } from "../shared/ActionButton";
+import { Btn, Toolbar, ToolGroup } from "../shared/ActionButton";
 import { confirmAction } from "../shared/ConfirmModal";
 import { ComposeIcon, LABEL_PROJECT } from "../compose/composeShared";
-import { by, createListView, SearchBox, LoadMore, FilterChips, FilterMenu, type ListFilter } from "../shared/ListView";
+import { by, createListView, SearchBox, LoadMore, FilterChips, FilterMenu, type ListFilter, ListFrame } from "../shared/ListView";
 import type { ContainerSummary } from "../../types";
 import { t } from "../../i18n";
 
@@ -120,38 +120,46 @@ export const ContainerListPage: Component = () => {
       <SearchBox value={view.query()} onInput={view.setQuery} placeholder={t("container.list.search")} />
 
       {/* ── Bulk bar ────────────────────────────────────────────────────────── */}
-      <div class="flex flex-wrap items-center gap-1.5 border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs">
-        <input type="checkbox" checked={allSel()} onChange={(e) => toggleAll(e.currentTarget.checked)} />
-        <span class="min-w-[4rem] text-zinc-500">{n() > 0 ? t("container.list.selected", { n: n() }) : t("container.list.selectAll")}</span>
+      <Toolbar class="border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs">
+        <ToolGroup>
+          <input type="checkbox" checked={allSel()} onChange={(e) => toggleAll(e.currentTarget.checked)} />
+          <span class="min-w-[4rem] text-zinc-500">{n() > 0 ? t("container.list.selected", { n: n() }) : t("container.list.selectAll")}</span>
+        </ToolGroup>
 
         <Show when={hasRole("operator")}>
-          <span class="text-zinc-400">│</span>
-          <Btn title={t("container.list.startSelected")} disabled={n() === 0} onClick={() => void bulk("start")}>▶ {t("common.action.start")}</Btn>
-          <Btn title={t("container.list.stopSelected")} disabled={n() === 0} onClick={() => void bulk("stop")}>■ {t("common.action.stop")}</Btn>
-          <Btn title={t("container.list.pauseSelected")} disabled={n() === 0} onClick={() => void bulk("pause")}>⏸ {t("common.action.pause")}</Btn>
-          <Btn title={t("container.list.deleteSelected")} danger disabled={n() === 0} onClick={() => void confirmBulkDelete()}>⊖ {t("common.action.delete")}</Btn>
+          <ToolGroup>
+            <Btn title={t("container.list.startSelected")} disabled={n() === 0} onClick={() => void bulk("start")}>▶ {t("common.action.start")}</Btn>
+            <Btn title={t("container.list.stopSelected")} disabled={n() === 0} onClick={() => void bulk("stop")}>■ {t("common.action.stop")}</Btn>
+            <Btn title={t("container.list.pauseSelected")} disabled={n() === 0} onClick={() => void bulk("pause")}>⏸ {t("common.action.pause")}</Btn>
+            <Btn title={t("container.list.deleteSelected")} danger disabled={n() === 0} onClick={() => void confirmBulkDelete()}>⊖ {t("common.action.delete")}</Btn>
+          </ToolGroup>
         </Show>
 
-        <span class="text-zinc-400">│</span>
-        <Btn title={t("container.list.runComposeSelected")} onClick={() => void bulkRun()}>
-          <span class="inline-flex items-center gap-1"><ComposeIcon size={14} /> Run/Compose</span>
-        </Btn>
+        <ToolGroup>
+          <Btn title={t("container.list.runComposeSelected")} onClick={() => void bulkRun()}>
+            <span class="inline-flex items-center gap-1"><ComposeIcon size={14} /> Run/Compose</span>
+          </Btn>
+        </ToolGroup>
 
         <Show when={hasRole("operator")}>
-          <span class="text-zinc-400">│</span>
-          <Btn title={n() > 0 ? t("container.list.checkSelected") : t("container.list.checkAll")} onClick={openCheck}>↻ {t("container.common.checkUpdates")}</Btn>
-          <Btn title={t("container.list.upgradeSelectedTitle")} disabled={n() === 0} onClick={openBulkUpgrade}>↑ {t("container.list.upgradeSelected")}</Btn>
+          <ToolGroup>
+            <Btn title={n() > 0 ? t("container.list.checkSelected") : t("container.list.checkAll")} onClick={openCheck}>↻ {t("container.common.checkUpdates")}</Btn>
+            <Btn title={t("container.list.upgradeSelectedTitle")} disabled={n() === 0} onClick={openBulkUpgrade}>↑ {t("container.list.upgradeSelected")}</Btn>
+          </ToolGroup>
         </Show>
-        <span class="text-zinc-400">│</span>
-        <FilterChips view={view} onChange={() => setSelected(new Set<string>())} />
-        <FilterMenu view={view} all="compose" onChange={() => setSelected(new Set<string>())} />
+        <ToolGroup>
+          <FilterChips view={view} onChange={() => setSelected(new Set<string>())} />
+          <FilterMenu view={view} all="compose" onChange={() => setSelected(new Set<string>())} />
+        </ToolGroup>
 
         <Show when={n() > 0}>
-          <button class="ml-auto text-zinc-400 hover:text-zinc-400" onClick={() => setSelected(new Set())}>
-            {t("common.action.clear")}
-          </button>
+          <ToolGroup end>
+            <button class="text-zinc-400 hover:text-zinc-400" onClick={() => setSelected(new Set())}>
+              {t("common.action.clear")}
+            </button>
+          </ToolGroup>
         </Show>
-      </div>
+      </Toolbar>
 
       <Show when={store.error()}>
         <p class="text-sm text-red-400">{store.error()}</p>
@@ -159,7 +167,7 @@ export const ContainerListPage: Component = () => {
 
       {/* ── List (div-simulated table, so rows can be reused elsewhere — e.g.
           ComposeListPage's expanded project section) ───────────────────────── */}
-      <div class="overflow-x-auto border border-zinc-800">
+      <ListFrame min="sm:min-w-[46rem]">
         <ContainerRowHeader view={view} />
         <div class="divide-y divide-zinc-800">
           <For each={view.visible()}>
@@ -185,7 +193,7 @@ export const ContainerListPage: Component = () => {
             {store.items().length === 0 ? t("container.list.empty") : t("common.state.noResults")}
           </div>
         </Show>
-      </div>
+      </ListFrame>
 
       {/* ── Run/Compose modal (per-row Compose button — single container only) ── */}
       <ViewCmdModal target={runTarget()} onClose={() => setRunTarget(null)} />

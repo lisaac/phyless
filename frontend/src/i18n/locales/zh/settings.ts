@@ -25,7 +25,8 @@ export default {
     use: "使用",
     namePlaceholder: "生产环境",
     hostLabel: "Docker API 地址",
-    hostPlaceholder: "留空使用本机 Docker，或 tcp://docker.example.com:2375、unix:///var/run/docker.sock",
+    hostPlaceholder: "tcp://docker.example.com:2375",
+    hostHelp: "留空使用本机 Docker；也支持 tcp://… 与 unix:///var/run/docker.sock",
     presets: "常用：",
     preset: {
       docker: "Docker",

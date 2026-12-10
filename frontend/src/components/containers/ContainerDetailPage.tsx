@@ -28,7 +28,7 @@ import { inspectToRunCmd, displayImage, upgradeImageRef } from "../../api/inspec
 import { hasRole } from "../../stores/auth";
 import { setTabLabel, removeTab } from "../../stores/tabs";
 import { KV, Sec } from "../shared/KV";
-import { Btn } from "../shared/ActionButton";
+import { Btn, Toolbar, ToolGroup } from "../shared/ActionButton";
 import { confirmAction } from "../shared/ConfirmModal";
 import { Tabs } from "../shared/Tabs";
 import { ContainerIcon } from "./ContainerIcon";
@@ -374,41 +374,45 @@ export const ContainerDetailPage: Component = () => {
         {/* Action strip — boxed the same way ComposeDetailPage's action row is
             (border + bg-zinc-900/60), for a consistent look across both. */}
         <Show when={hasRole("operator")}>
-          <div class="flex flex-wrap items-center gap-0.5 border border-zinc-800 bg-zinc-900/60 px-2 py-1.5">
-            <Show when={!running() && !paused()}>
-              <Btn loading={isP("start")} onClick={() => void act("start")}>▶ {t("common.action.start")}</Btn>
-            </Show>
-            <Show when={paused()}>
-              <Btn loading={isP("unpause")} onClick={() => void act("unpause")}>▶ {t("container.common.resume")}</Btn>
-            </Show>
-            <Show when={running()}>
-              <Btn loading={isP("stop")} onClick={() => void act("stop")}>■ {t("common.action.stop")}</Btn>
-              <Btn loading={isP("pause")} onClick={() => void act("pause")}>⏸ {t("common.action.pause")}</Btn>
-            </Show>
-            <Btn loading={isP("restart")} onClick={() => void act("restart")}>↺ {t("common.action.restart")}</Btn>
-            <Btn loading={isP("kill")} danger onClick={() => void act("kill")}>✕ {t("common.action.kill")}</Btn>
-            <span class="mx-0.5 text-zinc-600">│</span>
-            <Btn onClick={() => {
-              window.open(`/api/containers/${id()}/export?token=${encodeURIComponent(getToken() ?? "")}`, "_blank");
-            }}>↓ {t("container.detail.exportTar")}</Btn>
-            <Btn
-              accent={isUpgradable(update())}
-              title={isUpgradable(update()) ? t("container.detail.upgradeAvailable") : undefined}
-              onClick={() => setUpgradeTargets([{ id: id(), name: name(), imageId: inspect()?.Image, image: imageRef(), labels: cfg().Labels }])}
-            >↑ {t("common.action.upgrade")}</Btn>
-            {/* Compose-managed containers are updated through their project. */}
-            <Show when={!cfg().Labels?.[LABEL_PROJECT]}>
-              <Btn title={t("container.detail.autoUpdateTitle")} onClick={() => setAutoTarget(name())}>↻ {t("container.detail.autoUpdate")}</Btn>
-            </Show>
-            <Btn onClick={() => void openCmdModal()}>
-              <span class="inline-flex items-center gap-1"><ComposeIcon size={14} /> Run/Compose</span>
-            </Btn>
-            <Show when={running()}>
-              <Btn onClick={() => setConsoleTarget({ id: id(), name: name() })}>&gt;_ {t("container.common.console")}</Btn>
-            </Show>
-            <span class="mx-0.5 text-zinc-600">│</span>
-            <Btn danger loading={isP("delete")} onClick={() => void remove()}>⊖ {t("common.action.remove")}</Btn>
-          </div>
+          <Toolbar tight class="border border-zinc-800 bg-zinc-900/60 px-2 py-1.5">
+            <ToolGroup>
+              <Show when={!running() && !paused()}>
+                <Btn loading={isP("start")} onClick={() => void act("start")}>▶ {t("common.action.start")}</Btn>
+              </Show>
+              <Show when={paused()}>
+                <Btn loading={isP("unpause")} onClick={() => void act("unpause")}>▶ {t("container.common.resume")}</Btn>
+              </Show>
+              <Show when={running()}>
+                <Btn loading={isP("stop")} onClick={() => void act("stop")}>■ {t("common.action.stop")}</Btn>
+                <Btn loading={isP("pause")} onClick={() => void act("pause")}>⏸ {t("common.action.pause")}</Btn>
+              </Show>
+              <Btn loading={isP("restart")} onClick={() => void act("restart")}>↺ {t("common.action.restart")}</Btn>
+              <Btn loading={isP("kill")} danger onClick={() => void act("kill")}>✕ {t("common.action.kill")}</Btn>
+            </ToolGroup>
+            <ToolGroup>
+              <Btn onClick={() => {
+                window.open(`/api/containers/${id()}/export?token=${encodeURIComponent(getToken() ?? "")}`, "_blank");
+              }}>↓ {t("container.detail.exportTar")}</Btn>
+              <Btn
+                accent={isUpgradable(update())}
+                title={isUpgradable(update()) ? t("container.detail.upgradeAvailable") : undefined}
+                onClick={() => setUpgradeTargets([{ id: id(), name: name(), imageId: inspect()?.Image, image: imageRef(), labels: cfg().Labels }])}
+              >↑ {t("common.action.upgrade")}</Btn>
+              {/* Compose-managed containers are updated through their project. */}
+              <Show when={!cfg().Labels?.[LABEL_PROJECT]}>
+                <Btn title={t("container.detail.autoUpdateTitle")} onClick={() => setAutoTarget(name())}>↻ {t("container.detail.autoUpdate")}</Btn>
+              </Show>
+              <Btn onClick={() => void openCmdModal()}>
+                <span class="inline-flex items-center gap-1"><ComposeIcon size={14} /> Run/Compose</span>
+              </Btn>
+              <Show when={running()}>
+                <Btn onClick={() => setConsoleTarget({ id: id(), name: name() })}>&gt;_ {t("container.common.console")}</Btn>
+              </Show>
+            </ToolGroup>
+            <ToolGroup>
+              <Btn danger loading={isP("delete")} onClick={() => void remove()}>⊖ {t("common.action.remove")}</Btn>
+            </ToolGroup>
+          </Toolbar>
         </Show>
       </Show>
 
