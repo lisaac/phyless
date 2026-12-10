@@ -1,5 +1,6 @@
 import { get, getToken, request } from "./client";
-import { enqueue, queued } from "../stores/taskQueue";
+import { enqueue, queued, taskError } from "../stores/taskQueue";
+import { t } from "../i18n";
 import type { FileEntry, FileListing } from "../types";
 import type { ChmodBody } from "../components/shared/PermissionModal";
 import type { TarMeta } from "./dockerTar";
@@ -52,11 +53,11 @@ export function fileSource(kind: FileSourceKind, id: string, opts: { stopped?: b
     // Tar stream of a file/dir — also what the read-only viewer opens files through.
     downloadUrl: (sub: string) => url("/download", `path=${e(sub)}&token=${e(getToken() ?? "")}`),
     upload: !writable ? undefined : async (dir: string, file: File) => {
-      const t = await enqueue(viaArchive
-        ? { title: `上传 ${file.name}`, url: url("/upload", `path=${e(dir)}&name=${e(file.name)}`), file, key }
+      const task = await enqueue(viaArchive
+        ? { title: () => t("task.files.upload", { name: file.name }), url: url("/upload", `path=${e(dir)}&name=${e(file.name)}`), file, key }
         // An upload replaces the file deliberately: skip the editor's format check.
-        : { title: `上传 ${file.name}`, url: withForce(url("/content", `path=${e(joinName(dir, file.name))}`), true), method: "PUT", file, key }).done;
-      if (t.status !== "done") throw new Error(t.error);
+        : { title: () => t("task.files.upload", { name: file.name }), url: withForce(url("/content", `path=${e(joinName(dir, file.name))}`), true), method: "PUT", file, key }).done;
+      if (task.status !== "done") throw taskError(task);
     },
     // The text editor's save: overwrite one file. Through the archive API the
     // original mode/owner ride along, or the tar entry would reset it to root 0644.
@@ -67,24 +68,24 @@ export function fileSource(kind: FileSourceKind, id: string, opts: { stopped?: b
       const dir = path.slice(0, slash) || "/", name = path.slice(slash + 1);
       const keep = meta ? `&mode=${meta.mode.toString(8)}&uid=${meta.uid}&gid=${meta.gid}` : "";
       return saveGuarded(async (force) => {
-        const t = await enqueue(viaArchive
-          ? { title: `保存 ${path}`, url: url("/upload", `path=${e(dir)}&name=${e(name)}${keep}`), file: new File([text], name), key }
-          : { title: `保存 ${path}`, url: withForce(url("/content", `path=${e(path)}`), force), method: "PUT", file: new File([text], name), key }).done;
-        if (t.status !== "done") throw new Error(t.error);
+        const task = await enqueue(viaArchive
+          ? { title: () => t("task.files.save", { path }), url: url("/upload", `path=${e(dir)}&name=${e(name)}${keep}`), file: new File([text], name), key }
+          : { title: () => t("task.files.save", { path }), url: withForce(url("/content", `path=${e(path)}`), force), method: "PUT", file: new File([text], name), key }).done;
+        if (task.status !== "done") throw taskError(task);
       });
     },
     // Creating is a PUT with empty content — same endpoint the editors save through.
     create: kind === "compose" || kind === "config"
-      ? async (path: string) => { await queued(`新建 ${path}`, "PUT", withForce(url("/content", `path=${e(path)}`), true), "", { key }); }
+      ? async (path: string) => { await queued(() => t("task.files.create", { path }), "PUT", withForce(url("/content", `path=${e(path)}`), true), "", { key }); }
       : undefined,
     remove: !writable ? undefined : async (path: string) => {
-      await queued(`删除 ${path}`, "DELETE", url("", `path=${e(path)}`), undefined, { key });
+      await queued(() => t("task.files.delete", { path }), "DELETE", url("", `path=${e(path)}`), undefined, { key });
     },
     rename: !writable ? undefined : async (oldPath: string, newPath: string) => {
-      await queued(`重命名 ${oldPath}`, "POST", url("/rename"), { old_path: oldPath, new_path: newPath }, { key });
+      await queued(() => t("task.files.rename", { path: oldPath }), "POST", url("/rename"), { old_path: oldPath, new_path: newPath }, { key });
     },
     chmod: !writable ? undefined : async (body: ChmodBody) => {
-      await queued(`修改权限 ${body.path}`, "POST", url("/chmod"), body, { key });
+      await queued(() => t("task.files.chmod", { path: body.path }), "POST", url("/chmod"), body, { key });
     },
     // Writes reach only entries inside a mount (FileEntry.mount).
     mountsOnly: kind === "container" && !!opts.stopped,

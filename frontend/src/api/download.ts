@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js";
 import { backendFetch, getToken, readSignal, setToken } from "./client";
-import { fmt } from "../i18n";
+import { apiErrorFrom } from "./coded";
+import { errorText, fmt, t } from "../i18n";
 
 export const DOWNLOAD_FALLBACK_LIMIT = 64 * 1024 * 1024;
 
@@ -81,7 +82,7 @@ export async function streamDownload(
     }
     if (!res.ok) {
       const message = await readResponsePrefix(res);
-      throw new Error(message || res.statusText || `下载失败 (${res.status})`);
+      throw apiErrorFrom(res.status, message, res.statusText || t("task.download.failed", { status: res.status }));
     }
     reader = res.body?.getReader();
     if (!reader) throw new Error("empty response");
@@ -90,7 +91,7 @@ export async function streamDownload(
     let total = 0;
     const declared = Number(res.headers.get("Content-Length"));
     if (!writable && Number.isFinite(declared) && declared > DOWNLOAD_FALLBACK_LIMIT) {
-      throw new Error(`文件超过浏览器回退下载上限 ${fmt.bytes(DOWNLOAD_FALLBACK_LIMIT)}`);
+      throw new Error(t("task.download.tooLarge", { limit: fmt.bytes(DOWNLOAD_FALLBACK_LIMIT) }));
     }
     for (;;) {
       const { done, value } = await reader.read();
@@ -98,7 +99,7 @@ export async function streamDownload(
       total += value.length;
       if (writable) await writable.write(value);
       else {
-        if (total > DOWNLOAD_FALLBACK_LIMIT) throw new Error(`文件超过浏览器回退下载上限 ${fmt.bytes(DOWNLOAD_FALLBACK_LIMIT)}`);
+        if (total > DOWNLOAD_FALLBACK_LIMIT) throw new Error(t("task.download.tooLarge", { limit: fmt.bytes(DOWNLOAD_FALLBACK_LIMIT) }));
         chunks.push(value);
       }
       onProgress(total);
@@ -155,7 +156,7 @@ export function createDownloadTask() {
       await streamDownload(url, filename, (bytes) => setState((s) => ({ ...s, bytes })), c.signal);
       if (gen === generation) setState((s) => ({ ...s, done: true }));
     } catch (e) {
-      if (gen === generation) setState((s) => ({ ...s, done: true, error: (e as Error).message }));
+      if (gen === generation) setState((s) => ({ ...s, done: true, error: errorText(e) }));
     } finally {
       if (controller === c) controller = undefined;
     }

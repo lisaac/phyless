@@ -1,9 +1,11 @@
 import { createSignal } from "solid-js";
 import { get, imageInspectUrl, request } from "../api/client";
+import { coded } from "../api/coded";
 import { resolveImage, matchesRemote, remoteDigests, credsFor, type Creds, type RegistryCreds, type RemoteDigests } from "../api/registryPull";
 import { upgradeImageRef, imagePlatform, envDifferingFromImage, isLocalSource, type EnvCandidate } from "../api/inspect";
 import type { ImageSource } from "../types";
 import type { BrowserPullCallbacks } from "./browserPull";
+import { codeText, errorText, t } from "../i18n";
 
 // "Is there a newer image?" results, keyed by container id. Server mode asks
 // POST /api/containers/check-updates (same network path as a pull with the
@@ -18,6 +20,9 @@ export interface UpdateCheck {
   local_id: string;
   remote_id?: string;
   error?: string;
+  // Code/params of error when phyless authored it (server results, local rules).
+  error_code?: string;
+  error_params?: Record<string, string>;
   checkedAt: number;
 }
 
@@ -53,9 +58,23 @@ export function updateCheckFor(id: string, imageId?: string): UpdateCheck | unde
 
 export const isUpgradable = (c?: UpdateCheck) => c?.status === "update" || c?.status === "local-newer";
 
-export const UPDATE_LABEL: Record<UpdateStatus, string> = {
-  update: "可升级", "local-newer": "待重建", latest: "已是最新", unsupported: "不支持", error: "检查失败",
-};
+const UPDATE_LABEL_KEY = {
+  update: "task.update.label.update",
+  "local-newer": "task.update.label.localNewer",
+  latest: "task.update.label.latest",
+  unsupported: "task.update.label.unsupported",
+  error: "task.update.label.error",
+} as const satisfies Record<UpdateStatus, string>;
+
+/** Label of a check status in the current locale. */
+export const updateLabelText = (s: UpdateStatus): string => t(UPDATE_LABEL_KEY[s]);
+
+/** Why a check failed or was unsupported, in the current locale. */
+export const updateCheckError = (c: UpdateCheck): string => codeText(c.error_code, c.error_params, c.error ?? "");
+
+/** @deprecated use updateLabelText; getters keep old readers locale-aware. */
+export const UPDATE_LABEL = Object.defineProperties({} as Record<UpdateStatus, string>,
+  Object.fromEntries((Object.keys(UPDATE_LABEL_KEY) as UpdateStatus[]).map((s) => [s, { get: () => updateLabelText(s), enumerable: true }])));
 
 // Earlier phyless upgrades copied the whole Config, including the previous
 // image's ENV, into the replacement. On such a container (marked by the pin
@@ -84,11 +103,14 @@ export interface UpdateCheckParams {
 
 type Inspect = { Id?: string; Image?: string; Config?: { Image?: string; Labels?: Record<string, string> }; ImageSource?: ImageSource };
 
-// The server's wording for an image it never checks against a registry.
-const LOCAL_SOURCE_REASON: Record<string, string> = {
-  build: "本地构建的镜像（phyless build），不从 registry 检查",
-  local: "本地镜像（无 registry 来源），不从 registry 检查",
-};
+// The server's code for an image it never checks against a registry.
+const LOCAL_SOURCE_CODE = { build: "image.update_build_source", local: "image.update_local_source" } as const;
+
+// Sets a backend-coded reason (the same codes the server check uses).
+function setCoded(r: Omit<UpdateCheck, "checkedAt">, code: "image.update_not_tag_ref" | (typeof LOCAL_SOURCE_CODE)[keyof typeof LOCAL_SOURCE_CODE]) {
+  r.error_code = code;
+  r.error = t(`errors.${code}`);
+}
 type ImageInfo = { Id?: string; Os?: string; Architecture?: string; Variant?: string; RepoDigests?: string[] };
 
 export interface UpdateCheckDeps {
@@ -112,13 +134,18 @@ const tagRef = (ref: string) => !!ref && !ref.startsWith("sha256:") && !ref.incl
 
 
 export async function runUpdateCheck(p: UpdateCheckParams, cb: BrowserPullCallbacks, deps: UpdateCheckDeps = defaultUpdateCheckDeps): Promise<void> {
-  const aborted = () => { if (cb.signal.aborted) throw new Error("已取消"); };
+  const aborted = () => { if (cb.signal.aborted) throw new Error(t("common.state.cancelled")); };
   let results: Omit<UpdateCheck, "checkedAt">[];
   if (p.mode === "server") {
-    cb.note(`服务端检查 ${p.ids.length} 个容器…`);
-    results = await deps.post({ ids: p.ids, ...p.pullOptions }, cb.signal);
+    cb.note(() => t("task.update.serverChecking", { n: p.ids.length }));
+    // Keep the code/params only when well-formed.
+    results = (await deps.post({ ids: p.ids, ...p.pullOptions }, cb.signal)).map((r) => {
+      const { error_code, error_params, ...rest } = r;
+      const c = coded(error_code, error_params);
+      return c.code ? { ...rest, error_code: c.code, error_params: { ...c.params } } : rest;
+    });
   } else {
-    if (!p.workerUrl?.trim()) throw new Error("未配置前端代理地址（CF worker）");
+    if (!p.workerUrl?.trim()) throw new Error(t("task.update.noWorker"));
     results = [];
     const remotes = new Map<string, Promise<RemoteDigests>>();
     // Containers commonly share images and tags; inspect each once.
@@ -136,19 +163,22 @@ export async function runUpdateCheck(p: UpdateCheckParams, cb: BrowserPullCallba
         r.id = info.Id || id;
         r.local_id = info.Image ?? "";
         r.ref = upgradeImageRef(info);
-        if (!tagRef(r.ref) || r.ref === r.local_id) { r.status = "unsupported"; r.error = "镜像不是 registry tag 引用"; continue; }
+        if (!tagRef(r.ref) || r.ref === r.local_id) { r.status = "unsupported"; setCoded(r, "image.update_not_tag_ref"); continue; }
         const cur = await inspectImage(r.local_id);
-        if (!cur?.Id) throw new Error("无法读取容器当前镜像");
+        if (!cur?.Id) throw new Error(t("task.update.cannotReadImage"));
         const platform = imagePlatform(cur);
         const key = `${r.ref}|${platform}`;
-        cb.note(`检查 ${i + 1}/${p.ids.length}：${r.ref}`);
+        {
+          const ref = r.ref, n = i + 1;
+          cb.note(() => t("task.update.checking", { i: n, n: p.ids.length, ref }));
+        }
         const tag = await inspectImage(r.ref);
         const tagMoved = !!tag?.Id && tag.Id !== r.local_id;
         // Same rule as the server: a local or phyless-built image is never
         // compared with (or fetched from) a registry.
         if (isLocalSource(info.ImageSource)) {
           if (tagMoved) r.status = "local-newer";
-          else { r.status = "unsupported"; r.error = LOCAL_SOURCE_REASON[info.ImageSource!]; }
+          else { r.status = "unsupported"; setCoded(r, LOCAL_SOURCE_CODE[info.ImageSource as keyof typeof LOCAL_SOURCE_CODE]); }
           continue;
         }
         let remote: RemoteDigests;
@@ -165,12 +195,15 @@ export async function runUpdateCheck(p: UpdateCheckParams, cb: BrowserPullCallba
       } catch (e) {
         aborted();
         r.status = "error";
-        r.error = e instanceof Error ? e.message : String(e);
+        r.error = errorText(e);
+        const c = coded((e as { code?: unknown })?.code, (e as { params?: unknown })?.params);
+        if (c.code) { r.error = e instanceof Error ? e.message : r.error; r.error_code = c.code; r.error_params = { ...c.params }; }
       }
     }
   }
   aborted();
   recordChecks(results);
   const n = (s: UpdateStatus) => results.filter((r) => r.status === s).length;
-  cb.note(`可升级 ${n("update") + n("local-newer")} · 已是最新 ${n("latest")} · 不支持 ${n("unsupported")} · 失败 ${n("error")}`);
+  const counts = { update: n("update") + n("local-newer"), latest: n("latest"), unsupported: n("unsupported"), error: n("error") };
+  cb.note(() => t("task.update.summary", counts));
 }

@@ -50,8 +50,8 @@ describe("registry response errors", () => {
   it("keeps rate-limit and not-found details actionable", async () => {
     const limited = await registryResponseError(new Response(JSON.stringify({ errors: [{ message: "too many requests" }] }), {
       status: 429, headers: { "Retry-After": "30" },
-    }), "镜像仓库请求");
-    const missing = await registryResponseError(new Response(JSON.stringify({ error: "manifest unknown" }), { status: 404 }), "镜像仓库请求");
+    }), "request");
+    const missing = await registryResponseError(new Response(JSON.stringify({ error: "manifest unknown" }), { status: 404 }), "request");
 
     expect(limited.message).toContain("429");
     expect(limited.message).toContain("30 秒后重试");

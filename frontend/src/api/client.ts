@@ -1,4 +1,7 @@
 import { BACKEND_DOWN, toast } from "../components/shared/Toast";
+import { ApiError, apiErrorFrom } from "./coded";
+
+export { ApiError, apiErrorFrom, coded, codedError, codedMsg, type Coded } from "./coded";
 
 const TOKEN_KEY = "phyless_token";
 let readController = new AbortController();
@@ -31,14 +34,6 @@ export function readSignal(signal?: AbortSignal): { signal: AbortSignal; dispose
   };
 }
 
-export class ApiError extends Error {
-  status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-    this.name = "ApiError";
-  }
-}
 
 // fetch() rejects with a browser-specific TypeError ("NetworkError when
 // attempting to fetch resource.", "Failed to fetch", "Load failed") when the
@@ -103,12 +98,7 @@ export async function request<T>(method: string, path: string, body?: unknown, s
     if (res.status === 401) throw new ApiError(401, "unauthorized");
     if (!res.ok) {
       const text = await res.text().catch(() => res.statusText);
-      let msg = text || res.statusText;
-      try {
-        const j = JSON.parse(text);
-        if (j?.error) msg = j.error;
-      } catch {}
-      throw new ApiError(res.status, msg);
+      throw apiErrorFrom(res.status, text, res.statusText);
     }
     onHeaders?.(res.headers);
     if (res.status === 204) return undefined as T;

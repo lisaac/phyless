@@ -1,6 +1,7 @@
 import { createPollingResource } from "./resource";
 import { SETTLED_EVENT, enqueue, queued } from "./taskQueue";
 import { REFRESH_EVENT } from "./refresh";
+import { codeText, t } from "../i18n";
 
 // Scheduled update policies (backend/internal/api/autoupdate.go). The server
 // runs them; the browser only edits and shows them, so there is no polling:
@@ -24,6 +25,9 @@ export interface AutoUpdatePolicy {
   last_run_at?: string;
   last_status?: "running" | "latest" | "available" | "updated" | "handed-off" | "skipped" | "missing" | "interrupted" | "error";
   last_error?: string;
+  // Code/params of last_error when phyless authored it (docs/i18n.md).
+  last_error_code?: string;
+  last_error_params?: Record<string, string>;
   last_log?: string[];
   /** Set while runs find the target gone; the policy is never deleted for it. */
   missing_since?: string;
@@ -54,13 +58,16 @@ export function autoUpdateFor(kind: AutoUpdateKind, target: string | undefined):
 }
 
 export const saveAutoUpdate = (p: Omit<AutoUpdatePolicy, "id"> & { id?: string }) =>
-  queued(`自动升级设置 — ${p.target}`, "PUT", "/api/auto-updates", p);
+  queued(() => t("task.autoUpdate.save", { target: p.target }), "PUT", "/api/auto-updates", p);
 
 export const deleteAutoUpdate = (p: AutoUpdatePolicy) =>
-  queued(`删除自动升级 — ${p.target}`, "DELETE", `/api/auto-updates/${encodeURIComponent(p.id)}`);
+  queued(() => t("task.autoUpdate.delete", { target: p.target }), "DELETE", `/api/auto-updates/${encodeURIComponent(p.id)}`);
 
 export const runAutoUpdate = (p: AutoUpdatePolicy) =>
-  enqueue({ title: `自动升级（立即执行）— ${p.target}`, url: `/api/auto-updates/${encodeURIComponent(p.id)}/run`, key: `auto-update:${p.id}` });
+  enqueue({ title: () => t("task.autoUpdate.run", { target: p.target }), url: `/api/auto-updates/${encodeURIComponent(p.id)}/run`, key: `auto-update:${p.id}` });
+
+/** last_error in the current locale. */
+export const lastErrorText = (p: AutoUpdatePolicy): string => codeText(p.last_error_code, p.last_error_params, p.last_error ?? "");
 
 export const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 

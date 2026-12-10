@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { streamPost } from "../stores/browserPull";
 import { awaitRestart } from "./selfRestart";
+import { text } from "../i18n";
 
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
@@ -28,7 +29,7 @@ describe("self restart handoff", () => {
       return new Response(body, { status: 200 });
     });
     const progress: string[] = [];
-    const done = streamPost("/api/containers/x/upgrade", { token: "t", onProgress: (m) => progress.push(m), signal: new AbortController().signal });
+    const done = streamPost("/api/containers/x/upgrade", { token: "t", onProgress: (m) => progress.push(text(m)), signal: new AbortController().signal });
     await vi.runAllTimersAsync();
     await done;
     expect(polls).toBe(3);
@@ -54,7 +55,7 @@ describe("self restart handoff", () => {
       return Response.json({ id: "abc" });
     });
     const notes: string[] = [];
-    const done = awaitRestart((m) => notes.push(m));
+    const done = awaitRestart((m) => notes.push(text(m)));
     await vi.runAllTimersAsync();
     await done;
     expect(polls).toBe(3);
@@ -75,7 +76,7 @@ describe("self restart handoff", () => {
       return new Response('{"stream":"handoff","helper":true,"stops":true}\n', { status: 200 });
     });
     const progress: string[] = [];
-    const done = streamPost("/api/compose/stop?id=x", { token: "t", onProgress: (m) => progress.push(m), signal: new AbortController().signal });
+    const done = streamPost("/api/compose/stop?id=x", { token: "t", onProgress: (m) => progress.push(text(m)), signal: new AbortController().signal });
     await vi.runAllTimersAsync();
     await done;
     expect(progress.at(-1)).toBe("phyless 已停止，连接已断开；需在主机上手动启动");

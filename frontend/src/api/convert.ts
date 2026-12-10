@@ -1,6 +1,7 @@
 import composerize from "composerize";
 import decomposerize from "decomposerize";
 import YAML from "yaml";
+import { t } from "../i18n";
 
 export function runToCompose(cmd: string): string {
   const trimmed = cmd.trim();
@@ -101,30 +102,30 @@ export function mergeComposeYamls(yamls: string[]): string {
   const volumes: Record<string, unknown> = {};
   for (const yaml of yamls) {
     let parsed: unknown;
-    try { parsed = YAML.parse(yaml); } catch (e) { throw new Error(`无效 Compose YAML: ${(e as Error).message}`); }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("无效 Compose 文档");
+    try { parsed = YAML.parse(yaml); } catch (e) { throw new Error(t("task.convert.invalidYaml", { detail: (e as Error).message })); }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(t("task.convert.invalidDoc"));
     const doc = parsed as Record<string, unknown>;
     const docServices = doc.services;
     if (!docServices || typeof docServices !== "object" || Array.isArray(docServices)) {
-      throw new Error("Compose 文档缺少有效 services");
+      throw new Error(t("task.convert.noValidServices"));
     }
     for (const [name, service] of Object.entries(docServices as Record<string, unknown>)) {
-      if (!service || typeof service !== "object" || Array.isArray(service)) throw new Error(`服务 ${name} 无效`);
-      if (name in services) throw new Error(`服务重名: ${name}`);
+      if (!service || typeof service !== "object" || Array.isArray(service)) throw new Error(t("task.convert.invalidService", { name }));
+      if (name in services) throw new Error(t("task.convert.duplicateService", { name }));
       services[name] = service;
     }
     const docNetworks = doc.networks;
     if (docNetworks !== undefined) {
-      if (!docNetworks || typeof docNetworks !== "object" || Array.isArray(docNetworks)) throw new Error("networks 无效");
+      if (!docNetworks || typeof docNetworks !== "object" || Array.isArray(docNetworks)) throw new Error(t("task.convert.invalidNetworks"));
       Object.assign(networks, docNetworks);
     }
     const docVolumes = doc.volumes;
     if (docVolumes !== undefined) {
-      if (!docVolumes || typeof docVolumes !== "object" || Array.isArray(docVolumes)) throw new Error("volumes 无效");
+      if (!docVolumes || typeof docVolumes !== "object" || Array.isArray(docVolumes)) throw new Error(t("task.convert.invalidVolumes"));
       Object.assign(volumes, docVolumes);
     }
   }
-  if (Object.keys(services).length === 0) throw new Error("Compose 文档没有 services");
+  if (Object.keys(services).length === 0) throw new Error(t("task.convert.noServices"));
   const out: Record<string, unknown> = { services };
   if (Object.keys(networks).length > 0) out.networks = networks;
   if (Object.keys(volumes).length > 0) out.volumes = volumes;
@@ -143,13 +144,13 @@ export function splitRunCmds(text: string): string[] {
 
 export function cliToCompose(text: string): string {
   const cmds = splitRunCmds(text);
-  if (cmds.length === 0) throw new Error("未找到 docker run 命令");
+  if (cmds.length === 0) throw new Error(t("task.convert.noRunCmd"));
   return mergeComposeYamls(cmds.map(runToCompose));
 }
 
 export function composeToCli(yaml: string): string {
   const cmds = composeToRuns(yaml);
-  if (cmds.length === 0) throw new Error("未找到 services");
+  if (cmds.length === 0) throw new Error(t("task.convert.servicesNotFound"));
   // Multi-line per command for readability. splitRunCmds (the reverse
   // direction) already un-wraps "\\\n"-continued lines back to one line per
   // command before re-parsing, so this round-trips cleanly.

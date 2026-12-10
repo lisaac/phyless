@@ -7,6 +7,9 @@
 // (foreign) layers rejected. gzip/zstd/uncompressed layers all pass through
 // untouched — the daemon decompresses.
 
+import { codeText, t } from "../i18n";
+import { coded } from "./coded";
+
 const dec = new TextDecoder();
 
 const MAX_META = 16 << 20;
@@ -60,8 +63,8 @@ export interface ParsedRef {
 
 export function parseImageRef(ref: string): ParsedRef {
   const trimmed = ref.trim();
-  if (!trimmed) throw new Error("镜像引用为空");
-  if (trimmed.includes("@")) throw new Error("暂不支持 digest 引用（仅支持 tag）");
+  if (!trimmed) throw new Error(t("task.registry.refEmpty"));
+  if (trimmed.includes("@")) throw new Error(t("task.registry.digestUnsupported"));
 
   let remainder = trimmed;
   let host = "";
@@ -81,7 +84,7 @@ export function parseImageRef(ref: string): ParsedRef {
     repository = remainder.slice(0, colon);
     tag = remainder.slice(colon + 1);
   }
-  if (!repository) throw new Error("镜像引用无效");
+  if (!repository) throw new Error(t("task.registry.refInvalid"));
 
   const isHub = host === "" || host === "docker.io" || host === "index.docker.io" || host === "registry-1.docker.io";
   if (isHub) {
@@ -195,8 +198,7 @@ export async function proxiedGet(workerUrl: string, target: string, headers: Rec
     return await fetch(proxied(workerUrl, target), { headers, signal });
   } catch (error) {
     if (signal?.aborted) throw error;
-    const message = error instanceof Error && error.message ? `：${error.message}` : "";
-    throw new Error(`无法连接 CF Worker，请检查地址、CORS 和网络${message}`);
+    throw new Error(withDetail(t("task.registry.workerUnreachable"), error instanceof Error ? error.message : ""));
   }
 }
 
@@ -207,7 +209,11 @@ function responseErrorText(raw: string): string {
     const parsed: unknown = JSON.parse(text);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return text.slice(0, MAX_ERROR_TEXT);
     const body = parsed as Record<string, unknown>;
-    if (typeof body.error === "string" && body.error.trim()) return body.error.trim();
+    // phyless relays (server route) answer {error, code, params}.
+    if (typeof body.error === "string" && body.error.trim()) {
+      const c = coded(body.code, body.params);
+      return codeText(c.code, c.params, body.error.trim());
+    }
     if (typeof body.message === "string" && body.message.trim()) return body.message.trim();
     if (Array.isArray(body.errors)) {
       const messages = body.errors.map((item) => {
@@ -216,7 +222,7 @@ function responseErrorText(raw: string): string {
         const error = item as Record<string, unknown>;
         return typeof error.message === "string" ? error.message : typeof error.code === "string" ? error.code : "";
       }).filter(Boolean);
-      if (messages.length) return messages.join("；");
+      if (messages.length) return messages.join(t("task.sep.semicolon"));
     }
   } catch {
     // Plain-text registry errors are useful too.
@@ -224,17 +230,44 @@ function responseErrorText(raw: string): string {
   return text.slice(0, MAX_ERROR_TEXT);
 }
 
-export async function registryResponseError(resp: Response, action: string): Promise<Error> {
-  const detail = responseErrorText(await readBounded(resp, 64 * 1024).then((b) => new TextDecoder().decode(b)).catch(() => ""));
-  const suffix = detail ? `：${detail}` : "";
-  if (resp.status === 401) return new Error(`镜像仓库认证失败（401）${suffix}`);
-  if (resp.status === 404) return new Error(`镜像、标签或镜像层不存在（404）${suffix}`);
-  if (resp.status === 429) {
-    const retryAfter = resp.headers.get("Retry-After");
-    const retry = retryAfter && /^\d+$/.test(retryAfter) ? `，请 ${retryAfter} 秒后重试` : "，请稍后重试";
-    return new Error(`${action}过于频繁（429）${retry}${suffix}`);
+/** `message: detail`, or just the message when there is no detail. */
+export const withDetail = (message: string, detail: string) => detail ? t("task.withDetail", { message, detail }) : message;
+
+/** What a registry request was doing, named in its error. */
+export type RegistryAction = "request" | "token" | "layer" | "serverLogin" | "workerLogin" | "search" | "tags" | "inspect";
+
+const ACTION_KEY = {
+  request: "task.registry.action.request",
+  token: "task.registry.action.token",
+  layer: "task.registry.action.layer",
+  serverLogin: "task.registry.action.serverLogin",
+  workerLogin: "task.registry.action.workerLogin",
+  search: "task.registry.action.search",
+  tags: "task.registry.action.tags",
+  inspect: "task.registry.action.inspect",
+} as const satisfies Record<RegistryAction, string>;
+
+/** A failed registry response; callers branch on `status`, never on the text. */
+export class RegistryError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = "RegistryError";
   }
-  return new Error(`${action}失败（${resp.status}）${suffix}`);
+}
+
+export async function registryResponseError(resp: Response, action: RegistryAction): Promise<RegistryError> {
+  const detail = responseErrorText(await readBounded(resp, 64 * 1024).then((b) => new TextDecoder().decode(b)).catch(() => ""));
+  const what = t(ACTION_KEY[action]);
+  let message: string;
+  if (resp.status === 401) message = t("task.registry.authFailed");
+  else if (resp.status === 404) message = t("task.registry.notFound");
+  else if (resp.status === 429) {
+    const retryAfter = resp.headers.get("Retry-After");
+    message = retryAfter && /^\d+$/.test(retryAfter)
+      ? t("task.registry.tooManyRetryIn", { action: what, s: retryAfter })
+      : t("task.registry.tooMany", { action: what });
+  } else message = t("task.registry.failed", { action: what, status: resp.status });
+  return new RegistryError(withDetail(message, detail), resp.status);
 }
 
 export async function authorizedGet(
@@ -250,11 +283,11 @@ export async function authorizedGet(
   let resp = await proxiedGet(workerUrl, target, headers, signal);
   if (resp.status === 401) {
     const wa = resp.headers.get("WWW-Authenticate");
-    if (!wa) throw await registryResponseError(resp, "镜像仓库请求");
+    if (!wa) throw await registryResponseError(resp, "request");
     await resp.body?.cancel();
     const challenge = parseWWWAuthenticate(wa);
     if (challenge.scheme === "basic") {
-      if (!creds) throw new Error("该镜像需要登录凭据");
+      if (!creds) throw new Error(t("task.registry.credsRequired"));
       cache.header = "Basic " + btoa(`${creds.username}:${creds.secret}`);
     } else {
       cache.header = "Bearer " + (await fetchToken(workerUrl, challenge, creds, signal));
@@ -262,7 +295,7 @@ export async function authorizedGet(
     headers.Authorization = cache.header;
     resp = await proxiedGet(workerUrl, target, headers, signal);
   }
-  if (!resp.ok) throw await registryResponseError(resp, "镜像仓库请求");
+  if (!resp.ok) throw await registryResponseError(resp, "request");
   return resp;
 }
 
@@ -272,17 +305,17 @@ async function fetchToken(
   creds: Creds | undefined,
   signal?: AbortSignal,
 ): Promise<string> {
-  if (!challenge.realm) throw new Error("registry 认证信息不完整");
+  if (!challenge.realm) throw new Error(t("task.registry.authIncomplete"));
   const url = new URL(challenge.realm);
   if (challenge.service) url.searchParams.set("service", challenge.service);
   if (challenge.scope) url.searchParams.set("scope", challenge.scope);
   const headers: Record<string, string> = {};
   if (creds) headers.Authorization = "Basic " + btoa(`${creds.username}:${creds.secret}`);
   const resp = await proxiedGet(workerUrl, url.toString(), headers, signal);
-  if (!resp.ok) throw await registryResponseError(resp, "获取镜像仓库访问令牌");
+  if (!resp.ok) throw await registryResponseError(resp, "token");
   const body = JSON.parse(new TextDecoder().decode(await readBounded(resp, MAX_META))) as { token?: string; access_token?: string };
   const token = body.token || body.access_token;
-  if (!token) throw new Error("registry 未返回访问令牌");
+  if (!token) throw new Error(t("task.registry.noToken"));
   return token;
 }
 
@@ -293,7 +326,7 @@ async function fetchToken(
 export async function authHeaderFromChallenge(workerUrl: string, wwwAuthenticate: string, creds?: Creds, signal?: AbortSignal): Promise<string> {
   const challenge = parseWWWAuthenticate(wwwAuthenticate);
   if (challenge.scheme === "basic") {
-    if (!creds) throw new Error("该镜像需要登录凭据");
+    if (!creds) throw new Error(t("task.registry.credsRequired"));
     return "Basic " + btoa(`${creds.username}:${creds.secret}`);
   }
   return "Bearer " + (await fetchToken(workerUrl, challenge, creds, signal));
@@ -303,7 +336,7 @@ export async function readBounded(resp: Response, limit: number): Promise<Uint8A
   const len = resp.headers.get("Content-Length");
   if (len && Number(len) > limit) {
     await resp.body?.cancel();
-    throw new Error("registry 响应过大");
+    throw new Error(t("task.registry.tooLarge"));
   }
   if (!resp.body) return new Uint8Array();
   const reader = resp.body.getReader();
@@ -313,7 +346,7 @@ export async function readBounded(resp: Response, limit: number): Promise<Uint8A
     for (;;) {
       const { value, done } = await reader.read();
       if (done) return bytes.subarray(0, size);
-      if (size + value.byteLength > limit) throw new Error("registry 响应过大");
+      if (size + value.byteLength > limit) throw new Error(t("task.registry.tooLarge"));
       if (size + value.byteLength > bytes.length) {
         const grown = new Uint8Array(Math.min(limit, Math.max(4096, size + value.byteLength, bytes.length * 2)));
         grown.set(bytes);
@@ -419,10 +452,10 @@ export function selectPlatform(manifests: PlatformDesc[], want: { os: string; ar
 }
 
 export async function resolveImage(ref: string, platform: string, workerUrl: string, creds?: Creds, signal?: AbortSignal, exact = false): Promise<ResolvedImage> {
-  if (!workerUrl.trim()) throw new Error("未配置下载代理地址");
+  if (!workerUrl.trim()) throw new Error(t("task.registry.noWorker"));
   const parsed = parseImageRef(ref);
   const want = parsePlatform(platform);
-  if (want.os !== "linux") throw new Error("浏览器下载仅支持 Linux 镜像");
+  if (want.os !== "linux") throw new Error(t("task.registry.linuxOnly"));
 
   const cache: TokenCache = { header: null };
   const manifestUrl = `https://${parsed.registryHost}/v2/${parsed.repository}/manifests/${parsed.tag}`;
@@ -440,7 +473,7 @@ export async function resolveImage(ref: string, platform: string, workerUrl: str
   let chosen = want;
   if (isIndex(mediaType, doc)) {
     const pick = selectPlatform(doc.manifests || [], want, exact);
-    if (!pick) throw new Error(`镜像不包含目标平台 ${[want.os, want.architecture, want.variant].filter(Boolean).join("/")}`);
+    if (!pick) throw new Error(t("task.registry.noPlatform", { platform: [want.os, want.architecture, want.variant].filter(Boolean).join("/") }));
     // The tar's index records what was actually chosen (e.g. arm/v6 on a v7 daemon).
     chosen = { os: want.os, architecture: want.architecture, ...(pick.platform?.variant ? { variant: pick.platform.variant } : {}) };
     const byDigest = `https://${parsed.registryHost}/v2/${parsed.repository}/manifests/${pick.digest}`;
@@ -450,11 +483,11 @@ export async function resolveImage(ref: string, platform: string, workerUrl: str
     mediaType = doc.mediaType || (resp.headers.get("Content-Type") || "").split(";")[0].trim();
   }
 
-  if (!doc.config || !Array.isArray(doc.layers)) throw new Error("不支持的镜像 manifest");
-  if (doc.config.size > MAX_META) throw new Error("镜像 config 过大");
+  if (!doc.config || !Array.isArray(doc.layers)) throw new Error(t("task.registry.unsupportedManifest"));
+  if (doc.config.size > MAX_META) throw new Error(t("task.registry.configTooLarge"));
   for (const layer of doc.layers) {
-    if (isForeignLayer(layer.mediaType)) throw new Error(`不支持的镜像层类型：${layer.mediaType}`);
-    if (layer.size < 0) throw new Error("镜像层大小无效");
+    if (isForeignLayer(layer.mediaType)) throw new Error(t("task.registry.foreignLayer", { type: layer.mediaType }));
+    if (layer.size < 0) throw new Error(t("task.registry.badLayerSize"));
   }
 
   // Compute the manifest digest from the exact bytes we received rather than
@@ -466,8 +499,8 @@ export async function resolveImage(ref: string, platform: string, workerUrl: str
   const configResp = await authorizedGet(workerUrl, blobUrl(parsed.registryHost, parsed.repository, doc.config.digest), "*/*", creds, cache, signal);
   const configBytes = await readBounded(configResp, MAX_META);
   const cfg = JSON.parse(dec.decode(configBytes)) as { os?: string; architecture?: string; variant?: string };
-  if ((cfg.os || "") !== want.os) throw new Error("镜像 OS 与目标平台不符");
-  if ((cfg.architecture || "") !== want.architecture) throw new Error("镜像架构与目标平台不符");
+  if ((cfg.os || "") !== want.os) throw new Error(t("task.registry.osMismatch"));
+  if ((cfg.architecture || "") !== want.architecture) throw new Error(t("task.registry.archMismatch"));
 
   return {
     repoTag: parsed.displayRef,

@@ -1,6 +1,8 @@
 import { backendFetch, getToken, readSignal, setToken } from "./client";
+import { apiErrorFrom } from "./coded";
 import { readTarFirstFile, type TarMeta } from "./dockerTar";
 import { confirmAction } from "../components/shared/ConfirmModal";
+import { errorText, t } from "../i18n";
 
 // Extensions the CodeEditor/browser can render safely as text. Anything else
 // (images, archives, binaries…) gets a confirmation dialog first — the editor loads
@@ -45,7 +47,7 @@ async function authedGet(url: string, signal: AbortSignal): Promise<Response | n
     }
     return null;
   }
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw apiErrorFrom(res.status, await res.text().catch(() => ""), res.statusText);
   return res;
 }
 
@@ -87,13 +89,19 @@ export function decodeText(bytes: Uint8Array, size: number, truncated: boolean):
 
 // Shared "open anyway?" gate before showing a file that doesn't look like text.
 export async function confirmOpenText(path: string): Promise<boolean> {
-  return looksTextFile(path) || confirmAction(`${path.split("/").pop()} 看起来不是文本文件，仍要打开？`, { title: "打开非文本文件", confirmText: "继续打开" });
+  return looksTextFile(path) || confirmAction(t("task.textFile.notText", { name: path.split("/").pop() ?? path }), { title: t("task.textFile.notTextTitle"), confirmText: t("task.textFile.openAnyway") });
 }
 
 // Host-file writes (compose/config/fs) are format-checked server-side
-// (backend/internal/api/filevalidate.go) and rejected with this prefix. Same
-// text as fileValidationPrefix there.
+// (backend/internal/api/filevalidate.go) and rejected with a files.validation_*
+// code. The prefix (backend zh text, not UI text) is the fallback for a
+// code-less response from an older backend.
 const VALIDATION_PREFIX = "格式校验失败：";
+const isValidationError = (e: unknown) => {
+  const code = (e as { code?: unknown })?.code;
+  if (typeof code === "string") return code.startsWith("files.validation_");
+  return ((e as Error)?.message ?? "").includes(VALIDATION_PREFIX);
+};
 
 export const withForce = (url: string, force: boolean) =>
   force ? `${url}${url.includes("?") ? "&" : "?"}force=1` : url;
@@ -107,10 +115,9 @@ export async function saveGuarded(save: (force: boolean) => Promise<void>): Prom
     await save(false);
     return true;
   } catch (e) {
-    const msg = (e as Error)?.message ?? "";
-    if (!msg.includes(VALIDATION_PREFIX)) throw e;
-    const ok = await confirmAction(`${msg}\n\n按原样保存后，读取该文件的功能（如 Compose 启动）可能会失败。仍要保存？`, {
-      title: "格式校验未通过", confirmText: "仍要保存", danger: true,
+    if (!isValidationError(e)) throw e;
+    const ok = await confirmAction(t("task.textFile.invalidConfirm", { message: errorText(e) }), {
+      title: t("task.textFile.invalidTitle"), confirmText: t("task.textFile.saveAnyway"), danger: true,
     });
     if (!ok) return false;
     await save(true);

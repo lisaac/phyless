@@ -308,3 +308,51 @@ it("settles synchronous transport failures and allows subsequent tasks to run", 
   await expect(next.done).resolves.toMatchObject({ status: "done" });
   open.mockRestore();
 });
+
+describe("backend codes and locale switches", () => {
+  it("re-renders coded stream notes, coded errors and detail labels in the new locale", async () => {
+    const q = await load();
+    const { setLocale } = await import("../i18n");
+    const { id } = q.enqueue({ title: "up", url: "/api/compose/up", body: { name: "web" } });
+    const task = () => q.tasks.list.find((t) => t.id === id)!;
+    expect(task().details[0]).toMatchObject({ label: "名称", value: "web" });
+    FakeXHR.requests[0].finish([
+      '{"stream":"plain daemon line"}',
+      '{"stream":"✓ 完成","code":"compose.done"}',
+      '{"error":"Compose 项目 \\"web\\" 已有正在进行的操作","code":"compose.busy","params":{"name":"web"}}',
+    ].join("\n"));
+    expect(task().notes).toEqual(["plain daemon line", "✓ 完成"]);
+    expect(task().error).toBe("Compose 项目 \"web\" 已有正在进行的操作");
+    await setLocale("en");
+    expect(task().notes).toEqual(["plain daemon line", "✓ Done"]);
+    expect(task().error).toBe("Compose project \"web\" already has an operation in progress");
+    expect(task().details[0]).toMatchObject({ label: "Name", value: "web" });
+    // queued()-style rejection keeps the code for errorText().
+    expect(q.taskError(task())).toMatchObject({ code: "compose.busy", params: { name: "web" } });
+    await setLocale("zh");
+  });
+
+  it("an HTTP error body with a code rejects queued() with that code", async () => {
+    const q = await load();
+    const p = q.queued("x", "POST", "/x");
+    FakeXHR.requests[0].finish('{"error":"Compose 项目不存在","code":"compose.not_found"}', 404);
+    await expect(p).rejects.toMatchObject({ message: "Compose 项目不存在", code: "compose.not_found" });
+  });
+
+  it("restores history of older shapes and translates the reload interruption", async () => {
+    localStorage.setItem("phyless_tasks", JSON.stringify([
+      { id: "t1", status: "running", title: "a", createdAt: 1, notes: ["n", 5], details: [{ label: "x", value: "y" }, null] },
+      { id: "t2", status: "done", title: { bad: true }, createdAt: 2 },
+      null,
+    ]));
+    const q = await load();
+    const { setLocale } = await import("../i18n");
+    expect(q.tasks.list.map((t) => [t.id, t.status, t.error, t.notes, t.details.length, t.title])).toEqual([
+      ["t1", "interrupted", "页面刷新，任务已中断", ["n"], 1, "a"],
+      ["t2", "done", "", [], 0, ""],
+    ]);
+    await setLocale("en");
+    expect(q.tasks.list[0].error).toBe("Interrupted by a page reload");
+    await setLocale("zh");
+  });
+});

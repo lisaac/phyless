@@ -19,7 +19,7 @@ import audit from "./audit";
 import files from "./files";
 import pull from "./pull";
 import shared from "./shared";
-// TODO(P1): add `errors` from "./errors" (Record<ErrorCode, string>).
+import errors from "./errors";
 
 export default {
   common,
@@ -40,4 +40,5 @@ export default {
   files,
   pull,
   shared,
+  errors,
 } satisfies Shape<typeof zh>;

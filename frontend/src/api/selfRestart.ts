@@ -1,4 +1,8 @@
 import { get, getToken, quietBackendDown } from "./client";
+import { codedError, codedMsg } from "./coded";
+import { t, type Text } from "../i18n";
+
+type Msg = string | Text;
 
 // Operations that stop phyless's own container (self upgrade, compose
 // up/restart/stop/down of its project) run in a helper container. The stream
@@ -13,11 +17,16 @@ export const isHelperEvent = (evt: unknown) => !!evt && typeof evt === "object" 
 // project): an unreachable backend is then the outcome, not a restart.
 export const helperStops = (evt: unknown) => isHelperEvent(evt) && (evt as { stops?: unknown }).stops === true;
 
-interface HelperResult { state: "none" | "running" | "ok" | "failed"; error?: string; message?: string; }
+// self.Result: error/message are zh fallbacks; *_code/*_params translate them.
+interface HelperResult {
+  state: "none" | "running" | "ok" | "failed";
+  error?: string; error_code?: string; error_params?: Record<string, string>;
+  message?: string; message_code?: string; message_params?: Record<string, string>;
+}
 
 const POLL_MS = 2000;
 const TIMEOUT_MS = 10 * 60 * 1000;
-export const STOPPED_NOTE = "phyless 已停止，连接已断开；需在主机上手动启动";
+export const STOPPED_NOTE: Text = () => t("task.self.stopped");
 
 type Step = "wait" | "reload" | "stay";
 
@@ -26,8 +35,8 @@ type Step = "wait" | "reload" | "stay";
 const reachable = (r: Response | undefined): r is Response =>
   !!r && r.status < 500 && (r.headers.get("Content-Type") ?? "").includes("application/json");
 
-export async function awaitHelper(note: (m: string) => void, signal?: AbortSignal, stops = false): Promise<void> {
-  return poll("/api/system/helper", stops ? "等待 helper 完成…" : "等待 helper 完成并重启 phyless…", note, signal, async (r) => {
+export async function awaitHelper(note: (m: Msg) => void, signal?: AbortSignal, stops = false): Promise<void> {
+  return poll("/api/system/helper", stops ? () => t("task.self.waitHelper") : () => t("task.self.waitHelperRestart"), note, signal, async (r) => {
     if (!reachable(r)) {
       if (!stops) return "wait";
       note(STOPPED_NOTE);
@@ -36,17 +45,17 @@ export async function awaitHelper(note: (m: string) => void, signal?: AbortSigna
     let res: HelperResult;
     try { res = await r.json(); } catch { return "wait"; }
     if (res.state === "running" || !r.ok) return "wait";
-    if (res.state === "failed") throw new Error(res.error || "helper 操作失败");
-    if (res.state === "none") throw new Error("未找到 helper 操作结果");
-    if (res.message) note(res.message);
+    if (res.state === "failed") throw codedError(res.error || t("task.self.helperFailed"), res.error_code, res.error_params);
+    if (res.state === "none") throw new Error(t("task.self.noResult"));
+    if (res.message) note(codedMsg(res.message_code, res.message_params, res.message));
     return "reload";
   });
 }
 
 // awaitRestart follows a restart Docker performs on phyless's own container
 // (atomic on the daemon side): wait until the backend answers again.
-export async function awaitRestart(note: (m: string) => void, signal?: AbortSignal): Promise<void> {
-  return poll("/api/system/self", "等待 phyless 重启…", note, signal, async (r) => reachable(r) ? "reload" : "wait");
+export async function awaitRestart(note: (m: Msg) => void, signal?: AbortSignal): Promise<void> {
+  return poll("/api/system/self", () => t("task.self.waitRestart"), note, signal, async (r) => reachable(r) ? "reload" : "wait");
 }
 
 // selfContainerId is phyless's own container ID, "" when it runs bare.
@@ -57,7 +66,7 @@ export async function selfContainerId(): Promise<string> {
 // poll GETs path every POLL_MS, quietly through the outage, until step says
 // otherwise; "reload" then loads the page fresh, as the restarted backend may
 // serve a newer UI.
-async function poll(path: string, waitingNote: string, note: (m: string) => void, signal: AbortSignal | undefined, step: (r: Response | undefined) => Promise<Step>): Promise<void> {
+async function poll(path: string, waitingNote: Text, note: (m: Msg) => void, signal: AbortSignal | undefined, step: (r: Response | undefined) => Promise<Step>): Promise<void> {
   quietBackendDown(true);
   let waiting = false;
   try {
@@ -76,7 +85,7 @@ async function poll(path: string, waitingNote: string, note: (m: string) => void
       if (!waiting) { note(waitingNote); waiting = true; }
       await new Promise((res) => setTimeout(res, POLL_MS));
     }
-    throw new Error("等待 phyless 重启超时，请在主机上检查 phyless 与 phyless-helper 容器");
+    throw new Error(t("task.self.timeout"));
   } finally {
     quietBackendDown(false);
   }

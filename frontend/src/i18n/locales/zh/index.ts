@@ -17,7 +17,8 @@ import audit from "./audit";
 import files from "./files";
 import pull from "./pull";
 import shared from "./shared";
-// TODO(P1): add `errors` (zh error templates generated from Go) once generated/errorCodes.ts exists.
+// Backend error templates: zh comes from Go (generated), never duplicated here.
+import { ERROR_ZH as errors } from "../../generated/errorCodes";
 
 export default {
   common,
@@ -38,4 +39,5 @@ export default {
   files,
   pull,
   shared,
+  errors,
 } as const;

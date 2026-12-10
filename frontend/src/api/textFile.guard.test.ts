@@ -37,6 +37,17 @@ it("resolves false without forcing when the user declines", async () => {
   expect(save).toHaveBeenCalledTimes(1);
 });
 
+it("recognizes the rejection by its code, whatever the message says", async () => {
+  confirm.mockResolvedValue(true);
+  const coded = Object.assign(new Error("x"), { code: "files.validation_yaml", params: { detail: "line 3: bad" } });
+  const save = vi.fn().mockRejectedValueOnce(coded).mockResolvedValueOnce(undefined);
+  expect(await saveGuarded(save)).toBe(true);
+  expect(confirm.mock.calls[0][0]).toContain("格式校验失败：YAML line 3: bad");
+  // Another code never opens the gate, even with the zh prefix in its text.
+  const other = Object.assign(new Error("格式校验失败：x"), { code: "common.invalid_path" });
+  await expect(saveGuarded(vi.fn().mockRejectedValue(other))).rejects.toBe(other);
+});
+
 it("propagates unrelated errors without asking", async () => {
   const save = vi.fn().mockRejectedValue(new Error("permission denied"));
   await expect(saveGuarded(save)).rejects.toThrow("permission denied");

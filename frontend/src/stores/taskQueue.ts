@@ -1,12 +1,13 @@
-import { createSignal } from "solid-js";
+import { createEffect, createRoot, createSignal, on } from "solid-js";
 import { createStore, unwrap } from "solid-js/store";
 import { getToken, reportBackendDown, setToken } from "../api/client";
+import { apiErrorFrom, coded, codedMsg, type Coded } from "../api/coded";
 import { awaitHelper, awaitRestart, helperStops, isHelperEvent, STOPPED_NOTE } from "../api/selfRestart";
 import type { RegistryCreds } from "../api/registryPull";
 import { runBrowserPull, runBrowserPullCompose, runBrowserCreate, runBrowserUpgrade, runComposeUpdate, type BrowserPullCallbacks } from "./browserPull";
 import { runUpdateCheck } from "./updateCheck";
 import { toast } from "../components/shared/Toast";
-import { t as tr, text, type Text } from "../i18n";
+import { codeText, locale, t as tr, text, type Key, type Text } from "../i18n";
 
 // Global queue for every server-mutating request (pull/upgrade/compose/
 // start/stop/delete/upload/rename/…). Lives at module scope, not inside a
@@ -39,13 +40,15 @@ export interface TaskSpec {
   file?: File;
   key?: string;
   meta?: TaskMeta;
-  doneLink?: { href: string; label: string };
+  doneLink?: { href: string; label: string | Text };
   // Transient, never persisted (stripped in persist()): browser-pull registry
   // credentials must not be written to localStorage task history.
   secret?: { creds?: RegistryCreds };
 }
 
-export interface Task extends TaskSpec {
+export interface Task extends Omit<TaskSpec, "doneLink"> {
+  // label reads in the current locale (a getter over the spec's Text).
+  doneLink?: { href: string; label: string };
   id: string;
   status: TaskStatus;
   createdAt: number;
@@ -76,19 +79,67 @@ const MAX_ERROR = 4096;
 
 export const isActive = (s: TaskStatus) => s === "queued" || s === "running";
 
+// A message shown later: a Text thunk follows the locale (coded backend lines,
+// dictionary texts); a string is shown as is (daemon output).
+type Msg = string | Text;
+
+// Localizable sources of a task's notes and error. The store holds their
+// current-locale text (Task keeps plain strings for its readers); a locale
+// switch re-resolves them. In memory only: history keeps the text as shown.
+interface Sources { notes: Msg[]; error?: Msg; coded?: Coded }
+const sources = new Map<string, Sources>();
+const sourcesOf = (id: string) => {
+  let s = sources.get(id);
+  if (!s) sources.set(id, s = { notes: [] });
+  return s;
+};
+
+const strings = (v: unknown): string[] => Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+
 function load(): Task[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const list = JSON.parse(raw);
     if (!Array.isArray(list)) return [];
-    return list.map((t: Task) => isActive(t.status)
-      ? { ...t, status: "interrupted" as const, error: "页面刷新，任务已中断", finishedAt: t.finishedAt ?? Date.now() }
-      : t);
+    // History from older versions may lack fields or hold other shapes.
+    return list.filter((t) => t && typeof t === "object" && typeof t.id === "string").map((t: Task) => {
+      const task: Task = {
+        ...t,
+        title: typeof t.title === "string" ? t.title : "",
+        details: Array.isArray(t.details) ? t.details.filter((d) => d && typeof d.label === "string") : [],
+        layers: [],
+        notes: strings(t.notes),
+        uploadPct: null,
+        error: typeof t.error === "string" ? t.error : "",
+        doneLink: t.doneLink && typeof t.doneLink.href === "string" ? { href: t.doneLink.href, label: String(t.doneLink.label ?? "") } : undefined,
+      };
+      if (!isActive(task.status)) return task;
+      const interrupted: Text = () => tr("task.queue.interrupted");
+      sourcesOf(task.id).error = interrupted;
+      return { ...task, status: "interrupted" as const, error: interrupted(), finishedAt: task.finishedAt ?? Date.now() };
+    });
   } catch { return []; }
 }
 
 export const [tasks, setTasks] = createStore<{ list: Task[] }>({ list: load() });
+
+function relocalize() {
+  for (const [id, src] of sources) {
+    if (!find(id)) { sources.delete(id); continue; }
+    if (src.notes.some((n) => typeof n === "function")) setTasks("list", (x) => x.id === id, "notes", src.notes.map(noteText));
+    if (typeof src.error === "function") upd(id, { error: errorString(src.error) });
+  }
+}
+createRoot(() => createEffect(on(locale, relocalize, { defer: true })));
+
+const noteText = (m: Msg) => text(m).slice(0, MAX_ERROR);
+const errorString = (m: Msg) => text(m).slice(0, MAX_ERROR);
+
+/** The failure of a settled task as an Error, keeping its backend code for errorText(). */
+export function taskError(task: Task): Error {
+  return Object.assign(new Error(task.error || tr("common.error.taskFailed")), sources.get(task.id)?.coded);
+}
 export const runningCount = () => tasks.list.filter((t) => t.status === "running").length;
 // Known progress of one task (upload %, else summed layer bytes), null when
 // the backend reports none (plain JSON writes, pulls before layer sizes).
@@ -142,6 +193,7 @@ export function showTaskPanel(): void {
 }
 
 function persist() {
+  for (const id of sources.keys()) if (!find(id)) sources.delete(id);
   try {
     const stored = tasks.list.slice(-MAX_STORED).map((t) => ({
       ...unwrap(t), title: text(t.title), file: undefined, body: undefined, secret: undefined, result: undefined, meta: t.meta && JSON.parse(safeJSON(t.meta)), layers: [], notes: t.notes.slice(-MAX_STORED_NOTES),
@@ -161,50 +213,57 @@ const waiters = new Map<string, (t: Task) => void>();
 let nextId = Date.now();
 let suspendPump = false;
 
-const DETAIL_LABELS: Record<string, string> = {
-  image: "镜像", images: "镜像", ids: "镜像 ID", ref: "镜像引用", source: "来源",
-  name: "名称", tag: "标签", replace: "覆盖", platform: "平台", mode: "模式", force: "强制",
-  username: "用户名", role: "角色", driver: "驱动", subnet: "子网", gateway: "网关", parent: "父接口",
-  old_path: "原路径", new_path: "新路径", target_id: "目标容器", target_path: "目标路径", container: "容器",
-  base_dir: "项目目录", compose_file: "Compose 文件", env_file: "环境文件", pull_policy: "拉取策略",
-  proxy_url: "拉取代理", registry_id: "镜像仓库", registry_ids: "镜像仓库",
-  ca_pem: "CA 证书", cert_pem: "客户端证书", key_pem: "客户端私钥",
-  workerUrl: "下载代理", canBuild: "包含构建",
-  env_from_image: "改用镜像值的变量", envFromImage: "改用镜像值的变量",
-  cmd: "命令", entrypoint: "入口点", env: "环境变量", restart_policy: "重启策略", network_mode: "网络",
-  ports: "端口", binds: "挂载", hostname: "主机名", working_dir: "工作目录", user: "用户", dns: "DNS",
-  devices: "设备", tmpfs: "tmpfs", cap_add: "添加权能", cap_drop: "移除权能", privileged: "特权模式",
-  readonly_rootfs: "只读根文件系统", publish_all: "发布全部端口", interactive: "交互", tty: "TTY",
-  auto_remove: "退出后删除", init: "init 进程", no_healthcheck: "禁用健康检查",
-  memory: "内存限制", memory_swap: "内存+Swap", cpu_quota: "CPU 配额", cpu_period: "CPU 周期", cpu_shares: "CPU 权重",
-  sysctls: "Sysctls", labels: "容器标签", log_driver: "日志驱动", log_opts: "日志选项",
+// Request field → its label in task.detail.*.
+const DETAIL_LABELS: Record<string, Key> = {
+  image: "task.detail.image", images: "task.detail.image", ids: "task.detail.imageIds", ref: "task.detail.ref", source: "task.detail.source",
+  name: "task.detail.name", tag: "task.detail.tag", replace: "task.detail.replace", platform: "task.detail.platform", mode: "task.detail.mode", force: "task.detail.force",
+  username: "task.detail.username", role: "task.detail.role", driver: "task.detail.driver", subnet: "task.detail.subnet", gateway: "task.detail.gateway", parent: "task.detail.parent",
+  old_path: "task.detail.oldPath", new_path: "task.detail.newPath", target_id: "task.detail.targetContainer", target_path: "task.detail.targetPath", container: "task.detail.container",
+  base_dir: "task.detail.baseDir", compose_file: "task.detail.composeFile", env_file: "task.detail.envFile", pull_policy: "task.detail.pullPolicy",
+  proxy_url: "task.detail.proxyUrl", registry_id: "task.detail.registry", registry_ids: "task.detail.registry",
+  ca_pem: "task.detail.caPem", cert_pem: "task.detail.certPem", key_pem: "task.detail.keyPem",
+  workerUrl: "task.detail.workerUrl", canBuild: "task.detail.canBuild",
+  env_from_image: "task.detail.envFromImage", envFromImage: "task.detail.envFromImage",
+  cmd: "task.detail.cmd", entrypoint: "task.detail.entrypoint", env: "task.detail.env", restart_policy: "task.detail.restartPolicy", network_mode: "task.detail.network",
+  ports: "task.detail.ports", binds: "task.detail.binds", hostname: "task.detail.hostname", working_dir: "task.detail.workingDir", user: "task.detail.user", dns: "task.detail.dns",
+  devices: "task.detail.devices", tmpfs: "task.detail.tmpfs", cap_add: "task.detail.capAdd", cap_drop: "task.detail.capDrop", privileged: "task.detail.privileged",
+  readonly_rootfs: "task.detail.readonlyRootfs", publish_all: "task.detail.publishAll", interactive: "task.detail.interactive", tty: "task.detail.tty",
+  auto_remove: "task.detail.autoRemove", init: "task.detail.init", no_healthcheck: "task.detail.noHealthcheck",
+  memory: "task.detail.memory", memory_swap: "task.detail.memorySwap", cpu_quota: "task.detail.cpuQuota", cpu_period: "task.detail.cpuPeriod", cpu_shares: "task.detail.cpuShares",
+  sysctls: "task.detail.sysctls", labels: "task.detail.labels", log_driver: "task.detail.logDriver", log_opts: "task.detail.logOpts",
 };
 const HIDDEN_KEYS = /^(password|passwd|secret|token|authorization|auth|credentials?|registry_auth|(?:ca|cert|key)_pem)$/i;
 const URL_KEYS = /^(proxy_url|workerUrl)$/i;
-function safeURL(value: unknown): string {
+const hidden: Text = () => tr("task.detail.hidden");
+const envHidden = (value: unknown): Text => () => tr("task.detail.envHidden", { n: Array.isArray(value) ? value.length : 1 });
+function safeURL(value: unknown): string | Text {
   try {
     const url = new URL(String(value));
     url.username = ""; url.password = ""; url.search = ""; url.hash = "";
     return url.toString();
-  } catch { return "已隐藏"; }
+  } catch { return hidden; }
 }
 const ENV_KEYS = /^(env|environment)$/i;
 const CONTENT_KEYS = /^(cmd|command|content|data|compose_content|env_content)$/i;
 
+// Redacted copy of request data; the markers are resolved now, as data.
 const safeJSON = (value: unknown) => JSON.stringify(value, (key, nested) => {
-  if (HIDDEN_KEYS.test(key)) return "已隐藏";
-  if (URL_KEYS.test(key)) return safeURL(nested);
-  if (ENV_KEYS.test(key)) return `${Array.isArray(nested) ? nested.length : 1} 项（值已隐藏）`;
+  if (HIDDEN_KEYS.test(key)) return hidden();
+  if (URL_KEYS.test(key)) return text(safeURL(nested));
+  if (ENV_KEYS.test(key)) return envHidden(nested)();
   return nested;
 });
 
-function safeDetailValue(key: string, value: unknown): string | string[] | undefined {
+function safeDetailValue(key: string, value: unknown): string | string[] | Text | undefined {
   if (value == null || value === "") return;
-  if (HIDDEN_KEYS.test(key)) return "已隐藏";
+  if (HIDDEN_KEYS.test(key)) return hidden;
   if (URL_KEYS.test(key)) return safeURL(value);
-  if (ENV_KEYS.test(key)) return `${Array.isArray(value) ? value.length : 1} 项（值已隐藏）`;
-  if (CONTENT_KEYS.test(key)) return `${typeof value === "string" ? value.length : safeJSON(value).length} 字符（内容已隐藏）`;
-  if (typeof value === "boolean") return value ? "是" : "否";
+  if (ENV_KEYS.test(key)) return envHidden(value);
+  if (CONTENT_KEYS.test(key)) {
+    const n = typeof value === "string" ? value.length : safeJSON(value).length;
+    return () => tr("task.detail.contentHidden", { n });
+  }
+  if (typeof value === "boolean") return value ? () => tr("common.choice.yes") : () => tr("common.choice.no");
   if (Array.isArray(value)) {
     const values = value.map((v) => typeof v === "object" ? safeJSON(v) : String(v));
     return values.length ? values : undefined;
@@ -213,31 +272,51 @@ function safeDetailValue(key: string, value: unknown): string | string[] | undef
   return String(value);
 }
 
+// A detail whose label (and localized value) are read at render time, so they
+// follow the locale; JSON.stringify (persist) stores them as then shown.
+function detail(label: Msg, value: string | string[] | Text): TaskDetail {
+  return {
+    get label() { return text(label); },
+    get value() { return typeof value === "function" ? value() : value; },
+  };
+}
+
 // Capture display-safe request facts before body/file are stripped from task
 // history. Unknown fields keep their API name so every operation still has a
 // useful audit trail without teaching the queue about every feature page.
 function taskDetails(spec: TaskSpec): TaskDetail[] {
   const details: TaskDetail[] = [];
   if (spec.file) {
-    details.push({ label: "文件", value: spec.file.name });
-    details.push({ label: "文件大小", value: `${spec.file.size} B` });
+    details.push(detail(() => tr("task.detail.file"), spec.file.name));
+    details.push(detail(() => tr("task.detail.fileSize"), `${spec.file.size} B`));
   }
-  if (typeof spec.body === "string") details.push({ label: "内容大小", value: `${spec.body.length} 字符` });
+  if (typeof spec.body === "string") {
+    const n = spec.body.length;
+    details.push(detail(() => tr("task.detail.contentSize"), () => tr("task.detail.chars", { n })));
+  }
   const body = spec.body && typeof spec.body === "object" && !Array.isArray(spec.body)
     ? spec.body as Record<string, unknown> : {};
   const facts: Record<string, unknown> = { ...body, ...spec.meta };
   for (const [key, raw] of Object.entries(facts)) {
     if (key === "type" || key === "verb" || key === "action" || key === "containerId" || key === "composeId" || key === "checkIds" || key === "self") continue;
     const value = safeDetailValue(key, raw);
-    if (value !== undefined) details.push({ label: DETAIL_LABELS[key] ?? key, value });
+    const label = DETAIL_LABELS[key];
+    // Every DETAIL_LABELS key is a plain label; the cast only picks t()'s no-params overload.
+    if (value !== undefined) details.push(detail(label ? () => tr(label as "task.detail.image") : key, value));
   }
   return details;
+}
+
+function link(l: TaskSpec["doneLink"]): Task["doneLink"] {
+  if (!l) return undefined;
+  const { href, label } = l;
+  return { href, get label() { return text(label); } };
 }
 
 export function enqueue(spec: TaskSpec): { id: string; done: Promise<Task> } {
   const id = `t${nextId++}`;
   const task: Task = {
-    ...spec, id, status: "queued", createdAt: Date.now(), details: taskDetails(spec), layers: [], notes: [], uploadPct: null, error: "",
+    ...spec, doneLink: link(spec.doneLink), id, status: "queued", createdAt: Date.now(), details: taskDetails(spec), layers: [], notes: [], uploadPct: null, error: "",
   };
   const done = new Promise<Task>((resolve) => waiters.set(id, resolve));
   setTasks("list", (l) => {
@@ -262,14 +341,14 @@ export function queued(
   opts?: Pick<TaskSpec, "key" | "meta">,
 ): Promise<void> {
   return enqueue({ title, method, url, body, ...opts }).done.then((t) => {
-    if (t.status !== "done") throw new Error(t.error || tr("common.error.taskFailed"));
+    if (t.status !== "done") throw taskError(t);
   });
 }
 
 export function cancel(id: string) {
   const t = find(id);
   if (!t) return;
-  if (t.status === "queued") { settle(id, "cancelled", "已取消"); return; }
+  if (t.status === "queued") { settle(id, "cancelled", cancelled); return; }
   xhrs.get(id)?.abort();
   browserAborts.get(id)?.abort();
 }
@@ -299,15 +378,30 @@ export function clearFinished() {
 
 export const isPending = (pred: (t: Task) => boolean) => tasks.list.some((t) => isActive(t.status) && pred(t));
 
-function settle(id: string, status: TaskStatus, error = "") {
+const cancelled: Text = () => tr("common.state.cancelled");
+
+// A failure as a Msg: coded errors (ApiError, stream events) follow the locale.
+function failureOf(e: unknown): { msg: Msg; coded?: Coded } {
+  if (typeof e === "string" || typeof e === "function") return { msg: e as Msg };
+  const message = e instanceof Error ? e.message : typeof (e as { message?: unknown })?.message === "string" ? (e as { message: string }).message : String(e);
+  const c = e && typeof e === "object" ? coded((e as Coded).code, (e as Coded).params) : {};
+  return c.code ? { msg: () => codeText(c.code, c.params, message), coded: c } : { msg: message };
+}
+
+function settle(id: string, status: TaskStatus, failure: unknown = "") {
   const t = find(id);
   if (!t || !isActive(t.status)) return;
-  upd(id, { status, error: error.slice(0, MAX_ERROR), finishedAt: Date.now(), uploadPct: null, file: undefined, body: undefined, secret: undefined, meta: t.meta && JSON.parse(safeJSON(t.meta)) });
+  const { msg, coded: c } = failureOf(failure);
+  const src = sourcesOf(id);
+  src.error = msg;
+  src.coded = c;
+  const error = errorString(msg);
+  upd(id, { status, error, finishedAt: Date.now(), uploadPct: null, file: undefined, body: undefined, secret: undefined, meta: t.meta && JSON.parse(safeJSON(t.meta)) });
   xhrs.delete(id);
   browserAborts.delete(id);
   persist();
   if (status === "error") {
-    toast.error(error || "任务失败");
+    toast.error(error ? (typeof msg === "function" ? msg : error) : () => tr("common.error.taskFailed"));
     if (!panelHidden()) markFailuresSeen();
   }
   // Strip transient credentials before broadcasting: the snapshot goes to every
@@ -334,36 +428,46 @@ function pump() {
   }
 }
 
-const eventError = (evt: any): string => {
+const eventErrorText = (evt: any): string => {
   if (typeof evt.error === "string" && evt.error.trim()) return evt.error.slice(0, MAX_ERROR);
   if (typeof evt.errorDetail === "string" && evt.errorDetail.trim()) return evt.errorDetail.slice(0, MAX_ERROR);
   if (evt.errorDetail && typeof evt.errorDetail.message === "string" && evt.errorDetail.message.trim()) {
     return evt.errorDetail.message.slice(0, MAX_ERROR);
   }
-  if (evt.errorDetail != null || (evt.error != null && evt.error !== "")) return "操作失败";
   return "";
 };
 
-// Same unwrapping api/client's request() did: {"error": msg} bodies become msg.
-function httpError(status: number, text: string): string {
-  let msg = text || `请求失败 (${status})`;
-  try { const j = JSON.parse(text); if (j?.error) msg = String(j.error); } catch { /* plain text body */ }
-  return msg.slice(0, MAX_ERROR);
-}
+// The failure an NDJSON event (or 2xx JSON body) reports, "" for none: an
+// Error carrying the event's code when phyless authored it.
+const eventError = (evt: any): unknown => {
+  const msg = eventErrorText(evt);
+  if (msg) return Object.assign(new Error(msg), coded(evt.code, evt.params));
+  if (evt.errorDetail != null || (evt.error != null && evt.error !== "")) return () => tr("task.queue.opFailed");
+  return "";
+};
+
+// Same unwrapping api/client's request() does: {"error", "code"?, "params"?} bodies.
+const httpError = (status: number, body: string) => apiErrorFrom(status, body.slice(0, MAX_ERROR), tr("task.queue.requestFailed", { status }));
 
 // XHR rather than fetch: fetch has no upload-progress events, and XHR's
 // onprogress on the response side gives the same incremental NDJSON parsing
 // — one transport covers uploads, streamed progress and plain JSON writes.
 // startBrowserPull drives a browser-download → WebSocket import task, reporting
 // progress through the same task-note channel the XHR path uses.
+// Appends one progress note (kept as a Msg so it follows the locale).
+const noteFor = (id: string) => (m: Msg) => {
+  const src = sourcesOf(id);
+  src.notes = [...src.notes, m].slice(-MAX_NOTES);
+  setTasks("list", (x) => x.id === id, "notes", (n) => [...n, noteText(m)].slice(-MAX_NOTES));
+};
+
 function startBrowserTask(id: string, run: (cb: BrowserPullCallbacks) => Promise<void>) {
   const ac = new AbortController();
   browserAborts.set(id, ac);
-  const note = (m: string) =>
-    setTasks("list", (x) => x.id === id, "notes", (n) => [...n, m.slice(0, MAX_ERROR)].slice(-MAX_NOTES));
+  const note = noteFor(id);
   run({ note, progress: note, signal: ac.signal }).then(
     () => settle(id, "done"),
-    (err) => settle(id, ac.signal.aborted ? "cancelled" : "error", err instanceof Error ? err.message : String(err)),
+    (err) => settle(id, ac.signal.aborted ? "cancelled" : "error", err),
   );
 }
 
@@ -434,6 +538,9 @@ function startComposeUpdate(id: string) {
   ));
 }
 
+const lineTooLarge: Text = () => tr("task.queue.lineTooLarge");
+const invalidProgress: Text = () => tr("task.queue.invalidProgress");
+
 function start(id: string) {
   const t = find(id)!;
   upd(id, { status: "running", uploadPct: t.file ? 0 : null });
@@ -456,29 +563,33 @@ function start(id: string) {
   const layerMap = new Map<string, LayerProgress>();
   let buf = "";
   let readLen = 0;
-  let err = "";
+  let err: unknown = "";
   // Set once phyless hands the operation to its helper container: from then
   // on the helper's result settles the task, whatever the stream does.
   let handedOff = false;
-  const note = (m: string) => setTasks("list", (x) => x.id === id, "notes", (n) => [...n, m.slice(0, MAX_ERROR)].slice(-MAX_NOTES));
-  const fail = (m: string) => { if (handedOff) note(`✕ ${m}`); else if (!err) err = m; };
+  const note = noteFor(id);
+  const fail = (e: unknown) => {
+    if (!handedOff) { if (!err) err = e; return; }
+    const { msg } = failureOf(e);
+    note(() => `✕ ${text(msg)}`);
+  };
   // Cancelling the task stops the watch too (onabort below).
   const watch = new AbortController();
   const handOff = (stops: boolean) => {
     handedOff = true;
     void awaitHelper(note, watch.signal, stops).then(
       () => settle(id, "done"),
-      (e) => settle(id, "error", e instanceof Error ? e.message : String(e)),
+      (e) => settle(id, "error", e),
     ).finally(() => req.abort()); // the stream may hang behind a proxy once phyless is gone
   };
 
   const applyLine = (line: string) => {
-    if (line.length > MAX_PROGRESS_LINE) { fail("进度行过大"); return; }
+    if (line.length > MAX_PROGRESS_LINE) { fail(lineTooLarge); return; }
     if (!line.trim()) return;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let evt: any;
-    try { evt = JSON.parse(line); } catch { fail("无效的进度响应"); return; }
-    if (!evt || typeof evt !== "object" || Array.isArray(evt)) { fail("无效的进度响应"); return; }
+    try { evt = JSON.parse(line); } catch { fail(invalidProgress); return; }
+    if (!evt || typeof evt !== "object" || Array.isArray(evt)) { fail(invalidProgress); return; }
     // Docker reports failures as either {error} or {errorDetail:{message}};
     // inspect them before status/id so a terminal error cannot look complete.
     const failure = eventError(evt);
@@ -498,9 +609,9 @@ function start(id: string) {
       });
       upd(id, { layers: [...layerMap.values()] });
     } else if (evt.status) {
-      setTasks("list", (x) => x.id === id, "notes", (n) => [...n, String(evt.status).slice(0, MAX_ERROR)].slice(-MAX_NOTES));
+      note(String(evt.status));
     } else if (evt.stream) {
-      setTasks("list", (x) => x.id === id, "notes", (n) => [...n, String(evt.stream).trim().slice(0, MAX_ERROR)].slice(-MAX_NOTES));
+      note(codedMsg(evt.code, evt.params, String(evt.stream).trim()));
       if (evt.container_id) upd(id, { containerId: String(evt.container_id) });
     }
   };
@@ -509,7 +620,7 @@ function start(id: string) {
     const lines = buf.split("\n");
     buf = lines.pop() ?? "";
     lines.forEach(applyLine);
-    if (buf.length > MAX_PROGRESS_LINE) { buf = ""; fail("进度行过大"); }
+    if (buf.length > MAX_PROGRESS_LINE) { buf = ""; fail(lineTooLarge); }
   };
 
   const req = new XMLHttpRequest();
@@ -522,7 +633,7 @@ function start(id: string) {
   const consumeResponse = () => {
     if (isJSON()) return true;
     if (req.responseText.length > MAX_PROGRESS_RESPONSE) {
-      settle(id, "error", "进度响应过大");
+      settle(id, "error", () => tr("task.queue.responseTooLarge"));
       req.abort();
       return false;
     }
@@ -550,7 +661,7 @@ function start(id: string) {
   req.onload = () => {
     if (req.status === 401) {
       if (token === getToken()) { setToken(null); window.dispatchEvent(new CustomEvent("phyless:unauthorized")); }
-      settle(id, "error", "未授权");
+      settle(id, "error", () => tr("task.queue.unauthorized"));
       return;
     }
     if (req.status >= 500 && !isJSON() && selfDisconnected()) return;
@@ -559,7 +670,7 @@ function start(id: string) {
       return;
     }
     if (isJSON()) {
-      let failure = "";
+      let failure: unknown = "";
       try { const j = JSON.parse(req.responseText || "{}"); failure = j && typeof j === "object" ? eventError(j) : ""; upd(id, { result: j }); } catch { /* non-JSON body on a 2xx — treat as success */ }
       settle(id, failure ? "error" : "done", failure);
       return;
@@ -575,7 +686,7 @@ function start(id: string) {
   const selfDisconnected = () => {
     if (!t.meta?.self) return false;
     if (t.meta.verb === "restart") {
-      void awaitRestart(note, watch.signal).then(() => settle(id, "done"), (e) => settle(id, "error", e instanceof Error ? e.message : String(e)));
+      void awaitRestart(note, watch.signal).then(() => settle(id, "done"), (e) => settle(id, "error", e));
     } else {
       note(STOPPED_NOTE);
       settle(id, "done");
@@ -584,8 +695,8 @@ function start(id: string) {
   };
   req.onerror = () => {
     if (handedOff || selfDisconnected()) return;
-    settle(id, "error", reportBackendDown().message);
+    settle(id, "error", reportBackendDown());
   };
-  req.onabort = () => { watch.abort(); settle(id, "cancelled", "已取消"); };
+  req.onabort = () => { watch.abort(); settle(id, "cancelled", cancelled); };
   req.send(payload);
 }

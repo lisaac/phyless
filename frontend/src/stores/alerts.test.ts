@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const toastError = vi.fn();
-vi.mock("../components/shared/Toast", () => ({ toast: { error: (...a: unknown[]) => toastError(...a) } }));
+// Toasts get Text thunks (they follow the locale); record the text shown.
+vi.mock("../components/shared/Toast", () => ({ toast: { error: (m: string | (() => string), ...a: unknown[]) => toastError(typeof m === "function" ? m() : m, ...a) } }));
 
 import { classify, ingest, alerts, unread, markAlertsRead, resetAlerts, watchAlerts, MAX_ALERTS, ALERTS_PATH, type ContainerEvent, type Track } from "./alerts";
 

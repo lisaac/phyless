@@ -18,7 +18,10 @@ export interface PruneRequest {
   build_cache: boolean;
 }
 export type PruneCategory = "containers" | "networks" | "volumes" | "images" | "build_cache";
-export type PruneReport = Partial<Record<PruneCategory, { deleted: number; reclaimed: number; error?: string }>>;
+// error_code/error_params: code of error when phyless authored it (render with codeText).
+export type PruneReport = Partial<Record<PruneCategory, {
+  deleted: number; reclaimed: number; error?: string; error_code?: string; error_params?: Record<string, string>;
+}>>;
 
 export const ROLE_LEVEL: Record<Role, number> = { admin: 3, operator: 2, viewer: 1 };
 

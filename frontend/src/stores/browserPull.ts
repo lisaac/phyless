@@ -3,12 +3,17 @@
 // queue wires note/progress/signal to a task's UI state.
 
 import { buildDockerLoadTar } from "../api/dockerTar";
-import { resolveImage, matchesRemote, remoteDigests, blobUrl, proxiedGet, authHeaderFromChallenge, registryResponseError, credsFor, type Creds, type RegistryCreds, type ResolvedImage } from "../api/registryPull";
+import { resolveImage, matchesRemote, remoteDigests, blobUrl, proxiedGet, authHeaderFromChallenge, registryResponseError, withDetail, credsFor, type Creds, type RegistryCreds, type ResolvedImage } from "../api/registryPull";
 import { streamTarToDaemon } from "../api/imageLoadStream";
 import { backendFetch, get, imageInspectUrl } from "../api/client";
+import { apiErrorFrom, codedError, codedMsg } from "../api/coded";
 import { awaitHelper, helperStops, isHelperEvent } from "../api/selfRestart";
 import { upgradeImageRef, imagePlatform, isLocalSource } from "../api/inspect";
 import type { ImageSource } from "../types";
+import { errorText, t, text, type Text } from "../i18n";
+
+// A progress message: a Text follows the locale (task notes re-render).
+export type Msg = string | Text;
 
 export interface BrowserPullParams {
   ref: string;
@@ -19,8 +24,8 @@ export interface BrowserPullParams {
 }
 
 export interface BrowserPullCallbacks {
-  note: (msg: string) => void;
-  progress?: (line: string) => void;
+  note: (msg: Msg) => void;
+  progress?: (line: Msg) => void;
   signal: AbortSignal;
 }
 
@@ -53,7 +58,7 @@ export const defaultDeps: BrowserPullDeps = {
       /* reported below */
     }
     // Guessing amd64 would load the wrong image on an ARM host.
-    throw new Error("无法获取 Docker 宿主机平台，请在「平台」中手动指定，如 linux/arm64");
+    throw new Error(t("task.pull.daemonPlatformFailed"));
   },
   openLayer: async (img, index, workerUrl, signal, creds) => {
     const layer = img.layers[index];
@@ -69,31 +74,31 @@ export const defaultDeps: BrowserPullDeps = {
         resp = await proxiedGet(workerUrl, target, { Authorization: img.authHeader }, signal);
       }
     }
-    if (!resp.ok) throw await registryResponseError(resp, "下载镜像层");
-    if (!resp.body) throw new Error("下载镜像层失败：响应为空");
+    if (!resp.ok) throw await registryResponseError(resp, "layer");
+    if (!resp.body) throw new Error(t("task.pull.layerEmpty"));
     return resp.body;
   },
 };
 
 export async function runBrowserPull(params: BrowserPullParams, cb: BrowserPullCallbacks, deps: BrowserPullDeps = defaultDeps): Promise<void> {
-  if (cb.signal.aborted) throw new Error("已取消");
-  cb.note("解析镜像信息…");
+  if (cb.signal.aborted) throw new Error(t("common.state.cancelled"));
+  cb.note(() => t("task.pull.resolving"));
   // A chosen platform is pulled exactly; only the daemon's own may fall back
   // to an older ARM variant, as `docker pull` does.
   const chosen = params.platform?.trim() ?? "";
   const platform = chosen || (await deps.daemonPlatform(cb.signal));
   cb.signal.throwIfAborted();
   const img = await deps.resolveImage(params.ref, platform, params.workerUrl, credsFor(params.creds, params.ref), cb.signal, !!chosen);
-  if (cb.signal.aborted) throw new Error("已取消");
+  if (cb.signal.aborted) throw new Error(t("common.state.cancelled"));
 
   const local = await deps.inspectLocal(img.repoTag, cb.signal);
-  if (cb.signal.aborted) throw new Error("已取消");
+  if (cb.signal.aborted) throw new Error(t("common.state.cancelled"));
   if (matchesRemote(local, remoteDigests(img))) {
-    cb.note("镜像已是最新，无需下载");
+    cb.note(() => t("task.pull.upToDate"));
     return;
   }
 
-  cb.note("经浏览器下载并流式导入…");
+  cb.note(() => t("task.pull.streaming"));
   const tar = deps.buildDockerLoadTar({
     configHex: img.config.hex,
     configBytes: img.config.bytes,
@@ -130,11 +135,20 @@ export interface BrowserPullComposeDeps {
   runBrowserPull: (params: BrowserPullParams, cb: BrowserPullCallbacks) => Promise<void>;
   // Runs `compose up` with pull_policy=never so the daemon uses the just-loaded
   // local images and never reaches out to the registry.
-  composeUp: (id: string, token: string, onProgress: ((line: string) => void) | undefined, signal: AbortSignal) => Promise<void>;
-  composeBuild: (id: string, token: string, onProgress: ((line: string) => void) | undefined, signal: AbortSignal) => Promise<void>;
+  composeUp: (id: string, token: string, onProgress: ((line: Msg) => void) | undefined, signal: AbortSignal) => Promise<void>;
+  composeBuild: (id: string, token: string, onProgress: ((line: Msg) => void) | undefined, signal: AbortSignal) => Promise<void>;
 }
 
-const rejectReasonText: Record<string, string> = { build: "含 build", digest: "digest 引用" };
+const REJECT_REASON = { build: "task.pull.rejectBuild", digest: "task.pull.rejectDigest" } as const;
+
+// The services a browser pull cannot fetch, as one whole-sentence error.
+function rejectedError(rejected: ComposePullPlan["rejected"]): Error {
+  const services = rejected.map((r) => t("task.pull.rejectedService", {
+    service: r.service,
+    reason: Object.hasOwn(REJECT_REASON, r.reason) ? t(REJECT_REASON[r.reason as keyof typeof REJECT_REASON]) : r.reason,
+  })).join(t("task.sep.comma"));
+  return new Error(t("task.pull.rejected", { services }));
+}
 
 const MAX_STREAM_LINE = 256 * 1024;
 
@@ -142,7 +156,7 @@ const MAX_STREAM_LINE = 256 * 1024;
 // keeps body/progress parsing in one place for Compose, create and upgrade.
 export async function streamPost(
   path: string,
-  opts: { body?: unknown; token: string; onProgress?: (line: string) => void; signal: AbortSignal },
+  opts: { body?: unknown; token: string; onProgress?: (line: Msg) => void; signal: AbortSignal },
 ): Promise<void> {
   const headers: Record<string, string> = { Authorization: `Bearer ${opts.token}` };
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
@@ -153,7 +167,7 @@ export async function streamPost(
     signal: opts.signal,
   });
   if (!resp.ok) throw await streamResponseError(resp);
-  if (!resp.body) throw new Error("请求未返回进度流");
+  if (!resp.body) throw new Error(t("task.stream.noProgress"));
   const reader = resp.body.pipeThrough(new TextDecoderStream()).getReader();
   let buf = "";
   // Set at the handoff to phyless's helper container; from then on the
@@ -162,22 +176,22 @@ export async function streamPost(
   let helperEnded: Promise<typeof ended> | undefined;
   const ended = { done: true as const, value: undefined };
   const consume = (line: string) => {
-    if (line.length > MAX_STREAM_LINE) throw new Error("进度行过大");
+    if (line.length > MAX_STREAM_LINE) throw new Error(t("task.queue.lineTooLarge"));
     const s = line.trim();
     if (!s) return;
     try {
-      const evt = JSON.parse(s) as { error?: string; errorDetail?: { message?: string }; status?: string; stream?: string };
+      const evt = JSON.parse(s) as { error?: string; errorDetail?: { message?: string }; status?: string; stream?: string; code?: unknown; params?: unknown };
       if (evt.error || evt.errorDetail) {
-        const msg = evt.error || evt.errorDetail?.message || "请求失败";
-        if (helper) { opts.onProgress?.(`✕ ${msg}`); return; }
-        throw new Error(msg);
+        const err = codedError(evt.error || evt.errorDetail?.message || t("task.stream.failed"), evt.code, evt.params);
+        if (helper) { const m = codedMsg(evt.code, evt.params, err.message); opts.onProgress?.(() => `✕ ${text(m)}`); return; }
+        throw err;
       }
       if (isHelperEvent(evt) && !helper) {
         helper = awaitHelper((m) => opts.onProgress?.(m), opts.signal, helperStops(evt));
         helperEnded = helper.then(() => ended, () => ended); // also marks the rejection handled; awaited below
       }
-      const progress = evt.stream ?? evt.status;
-      if (progress) opts.onProgress?.(progress.trim());
+      if (evt.stream) opts.onProgress?.(codedMsg(evt.code, evt.params, evt.stream.trim()));
+      else if (evt.status) opts.onProgress?.(evt.status.trim());
     } catch (e) {
       if (e instanceof SyntaxError) { opts.onProgress?.(s); return; } // plain progress
       throw e;
@@ -191,7 +205,7 @@ export async function streamPost(
       buf += value;
       const lines = buf.split("\n");
       buf = lines.pop() ?? "";
-      if (buf.length > MAX_STREAM_LINE) throw new Error("进度行过大");
+      if (buf.length > MAX_STREAM_LINE) throw new Error(t("task.queue.lineTooLarge"));
       lines.forEach(consume);
     }
     if (buf) consume(buf);
@@ -212,13 +226,15 @@ async function streamResponseError(resp: Response): Promise<Error> {
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new SyntaxError();
     const body = parsed as Record<string, unknown>;
-    if (typeof body.error === "string") detail = body.error;
+    if (typeof body.error === "string") detail = errorText(apiErrorFrom(resp.status, raw));
     else if (typeof body.message === "string") detail = body.message;
   } catch {
     // Keep a useful plain-text backend error.
   }
-  const prefix = resp.status === 401 ? "未授权" : resp.status === 404 ? "请求目标不存在" : resp.status === 429 ? "请求过于频繁" : "请求失败";
-  return new Error(`${prefix}（${resp.status}）${detail ? `：${detail}` : ""}`);
+  const status = resp.status;
+  const message = status === 401 ? t("task.stream.http401", { status }) : status === 404 ? t("task.stream.http404", { status })
+    : status === 429 ? t("task.stream.http429", { status }) : t("task.stream.httpFailed", { status });
+  return new Error(withDetail(message, detail));
 }
 
 // Generic compose command streamer: POST /api/compose/<verb>, parse NDJSON,
@@ -227,7 +243,7 @@ async function streamResponseError(resp: Response): Promise<Error> {
 export async function streamCompose(
   verb: string,
   id: string,
-  opts: { body?: unknown; token: string; onProgress?: (line: string) => void; signal: AbortSignal },
+  opts: { body?: unknown; token: string; onProgress?: (line: Msg) => void; signal: AbortSignal },
 ): Promise<void> {
   return streamPost(`/api/compose/${verb}?id=${encodeURIComponent(id)}`, opts);
 }
@@ -241,7 +257,7 @@ export async function preloadComposeImages(
   runPull: (params: BrowserPullParams, cb: BrowserPullCallbacks) => Promise<void>,
 ): Promise<void> {
   for (const img of images) {
-    cb.note(`拉取 ${img.service}：${img.ref}`);
+    cb.note(() => t("task.pull.pullingService", { service: img.service, ref: img.ref }));
     await runPull(
       { ref: img.ref, platform: img.platform ?? "", workerUrl: opts.workerUrl, token: opts.token, creds: opts.creds },
       { note: cb.note, progress: cb.progress, signal: cb.signal },
@@ -261,25 +277,24 @@ export async function runBrowserPullCompose(
   cb: BrowserPullCallbacks,
   deps: BrowserPullComposeDeps = defaultComposeDeps,
 ): Promise<void> {
-  cb.note("解析 Compose 项目镜像…");
+  cb.note(() => t("task.pull.composeResolving"));
   const plan = await deps.fetchPlan(params.id, cb.signal);
-  if (cb.signal.aborted) throw new Error("已取消");
+  if (cb.signal.aborted) throw new Error(t("common.state.cancelled"));
   if (params.mode === "build") {
     await preloadComposeImages(plan.build_bases ?? [], { workerUrl: params.workerUrl, token: params.token, creds: params.creds }, cb, deps.runBrowserPull);
-    cb.note("构建 Compose 镜像…");
+    cb.note(() => t("task.pull.composeBuilding"));
     await deps.composeBuild(params.id, params.token, cb.progress, cb.signal);
     return;
   }
   if (plan.rejected.length) {
-    const detail = plan.rejected.map((r) => `${r.service}（${rejectReasonText[r.reason] ?? r.reason}）`).join("，");
-    throw new Error(`以下服务无法用浏览器下载：${detail}。请改用服务端代理。`);
+    throw rejectedError(plan.rejected);
   }
   await preloadComposeImages(plan.images, { workerUrl: params.workerUrl, token: params.token, creds: params.creds }, cb, deps.runBrowserPull);
   if (params.mode === "up") {
-    cb.note("启动 Compose（使用本地镜像）…");
+    cb.note(() => t("task.pull.composeUpLocal"));
     await deps.composeUp(params.id, params.token, cb.progress, cb.signal);
   } else {
-    cb.note("镜像预加载完成");
+    cb.note(() => t("task.pull.preloaded"));
   }
 }
 
@@ -289,7 +304,7 @@ export interface BrowserActionParams {
   pull: BrowserPullParams;
   path: string;
   body: Record<string, unknown>;
-  note?: string;
+  note?: Msg;
 }
 
 export interface BrowserActionDeps {
@@ -305,7 +320,7 @@ export async function runBrowserAction(
   deps: BrowserActionDeps = defaultActionDeps,
 ): Promise<void> {
   await deps.runBrowserPull(params.pull, cb);
-  if (cb.signal.aborted) throw new Error("已取消");
+  if (cb.signal.aborted) throw new Error(t("common.state.cancelled"));
   if (params.note) cb.note(params.note);
   await deps.streamPost(params.path, {
     body: params.body,
@@ -333,7 +348,7 @@ export async function runBrowserCreate(
     pull: { ref: params.ref, platform: params.platform, workerUrl: params.workerUrl, token: params.token, creds: params.creds },
     path: "/api/containers",
     body: { ...params.body, pull_policy: "never" },
-    note: "创建容器（使用本地镜像）…",
+    note: () => t("task.pull.createLocal"),
   }, cb, deps);
 }
 
@@ -347,8 +362,8 @@ type ImageInspect = { Os?: string; Architecture?: string; Variant?: string };
 function upgradeTarget(info: UpgradeInspect, image: ImageInspect): { ref: string; platform: string } {
   const ref = upgradeImageRef(info);
   const platform = imagePlatform(image);
-  if (!ref.trim()) throw new Error("容器缺少可升级的镜像引用");
-  if (!platform) throw new Error("原镜像平台信息缺失");
+  if (!ref.trim()) throw new Error(t("task.pull.noUpgradeRef"));
+  if (!platform) throw new Error(t("errors.container.upgrade_old_image_platform_missing"));
   return { ref, platform };
 }
 
@@ -379,13 +394,13 @@ export async function runBrowserUpgrade(
   cb: BrowserPullCallbacks,
   deps: BrowserUpgradeDeps = defaultUpgradeDeps,
 ): Promise<void> {
-  cb.note("读取容器镜像信息…");
+  cb.note(() => t("task.pull.readingContainer"));
   const info = await deps.inspectContainer(params.id, cb.signal);
-  if (cb.signal.aborted) throw new Error("已取消");
+  if (cb.signal.aborted) throw new Error(t("common.state.cancelled"));
   const imageID = info.Image?.trim();
-  if (!imageID) throw new Error("容器缺少可升级的镜像引用");
+  if (!imageID) throw new Error(t("task.pull.noUpgradeRef"));
   const image = await deps.inspectImage(imageID, cb.signal);
-  if (cb.signal.aborted) throw new Error("已取消");
+  if (cb.signal.aborted) throw new Error(t("common.state.cancelled"));
   const target = upgradeTarget(info, image);
   const body = {
     pull_policy: "never",
@@ -396,7 +411,7 @@ export async function runBrowserUpgrade(
   if (isLocalSource(info.ImageSource)) {
     // A local or phyless-built image has no registry: never download a
     // same-named image from one; upgrade from the local image only.
-    cb.note("本地镜像，不从 registry 下载；升级容器（使用本地镜像）…");
+    cb.note(() => t("task.pull.upgradeLocalSource"));
     await deps.streamPost(path, { body, token: params.token, onProgress: cb.progress, signal: cb.signal });
     return;
   }
@@ -404,7 +419,7 @@ export async function runBrowserUpgrade(
     pull: { ref: target.ref, platform: target.platform, workerUrl: params.workerUrl, token: params.token, creds: params.creds },
     path,
     body,
-    note: "升级容器（使用本地镜像）…",
+    note: () => t("task.pull.upgradeLocal"),
   }, cb, deps);
 }
 
@@ -445,14 +460,13 @@ export async function runComposeUpdate(
   let plan: ComposePullPlan | undefined;
 
   if (params.canBuild || params.mode === "browser") {
-    cb.note("解析 Compose 项目镜像…");
+    cb.note(() => t("task.pull.composeResolving"));
     plan = await deps.fetchPlan(id, signal);
-    if (signal.aborted) throw new Error("已取消");
+    if (signal.aborted) throw new Error(t("common.state.cancelled"));
     if (params.mode === "browser") {
       const blocked = plan.rejected.filter((r) => r.reason !== "build");
       if (blocked.length) {
-        const detail = blocked.map((r) => `${r.service}（${rejectReasonText[r.reason] ?? r.reason}）`).join("，");
-        throw new Error(`以下服务无法用浏览器下载：${detail}。请改用服务端代理。`);
+        throw rejectedError(blocked);
       }
     }
   }
@@ -460,7 +474,7 @@ export async function runComposeUpdate(
   if (params.mode === "browser") {
     if (params.canBuild) {
       await preloadComposeImages(plan?.build_bases ?? [], { workerUrl: params.workerUrl ?? "", token, creds: params.creds }, cb, deps.runBrowserPull);
-      cb.note("构建镜像…");
+      cb.note(() => t("task.pull.building"));
       await deps.streamCompose("build", id, { token, onProgress: cb.progress, signal });
     }
     await preloadComposeImages(plan?.images ?? [], { workerUrl: params.workerUrl ?? "", token, creds: params.creds }, cb, deps.runBrowserPull);
@@ -469,11 +483,11 @@ export async function runComposeUpdate(
     // services. Pull first so a service declaring both image and build still
     // ends with the locally built image.
     if (!params.canBuild || (plan?.images.length ?? 0) > 0) {
-      cb.note("拉取镜像…");
+      cb.note(() => t("task.pull.pulling"));
       await deps.streamCompose("pull", id, { body: params.pullOptions, token, onProgress: cb.progress, signal });
     }
     if (params.canBuild) {
-      cb.note("构建镜像…");
+      cb.note(() => t("task.pull.building"));
       await deps.streamCompose("build", id, { body: params.pullOptions, token, onProgress: cb.progress, signal });
     }
   }
@@ -482,7 +496,7 @@ export async function runComposeUpdate(
 
   // down + up in one request: if the project runs phyless itself, the backend
   // hands the pair to its helper container instead of dying between them.
-  cb.note("停止并移除旧容器，再启动 Compose（使用本地镜像）…");
+  cb.note(() => t("task.pull.redeploy"));
   await deps.streamCompose("redeploy", id, { body: { pull_policy: "never" }, token, onProgress: cb.progress, signal });
 
 }

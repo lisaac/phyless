@@ -5,6 +5,9 @@
 // we pause reading the tar while the socket's send buffer is full, so a slow
 // daemon cannot make the browser buffer the whole image.
 
+import { t } from "../i18n";
+import { codedError } from "./coded";
+
 const EOF = "__eof__";
 const OPEN = 1;
 
@@ -59,10 +62,10 @@ export function streamTarToDaemon(opts: StreamOpts): Promise<void> {
       err ? reject(err) : resolve();
     };
 
-    const onAbort = () => finish(new Error("已取消"));
+    const onAbort = () => finish(new Error(t("common.state.cancelled")));
     if (opts.signal) {
       if (opts.signal.aborted) {
-        finish(new Error("已取消"));
+        finish(new Error(t("common.state.cancelled")));
         return;
       }
       opts.signal.addEventListener("abort", onAbort, { once: true });
@@ -70,7 +73,7 @@ export function streamTarToDaemon(opts: StreamOpts): Promise<void> {
 
     socket.onmessage = (ev) => {
       const text = typeof ev.data === "string" ? ev.data : "";
-      let obj: { error?: string; errorDetail?: { message?: string } | string; status?: string; stream?: string } | null = null;
+      let obj: { error?: string; code?: unknown; params?: unknown; errorDetail?: { message?: string } | string; status?: string; stream?: string } | null = null;
       try {
         obj = JSON.parse(text);
       } catch {
@@ -78,7 +81,7 @@ export function streamTarToDaemon(opts: StreamOpts): Promise<void> {
       }
       const error = obj?.error || (typeof obj?.errorDetail === "string" ? obj.errorDetail : obj?.errorDetail?.message);
       if (error) {
-        finish(new Error(error));
+        finish(codedError(error, obj?.code, obj?.params));
       } else if (obj?.status === "done") {
         finish();
       } else if (obj?.stream || obj?.status) {
@@ -87,8 +90,8 @@ export function streamTarToDaemon(opts: StreamOpts): Promise<void> {
         opts.onProgress?.(text);
       }
     };
-    socket.onerror = () => finish(new Error("连接错误"));
-    socket.onclose = () => finish(new Error("连接已关闭"));
+    socket.onerror = () => finish(new Error(t("task.load.connError")));
+    socket.onclose = () => finish(new Error(t("task.load.connClosed")));
 
     socket.onopen = () => {
       void pump(socket, reader, threshold, sleep, opts.signal).catch((err) =>
@@ -114,7 +117,7 @@ async function pump(
         await sleep(15);
         if (signal?.aborted) return;
       }
-      if (socket.readyState !== OPEN) throw new Error("连接已关闭");
+      if (socket.readyState !== OPEN) throw new Error(t("task.load.connClosed"));
       socket.send(value);
     }
     if (socket.readyState === OPEN) socket.send(EOF);

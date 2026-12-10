@@ -3,6 +3,7 @@ import { createStore, reconcile } from "solid-js/store";
 import { get, isBackendDown } from "../api/client";
 import { SETTLED_EVENT } from "./taskQueue";
 import { REFRESH_EVENT, autoRefresh, refreshSeconds, setNow } from "./refresh";
+import { errorText } from "../i18n";
 
 /** Read a createResource value WITHOUT triggering <Suspense>: undefined until
  *  the first load resolves (or on error — check res.error), then the latest
@@ -36,7 +37,10 @@ export function createPollingResource<T>(path: string, initial: T, key = "Id"): 
   const [state, setState] = createStore<{ value: T }>({ value: initial });
   const items = () => state.value;
   const [loading, setLoading] = createSignal(false);
-  const [error, setError] = createSignal("");
+  // The caught error itself: its text is resolved on read, so a coded backend
+  // error follows the locale. "" when the last load succeeded.
+  const [failure, setError] = createSignal<{ e: unknown } | undefined>();
+  const error = () => { const f = failure(); return f ? errorText(f.e) : ""; };
   let timer: ReturnType<typeof setInterval> | undefined;
   let inFlight: Promise<void> | undefined;
   let generation = 0;
@@ -79,12 +83,12 @@ export function createPollingResource<T>(path: string, initial: T, key = "Id"): 
         const data = await get<T>(path, controller.signal);
         if (requestGeneration === generation) {
           setState("value", reconcile(data ?? initial, { key }));
-          setError("");
+          setError(undefined);
           setNow(Date.now());
         }
       } catch (e) {
         // Backend down is reported once as a sticky toast; keep the last list.
-        if (requestGeneration === generation && !isBackendDown(e)) setError((e as Error).message);
+        if (requestGeneration === generation && !isBackendDown(e)) setError({ e });
       } finally {
         if (inFlight === request) {
           inFlight = undefined;

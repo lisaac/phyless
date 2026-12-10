@@ -1,5 +1,6 @@
 import { getToken } from "./client";
 import { toast } from "../components/shared/Toast";
+import { t, text, type Text } from "../i18n";
 
 export function wsURL(path: string): string {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -8,8 +9,9 @@ export function wsURL(path: string): string {
   return `${proto}//${location.host}${path}${sep}token=${encodeURIComponent(token)}`;
 }
 
-export function reportWSError(kind: string): void {
-  toast.error(`${kind}连接失败，页面其余功能仍可用`);
+// kind names the stream (logs, terminal…); a Text follows the locale.
+export function reportWSError(kind: string | Text): void {
+  toast.error(() => t("task.ws.failed", { kind: text(kind) }));
 }
 
 // connectWS opens a socket and wires handlers; returns the socket so callers can close it.

@@ -1,6 +1,6 @@
 import { backendFetch, getToken } from "./client";
-import { authorizedGet, credsFor, parseImageRef, proxied, proxiedGet, readBounded, registryResponseError, type Creds, type RegistryCreds } from "./registryPull";
-import { fmt } from "../i18n";
+import { authorizedGet, credsFor, parseImageRef, proxied, proxiedGet, readBounded, registryResponseError, RegistryError, type Creds, type RegistryCreds } from "./registryPull";
+import { fmt, t } from "../i18n";
 
 /** Where remote lookups go — the same path the chosen pull mode uses. */
 export type RemoteRoute =
@@ -106,10 +106,12 @@ function jwtExpiry(token: string): number {
   return Date.now() + 5 * 60_000;
 }
 
-async function tokenFrom(response: Response, label: string): Promise<string> {
+const joined = (first: string, second: string) => first + t("task.sep.semicolon") + second;
+
+async function tokenFrom(response: Response, host: string): Promise<string> {
   const data = await readSearchJSON(response);
   const token = typeof data.access_token === "string" ? data.access_token : typeof data.token === "string" ? data.token : "";
-  if (!token) throw new Error(`${label}未返回访问令牌`);
+  if (!token) throw new Error(t("task.registry.hostNoToken", { host }));
   return token;
 }
 
@@ -117,19 +119,19 @@ async function tokenFrom(response: Response, label: string): Promise<string> {
  *  network, else over the Worker. A rejected account fails at once. */
 export async function apiLogin(host: string, workerUrl: string, creds: Creds, signal: AbortSignal): Promise<string> {
   const login = API_LOGINS[host];
-  if (!login) throw new Error(`${host} 没有 API 登录方式`);
+  if (!login) throw new Error(t("task.registry.noApiLogin", { host }));
   const key = `${host}\n${creds.username}`;
   const cached = tokens()[key];
   if (cached) return cached.token;
-  const label = host === "docker.io" ? "Docker Hub " : `${host} `;
-  const invalid = () => new Error(`${label}用户名或密码 / Token 无效`);
+  const label = host === "docker.io" ? "Docker Hub" : host;
+  const invalid = () => new Error(t("task.registry.invalidCreds", { host: label }));
   const keep = (token: string) => {
     tokens()[key] = { token, expires: jwtExpiry(token) };
     saveTokens();
     return token;
   };
 
-  let serverReason = "无法连接 phyless 服务端";
+  let serverReason = t("task.registry.serverUnreachable");
   let viaServer: Response | undefined;
   try {
     const token = getToken();
@@ -149,11 +151,11 @@ export async function apiLogin(host: string, workerUrl: string, creds: Creds, si
       throw invalid();
     }
     if (viaServer.ok) return keep(await tokenFrom(viaServer, label));
-    serverReason = (await registryResponseError(viaServer, "服务端登录")).message;
+    serverReason = (await registryResponseError(viaServer, "serverLogin")).message;
   }
 
   if (workerLoginBlockedUntil > Date.now()) {
-    throw new Error(`${serverReason}；经 Worker 登录过于频繁（429），请 ${Math.ceil((workerLoginBlockedUntil - Date.now()) / 1000)} 秒后重试`);
+    throw new Error(joined(serverReason, t("task.registry.workerLoginRetryIn", { s: Math.ceil((workerLoginBlockedUntil - Date.now()) / 1000) })));
   }
   let response: Response;
   try {
@@ -165,9 +167,9 @@ export async function apiLogin(host: string, workerUrl: string, creds: Creds, si
     });
   } catch (error) {
     if (signal.aborted) throw error;
-    throw new Error(`${serverReason}；无法连接 CF Worker`);
+    throw new Error(joined(serverReason, t("task.registry.workerUnreachableShort")));
   }
-  if (response.status === 405) throw new Error(`${serverReason}；当前 Worker 不支持登录，请重新部署最新的 registry-proxy.js`);
+  if (response.status === 405) throw new Error(joined(serverReason, t("task.registry.workerNoLogin")));
   if (response.status === 401 || response.status === 400) {
     await response.body?.cancel();
     throw invalid();
@@ -176,7 +178,7 @@ export async function apiLogin(host: string, workerUrl: string, creds: Creds, si
     const retry = Number(response.headers.get("Retry-After"));
     workerLoginBlockedUntil = Date.now() + (Number.isFinite(retry) && retry > 0 ? retry : 60) * 1000;
   }
-  if (!response.ok) throw new Error(`${serverReason}；${(await registryResponseError(response, "经 Worker 登录")).message}`);
+  if (!response.ok) throw new Error(joined(serverReason, (await registryResponseError(response, "workerLogin")).message));
   return keep(await tokenFrom(response, label));
 }
 
@@ -194,7 +196,7 @@ async function hubHeaders(workerUrl: string, creds: Creds | undefined, signal: A
     return { headers, auth: { user: creds.username } as HubAuth };
   } catch (error) {
     if (signal.aborted) throw error;
-    return { headers, auth: { error: error instanceof Error ? error.message : "登录失败" } as HubAuth };
+    return { headers, auth: { error: error instanceof Error ? error.message : t("task.registry.loginFailed") } as HubAuth };
   }
 }
 
@@ -229,7 +231,7 @@ async function hubGet(route: RemoteRoute, target: URL, signal: AbortSignal) {
 
 async function readSearchJSON(response: Response): Promise<Record<string, unknown>> {
   const data: unknown = JSON.parse(new TextDecoder().decode(await readBounded(response, MAX_SEARCH_RESPONSE)));
-  if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("镜像仓库返回了无效的搜索结果");
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error(t("task.registry.invalidSearch"));
   return data as Record<string, unknown>;
 }
 
@@ -238,15 +240,15 @@ const count = (value: unknown) => typeof value === "number" && Number.isFinite(v
 /** Hub search over the route; on the Worker as its Docker Hub account, if any. */
 export async function searchRepositories(query: string, route: RemoteRoute, signal: AbortSignal, page = 1) {
   const keyword = query.trim();
-  if (keyword.length < 2 || keyword.length > MAX_SEARCH_KEYWORD_LENGTH) throw new Error("搜索关键词需为 2–128 个字符");
+  if (keyword.length < 2 || keyword.length > MAX_SEARCH_KEYWORD_LENGTH) throw new Error(t("task.registry.keywordLength"));
   const url = new URL("https://hub.docker.com/v2/search/repositories/");
   url.searchParams.set("query", keyword);
   url.searchParams.set("page_size", String(REPOSITORY_PAGE_SIZE));
   url.searchParams.set("page", String(page));
   const { response, auth } = await hubGet(route, url, signal);
-  if (!response.ok) throw await registryResponseError(response, "搜索镜像");
+  if (!response.ok) throw await registryResponseError(response, "search");
   const data = await readSearchJSON(response);
-  if (!Array.isArray(data.results)) throw new Error("镜像仓库返回了无效的搜索结果");
+  if (!Array.isArray(data.results)) throw new Error(t("task.registry.invalidSearch"));
   const items: RegistryRepository[] = [];
   for (const result of data.results.slice(0, REPOSITORY_PAGE_SIZE)) {
     if (!result || typeof result !== "object") continue;
@@ -277,7 +279,7 @@ function checkedRef(ref: string) {
   // Validate the raw host while letting URL normalize case, ports and IPv6.
   if (!/^[\w.[\]:-]+$/.test(parsed.registryHost) || parsed.registryHost.endsWith(":") || base.pathname !== "/" || base.search || base.hash ||
       base.username || base.password || parsed.repository.length > 255 || !repositoryPattern.test(parsed.repository)) {
-    throw new Error("请输入有效的镜像仓库名，例如 ghcr.io/owner/app");
+    throw new Error(t("task.registry.invalidRepo"));
   }
   return { ...parsed, base, display: parsed.displayRef.slice(0, parsed.displayRef.lastIndexOf(":")) };
 }
@@ -297,9 +299,9 @@ async function listHubTags(repository: string, display: string, route: RemoteRou
   url.searchParams.set("ordering", "last_updated");
   if (filter) url.searchParams.set("name", filter);
   const { response, auth } = await hubGet(route, url, signal);
-  if (!response.ok) throw await registryResponseError(response, "获取标签");
+  if (!response.ok) throw await registryResponseError(response, "tags");
   const data = await readSearchJSON(response);
-  if (!Array.isArray(data.results)) throw new Error("镜像仓库返回了无效的标签列表");
+  if (!Array.isArray(data.results)) throw new Error(t("task.registry.invalidTags"));
   const tags: RegistryTag[] = [];
   for (const result of data.results.slice(0, HUB_TAG_PAGE_SIZE)) {
     if (!result || typeof result !== "object") continue;
@@ -322,7 +324,7 @@ async function listHubTags(repository: string, display: string, route: RemoteRou
 }
 
 function tagNames(data: Record<string, unknown>, after = ""): string[] {
-  if (data.tags !== null && data.tags !== undefined && !Array.isArray(data.tags)) throw new Error("镜像仓库返回了无效的标签列表");
+  if (data.tags !== null && data.tags !== undefined && !Array.isArray(data.tags)) throw new Error(t("task.registry.invalidTags"));
   return ((data.tags ?? []) as unknown[]).filter((tag): tag is string => typeof tag === "string" && tagPattern.test(tag) && tag > after);
 }
 
@@ -338,7 +340,7 @@ async function listV2Tags(parsed: ReturnType<typeof checkedRef>, route: RemoteRo
   if (route.kind === "server") {
     // The server follows the registry's pagination itself.
     const response = await serverGet(route, listUrl(""), signal);
-    if (!response.ok) throw await registryResponseError(response, "获取标签");
+    if (!response.ok) throw await registryResponseError(response, "tags");
     for (const tag of tagNames(await readSearchJSON(response)).slice(0, V2_TAG_PAGE_SIZE * V2_TAG_MAX_PAGES)) names.add(tag);
   } else {
     const creds = credsFor(route.creds, `${parsed.registryHost}/${parsed.repository}`);
@@ -363,14 +365,14 @@ export async function listRegistryTags(ref: string, route: RemoteRoute, signal: 
     return await listHubTags(parsed.repository, parsed.display, route, signal, cursor, filter.trim().slice(0, 128));
   } catch (error) {
     if (signal.aborted || cursor) throw error;
-    const text = String(error);
+    const status = error instanceof RegistryError ? error.status : 0;
     // The registry API counts per account (or per pull quota), not per shared IP.
-    if (/（429）/.test(text)) {
-      return { ...await listV2Tags(parsed, route, signal), notice: "Docker Hub API 限额已满，已改用 registry 接口：仅显示标签名，按版本号排序" };
+    if (status === 429) {
+      return { ...await listV2Tags(parsed, route, signal), notice: t("task.registry.hubQuota") };
     }
     // Private Hub repositories are invisible to the anonymous Hub API.
     const hasAccount = route.kind === "worker" ? !!credsFor(route.creds, ref) : !!route.registryIds?.length;
-    if (hasAccount && /（40[134]）/.test(text)) return listV2Tags(parsed, route, signal);
+    if (hasAccount && (status === 401 || status === 403 || status === 404)) return listV2Tags(parsed, route, signal);
     throw error;
   }
 }
@@ -398,7 +400,7 @@ const describeTokens = new Map<string, { header: string | null }>();
 async function registryObject(route: RemoteRoute, ref: string, url: string, accept: string, signal: AbortSignal): Promise<Response> {
   if (route.kind === "server") {
     const response = await serverGet(route, url, signal, accept);
-    if (!response.ok) throw await registryResponseError(response, "读取镜像信息");
+    if (!response.ok) throw await registryResponseError(response, "inspect");
     return response;
   }
   const key = `${route.workerUrl}\n${url.replace(/\/(manifests|blobs)\/.*$/, "")}`;
