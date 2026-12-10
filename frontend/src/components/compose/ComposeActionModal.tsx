@@ -9,6 +9,7 @@ import { get } from "../../api/client";
 import { ComposeImageList } from "../shared/ComposeImageList";
 import { composeImageFocus, entriesFromPlan, type ComposeImageEntry, type ComposePlanVerb } from "../shared/composeImages";
 import { settled } from "../../stores/resource";
+import { t } from "../../i18n";
 
 export interface ComposeAction { id: string; name: string; verb: ComposeVerb; canBuild?: boolean; self?: boolean; }
 
@@ -33,16 +34,15 @@ export const isComposeRunning = (id: string, verb: ComposeVerb) =>
 // project after the images are ready.
 // Down always asks; stop asks only for phyless's own project, which it cannot
 // start again by itself afterwards.
-const SELF_STOP_WARNING = "此项目包含 phyless 自身，执行后 phyless 将停止，需在主机上手动启动。";
 export const requestComposeAction = async (a: ComposeAction, openOptions: (a: ComposeAction) => void) => {
   if (a.verb === "up" || a.verb === "pull" || a.verb === "build" || a.verb === "update") { openOptions(a); return; }
   if (a.verb === "down" && !await confirmAction(
-    `停止并移除 ${a.name} 的所有容器和网络？${a.self ? `\n${SELF_STOP_WARNING}` : ""}`,
-    { title: "停止并移除 Compose", confirmText: "继续", danger: true },
+    t("compose.action.downConfirm", { name: a.name, self: !!a.self }),
+    { title: t("compose.action.downConfirmTitle"), confirmText: t("compose.action.continue"), danger: true },
   )) return;
   if (a.verb === "stop" && a.self && !await confirmAction(
-    `停止 ${a.name}？\n${SELF_STOP_WARNING}`,
-    { title: "停止 Compose", confirmText: "停止", danger: true },
+    t("compose.action.stopConfirm", { name: a.name }),
+    { title: t("compose.action.stopConfirmTitle"), confirmText: t("common.action.stop"), danger: true },
   )) return;
   void startComposeAction(a);
 };
@@ -114,22 +114,22 @@ export const ComposeActionModal: Component<{
   };
   return (
     <Show when={props.target}>
-      {(t) => (
-        <Modal open onClose={close} title={`${VERB_LABEL[t().verb]} — ${t().name}`}>
-          <p class="mb-3 text-xs text-zinc-500">代理和仓库凭据仅对本次 Compose 操作生效，不会写入项目文件或容器环境。</p>
-          <Show when={t().verb === "up" && !isBrowserDownload(pull.value)}>
+      {(target) => (
+        <Modal open onClose={close} title={`${VERB_LABEL[target().verb]} — ${target().name}`}>
+          <p class="mb-3 text-xs text-zinc-500">{t("compose.modal.note")}</p>
+          <Show when={target().verb === "up" && !isBrowserDownload(pull.value)}>
             <label class="mb-3 block">
-              <span class="mb-1 block text-xs text-zinc-500">镜像拉取策略</span>
+              <span class="mb-1 block text-xs text-zinc-500">{t("compose.modal.pullPolicy")}</span>
               <div class="relative">
                 <select
                   class={`${fieldCls} appearance-none pr-8`}
-                  aria-label="镜像拉取策略"
+                  aria-label={t("compose.modal.pullPolicy")}
                   value={pullPolicy()}
                   onChange={(e) => setPullPolicy(e.currentTarget.value)}
                 >
-                  <option value="missing">缺失时拉取（默认）</option>
-                  <option value="never">不拉取，使用本地已有镜像</option>
-                  <option value="always">总是拉取</option>
+                  <option value="missing">{t("compose.modal.policyMissing")}</option>
+                  <option value="never">{t("compose.modal.policyNever")}</option>
+                  <option value="always">{t("compose.modal.policyAlways")}</option>
                 </select>
                 <span class="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-xs text-zinc-500">▾</span>
               </div>
@@ -137,18 +137,18 @@ export const ComposeActionModal: Component<{
           </Show>
           <div class="mb-3">
             <div class="mb-1 flex flex-wrap items-baseline gap-x-2 text-xs text-zinc-500">
-              <span>{t().verb === "build" ? "构建" : "镜像"}</span>
-              <Show when={plan.loading}><span>解析中…</span></Show>
-              <Show when={fromContainers()}><span title="Compose 文件无法读取，按现有运行中容器显示">来自现有容器</span></Show>
+              <span>{target().verb === "build" ? t("compose.modal.build") : t("compose.modal.images")}</span>
+              <Show when={plan.loading}><span>{t("compose.modal.resolving")}</span></Show>
+              <Show when={fromContainers()}><span title={t("compose.modal.fromContainersTitle")}>{t("compose.modal.fromContainers")}</span></Show>
             </div>
-            <Show when={entries().length} fallback={<Show when={!plan.loading}><p class="text-xs text-zinc-500">没有需要拉取的镜像</p></Show>}>
+            <Show when={entries().length} fallback={<Show when={!plan.loading}><p class="text-xs text-zinc-500">{t("compose.modal.noImages")}</p></Show>}>
               <ComposeImageList entries={entries()} />
             </Show>
           </div>
           <PullOptions options={pull} allowBrowser images={focus().refs} usage={focus().usage} />
           <div class="mt-4 flex justify-end gap-2">
-            <Button onClick={close}>取消</Button>
-            <Button variant="primary" onClick={start}>{VERB_LABEL[t().verb]}</Button>
+            <Button onClick={close}>{t("common.action.cancel")}</Button>
+            <Button variant="primary" onClick={start}>{VERB_LABEL[target().verb]}</Button>
           </div>
         </Modal>
       )}

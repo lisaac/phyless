@@ -28,6 +28,7 @@ import { JsonView } from "../shared/JsonView";
 import { AutoUpdateBadge } from "../shared/AutoUpdate";
 import { sumUsage, useContainerStats } from "../../stores/stats";
 import { ACTION_LINE, META_LINE, UsageLine } from "../containers/UsageLine";
+import { errorText, t, T } from "../../i18n";
 
 // Files-tab links for the Compose 文件 column; only files under base_dir are reachable there.
 const fileLinkCls = "text-zinc-400 transition-colors hover:text-indigo-400 hover:underline";
@@ -40,12 +41,13 @@ export const composeFileRel = (baseDir: string, file: string) => {
 const BUILD_ICON = "m15 12-8.5 8.5c-.83.83-2.17.83-3 0a2.12 2.12 0 0 1 0-3L12 9M17.64 15 22 10.64M20.91 11.7l-1.25-1.25c-.6-.6-.93-1.4-.93-2.25v-.86L16.01 4.6a5.56 5.56 0 0 0-3.94-1.64H9l.92.82A6.18 6.18 0 0 1 12 8.4v1.56l2 2h2.47l2.26 1.91";
 const DEFAULT_RUN = "docker run -d --name my-container nginx:latest";
 const inState = (s: ComposeProjectState) => (p: ComposeProject) => composeProjectState(p) === s;
+// ListFilter labels are plain strings: getters translate them at render time.
 const STATUS_FILTERS: ListFilter<ComposeProject>[] = [
-  { key: "running", label: "运行中", tone: "emerald", match: inState("running") },
-  { key: "partial", label: "部分运行", tone: "sky", match: inState("partial") },
-  { key: "stopped", label: "已停止", tone: "zinc", match: inState("stopped") },
-  { key: "empty", label: "未部署", tone: "zinc", match: inState("empty") },
-  { key: "discovered", label: "未注册", tone: "violet", group: "source", title: "筛选发现但尚未注册的项目", match: (p) => !!p.discovered },
+  { key: "running", get label() { return t("common.state.running"); }, tone: "emerald", match: inState("running") },
+  { key: "partial", get label() { return t("compose.state.partial"); }, tone: "sky", match: inState("partial") },
+  { key: "stopped", get label() { return t("common.state.stopped"); }, tone: "zinc", match: inState("stopped") },
+  { key: "empty", get label() { return t("compose.state.notDeployed"); }, tone: "zinc", match: inState("empty") },
+  { key: "discovered", get label() { return t("compose.state.unregistered"); }, tone: "violet", group: "source", get title() { return t("compose.state.unregisteredTitle"); }, match: (p) => !!p.discovered },
 ];
 
 export const ComposeListPage: Component = () => {
@@ -102,8 +104,8 @@ export const ComposeListPage: Component = () => {
     const ps = picked().filter((p) => composeActionAvailability(p)[verb]);
     if (!ps.length) return;
     if (verb === "down" && !await confirmAction(
-      `停止并移除选中的 ${ps.length} 个项目的所有容器和网络？${ps.some((p) => p.self) ? "\n其中包含 phyless 自身，执行后 phyless 将停止，需在主机上手动启动。" : ""}`,
-      { title: "停止并移除 Compose", confirmText: "继续", danger: true },
+      t("compose.action.downManyConfirm", { n: ps.length, self: ps.some((p) => p.self) }),
+      { title: t("compose.action.downConfirmTitle"), confirmText: t("compose.action.continue"), danger: true },
     )) return;
     setSelected(new Set<string>());
     for (const p of ps) {
@@ -129,12 +131,12 @@ export const ComposeListPage: Component = () => {
   };
 
   const remove = async (id: string, name: string) => {
-    if (!await confirmAction(`注销 Compose 项目 ${name}？`, { title: "注销 Compose 项目", confirmText: "注销", danger: true })) return;
+    if (!await confirmAction(t("compose.list.unregisterConfirm", { name }), { title: t("compose.list.unregisterTitle"), confirmText: t("compose.list.unregisterConfirmText"), danger: true })) return;
     try {
-      await queued(`注销 Compose ${name}`, "DELETE", `/api/compose?id=${encodeURIComponent(id)}`, undefined, { key: `compose:${id}` });
+      await queued(() => t("compose.list.unregisterTask", { name }), "DELETE", `/api/compose?id=${encodeURIComponent(id)}`, undefined, { key: `compose:${id}` });
       await store.refresh();
-      toast.success("已注销");
-    } catch (e) { toast.error((e as Error).message); }
+      toast.success(() => t("compose.list.unregistered"));
+    } catch (e) { toast.error(errorText(e)); }
   };
 
   // Discovered projects carry the raw compose labels (working_dir /
@@ -143,55 +145,55 @@ export const ComposeListPage: Component = () => {
   const register = async (p: ComposeProject) => {
     const name = p.project_name || p.name;
     try {
-      await queued(`注册 Compose ${name}`, "POST", "/api/compose",
+      await queued(() => t("compose.list.registerTask", { name }), "POST", "/api/compose",
         { name, base_dir: p.base_dir, compose_file: p.compose_file, env_file: p.env_file ?? "" }, { key: `compose:${p.id}` });
       await store.refresh();
-      toast.success("已注册");
-    } catch (e) { toast.error((e as Error).message); }
+      toast.success(() => t("compose.list.registered"));
+    } catch (e) { toast.error(errorText(e)); }
   };
 
   return (
     <div>
       <PageHeader title="Compose">
         <Show when={hasRole("admin")}>
-          <Button onClick={() => setShowSettings(true)}>设置</Button>
+          <Button onClick={() => setShowSettings(true)}>{t("compose.list.settings")}</Button>
         </Show>
         <Show when={hasRole("operator")}>
-          <Button variant="primary" onClick={() => setShow(true)}>注册项目</Button>
+          <Button variant="primary" onClick={() => setShow(true)}>{t("compose.list.register")}</Button>
         </Show>
       </PageHeader>
       <div class="mb-3">
-        <SearchBox value={view.query()} onInput={view.setQuery} placeholder="搜索 Compose…" />
+        <SearchBox value={view.query()} onInput={view.setQuery} placeholder={t("compose.list.search")} />
       </div>
 
       <div class="mb-3 flex flex-wrap items-center gap-1.5 border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs">
-        <input type="checkbox" aria-label="全选项目" checked={allSel()} onChange={(e) => toggleAll(e.currentTarget.checked)} />
-        <span class="min-w-[4rem] text-zinc-500">{n() > 0 ? `${n()} 已选` : "全选"}</span>
+        <input type="checkbox" aria-label={t("compose.list.selectAllLabel")} checked={allSel()} onChange={(e) => toggleAll(e.currentTarget.checked)} />
+        <span class="min-w-[4rem] text-zinc-500">{n() > 0 ? t("compose.list.selected", { n: n() }) : t("compose.list.selectAll")}</span>
         <Show when={hasRole("operator")}>
           <span class="text-zinc-400">│</span>
-          <Btn title="docker compose up -d（默认选项）" disabled={n() === 0} onClick={() => void bulk("up")}>▶ 启动</Btn>
-          <Btn title="docker compose stop" disabled={n() === 0} onClick={() => void bulk("stop")}>■ 停止</Btn>
-          <Btn title="docker compose pause" disabled={n() === 0} onClick={() => void bulk("pause")}>⏸ 暂停</Btn>
-          <Btn title="docker compose restart" disabled={n() === 0} onClick={() => void bulk("restart")}>↺ 重启</Btn>
-          <Btn title="docker compose down（停止并移除容器、网络）" danger disabled={n() === 0} onClick={() => void bulk("down")}>⏻ Down</Btn>
+          <Btn title={t("compose.action.upDefaultTitle")} disabled={n() === 0} onClick={() => void bulk("up")}>▶ {t("common.action.start")}</Btn>
+          <Btn title="docker compose stop" disabled={n() === 0} onClick={() => void bulk("stop")}>■ {t("common.action.stop")}</Btn>
+          <Btn title="docker compose pause" disabled={n() === 0} onClick={() => void bulk("pause")}>⏸ {t("common.action.pause")}</Btn>
+          <Btn title="docker compose restart" disabled={n() === 0} onClick={() => void bulk("restart")}>↺ {t("common.action.restart")}</Btn>
+          <Btn title={t("compose.action.downTitle")} danger disabled={n() === 0} onClick={() => void bulk("down")}>⏻ Down</Btn>
         </Show>
         <span class="text-zinc-400">│</span>
-        <Btn title="基于选中项目的所有容器创建容器 / 注册 Compose" onClick={bulkRun}>
+        <Btn title={t("compose.action.runSelectedTitle")} onClick={bulkRun}>
           <span class="inline-flex items-center gap-1"><ComposeIcon size={14} /> Run/Compose</span>
         </Btn>
         <span class="text-zinc-400">│</span>
         <FilterChips view={view} onChange={() => setSelected(new Set<string>())} />
         <Show when={n() > 0}>
-          <button class="ml-auto text-zinc-400 hover:text-zinc-100" onClick={() => setSelected(new Set<string>())}>清除</button>
+          <button class="ml-auto text-zinc-400 hover:text-zinc-100" onClick={() => setSelected(new Set<string>())}>{t("common.action.clear")}</button>
         </Show>
       </div>
       <Show when={store.error()}><p class="mb-2 text-sm text-red-400">{store.error()}</p></Show>
 
       <div class="overflow-x-auto border border-zinc-800">
         <div class="hidden border-b border-zinc-800 text-xs text-zinc-500 sm:flex">
-          <SortHead view={view} k="name" class="w-96 shrink-0 px-3 py-2">项目</SortHead>
-          <SortHead view={view} k="status" class="w-32 shrink-0 px-3 py-2">运行状态</SortHead>
-          <SortHead view={view} k="file" class="min-w-0 flex-1 px-3 py-2">Compose 文件</SortHead>
+          <SortHead view={view} k="name" class="w-96 shrink-0 px-3 py-2">{t("compose.list.colProject")}</SortHead>
+          <SortHead view={view} k="status" class="w-32 shrink-0 px-3 py-2">{t("compose.list.colStatus")}</SortHead>
+          <SortHead view={view} k="file" class="min-w-0 flex-1 px-3 py-2">{t("compose.list.colFile")}</SortHead>
         </div>
         <div class="divide-y divide-zinc-800">
           <For each={view.visible()}>
@@ -202,7 +204,7 @@ export const ComposeListPage: Component = () => {
               const rep = () => representative(cs());
               const usage = () => sumUsage(cs().filter((c) => c.State === "running").map((c) => c.Id));
               const usageLine = (cls: string) => (
-                <Show when={usage()}>{(u) => <UsageLine u={u()} label="运行中容器合计" class={cls} />}</Show>
+                <Show when={usage()}>{(u) => <UsageLine u={u()} label={t("compose.list.usageTotal")} class={cls} />}</Show>
               );
               const state = () => composeProjectState(p);
               const available = () => composeActionAvailability(p);
@@ -224,47 +226,48 @@ export const ComposeListPage: Component = () => {
                     : "hover:bg-white/[0.03]";
               // Clicking the running-status text expands the project's containers;
               // the rest of the row selects it.
+              const runState = () => (p.total ? t("compose.state.runningOf", { running: p.running ?? 0, total: p.total }) : t("compose.state.notDeployed"));
               const statusText = () => (
-                <Show when={hasContainers()} fallback={<span class={statusColor() || "text-zinc-500"}>{p.total ? `${p.running ?? 0}/${p.total} 运行中` : "未部署"}</span>}>
+                <Show when={hasContainers()} fallback={<span class={statusColor() || "text-zinc-500"}>{runState()}</span>}>
                   <button
                     class={`inline-flex items-center gap-1 border-b border-dashed border-current transition-opacity hover:opacity-80 ${statusColor() || "text-zinc-400"}`}
-                    title={isOpen() ? "收起容器" : "展开容器"}
+                    title={isOpen() ? t("compose.list.collapse") : t("compose.list.expand")}
                     aria-expanded={isOpen()}
                     onClick={(e) => { e.stopPropagation(); toggleExpand(p.id); }}
                   >
                     <span class={`inline-block text-[9px] transition-transform ${isOpen() ? "rotate-90" : ""}`}>▶</span>
-                    {p.total ? `${p.running ?? 0}/${p.total} 运行中` : "未部署"}
+                    {runState()}
                   </button>
                 </Show>
               );
               const actionButtons = () => (
                 <>
                   <Show when={hasRole("operator")}>
-                    <IBtn title={available().up ? "docker compose up -d" : "项目中的容器均已运行"} disabled={!available().up} loading={isRunning(p.id, "up")} onClick={() => request({ id: p.id, name: p.name, verb: "up" })}>▶</IBtn>
-                    <IBtn title={available().pause ? "docker compose pause" : p.self ? "phyless 自身所在项目不能暂停" : "没有运行中的容器可暂停"} disabled={!available().pause} loading={isRunning(p.id, "pause")} onClick={() => request({ id: p.id, name: p.name, verb: "pause" })}>⏸</IBtn>
-                    <IBtn title={available().restart ? "docker compose restart" : "没有运行中的容器可重启"} disabled={!available().restart} loading={isRunning(p.id, "restart")} onClick={() => request({ id: p.id, name: p.name, verb: "restart" })}>↺</IBtn>
-                    <IBtn title={available().stop ? "docker compose stop" : "没有运行中的容器可停止"} disabled={!available().stop} loading={isRunning(p.id, "stop")} onClick={() => request({ id: p.id, name: p.name, verb: "stop", self: p.self })}>■</IBtn>
+                    <IBtn title={available().up ? "docker compose up -d" : t("compose.action.allRunning")} disabled={!available().up} loading={isRunning(p.id, "up")} onClick={() => request({ id: p.id, name: p.name, verb: "up" })}>▶</IBtn>
+                    <IBtn title={available().pause ? "docker compose pause" : p.self ? t("compose.action.selfNoPause") : t("compose.action.noPause")} disabled={!available().pause} loading={isRunning(p.id, "pause")} onClick={() => request({ id: p.id, name: p.name, verb: "pause" })}>⏸</IBtn>
+                    <IBtn title={available().restart ? "docker compose restart" : t("compose.action.noRestart")} disabled={!available().restart} loading={isRunning(p.id, "restart")} onClick={() => request({ id: p.id, name: p.name, verb: "restart" })}>↺</IBtn>
+                    <IBtn title={available().stop ? "docker compose stop" : t("compose.action.noStop")} disabled={!available().stop} loading={isRunning(p.id, "stop")} onClick={() => request({ id: p.id, name: p.name, verb: "stop", self: p.self })}>■</IBtn>
                     <span class="mx-0.5 text-zinc-400">│</span>
-                    <IBtn title={p.can_build ? "Build：构建镜像并拉取其余镜像；不执行 down/up" : "Pull：拉取镜像；不执行 down/up"} loading={isRunning(p.id, "pull")} onClick={() => request({ id: p.id, name: p.name, verb: "pull", canBuild: p.can_build })}>
+                    <IBtn title={p.can_build ? t("compose.action.buildTitle") : t("compose.action.pullTitle")} loading={isRunning(p.id, "pull")} onClick={() => request({ id: p.id, name: p.name, verb: "pull", canBuild: p.can_build })}>
                       <Show when={p.can_build} fallback="↓"><Ico path={BUILD_ICON} /></Show>
                     </IBtn>
-                    <IBtn title="Update：Pull/Build → down → up" loading={isRunning(p.id, "update")} onClick={() => request({ id: p.id, name: p.name, verb: "update", canBuild: p.can_build })}>↑</IBtn>
+                    <IBtn title={t("compose.action.updateTitle")} loading={isRunning(p.id, "update")} onClick={() => request({ id: p.id, name: p.name, verb: "update", canBuild: p.can_build })}>↑</IBtn>
                     <span class="mx-0.5 text-zinc-400">│</span>
                   </Show>
                   <IBtn title="inspect" onClick={() => setInspectFor(p)}>
                     <Ico path="M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM21 21l-4.35-4.35" />
                   </IBtn>
-                  <IBtn title="基于项目下所有容器创建容器 / 注册 Compose" onClick={() => void runProject(cs().map((c) => c.Id))}>
+                  <IBtn title={t("compose.action.runTitle")} onClick={() => void runProject(cs().map((c) => c.Id))}>
                     <ComposeIcon size={14} />
                   </IBtn>
                   <Show when={hasRole("operator")}>
                     <span class="mx-0.5 text-zinc-400">│</span>
-                    <Show when={p.discovered} fallback={<IBtn danger title="注销项目" onClick={() => remove(p.id, p.name)}>⊖</IBtn>}>
-                      <IBtn title={p.discovery_source === "directory" ? "注册此目录中的 Compose YAML 文件；不会修改原文件" : "将容器发现的 Compose 项目注册到当前服务器；不会修改原文件"} loading={isPending((t) => t.key === `compose:${p.id}`)} onClick={() => void register(p)}>⊕</IBtn>
+                    <Show when={p.discovered} fallback={<IBtn danger title={t("compose.list.unregister")} onClick={() => remove(p.id, p.name)}>⊖</IBtn>}>
+                      <IBtn title={p.discovery_source === "directory" ? t("compose.list.registerDirTitle") : t("compose.list.registerDiscoveredTitle")} loading={isPending((t) => t.key === `compose:${p.id}`)} onClick={() => void register(p)}>⊕</IBtn>
                     </Show>
                     <IBtn
                       danger
-                      title={available().down ? "docker compose down（停止并移除容器、网络）" : "没有已部署的容器可移除"}
+                      title={available().down ? t("compose.action.downTitle") : t("compose.action.noDown")}
                       disabled={!available().down}
                       loading={isRunning(p.id, "down")}
                       onClick={() => request({ id: p.id, name: p.name, verb: "down", self: p.self })}
@@ -293,18 +296,18 @@ export const ComposeListPage: Component = () => {
                             <AutoUpdateBadge kind="compose" target={p.id} title={p.name} composeImages={entriesFromContainers(cs())} />
                             <Show when={p.discovered}>
                               <Show when={fromDir()} fallback={
-                                <span class="border border-violet-500/40 bg-violet-500/15 px-1.5 py-0.5 text-[10px] text-violet-300" title="根据运行中 Docker 容器的 Compose 标签发现；尚未手动注册，点击加号可注册">运行中发现</span>
+                                <span class="border border-violet-500/40 bg-violet-500/15 px-1.5 py-0.5 text-[10px] text-violet-300" title={t("compose.list.discoveredTitle")}>{t("compose.list.discovered")}</span>
                               }>
-                                <span class="border border-dashed border-teal-500/50 px-1.5 py-0.5 text-[10px] text-teal-400" title="在 Compose 设置的搜索目录中发现 YAML 文件；尚未部署或注册，点击加号可注册">目录中发现</span>
+                                <span class="border border-dashed border-teal-500/50 px-1.5 py-0.5 text-[10px] text-teal-400" title={t("compose.list.fromDirTitle")}>{t("compose.list.fromDir")}</span>
                               </Show>
                             </Show>
                             <Show when={p.can_build}>
-                              <span class="bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-400" title="Compose 文件中有服务声明了 build">build</span>
+                              <span class="bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-400" title={t("compose.list.buildTitle")}>build</span>
                             </Show>
                             <span class="text-xs sm:hidden">{statusText()}</span>
                           </div>
                           <Show when={rep()}>
-                            {(r) => <div class={`text-zinc-400 ${META_LINE}`}><ContainerStatus state={r().State} status={r().Status} />{" · 创建 "}{fmtRelTime(r().Created)}</div>}
+                            {(r) => <div class={`text-zinc-400 ${META_LINE}`}><ContainerStatus state={r().State} status={r().Status} />{t("compose.list.createdAgo", { time: fmtRelTime(r().Created) })}</div>}
                           </Show>
                           {usageLine(`sm:hidden ${META_LINE}`)}
                           <div class={`hidden flex-wrap sm:flex ${ACTION_LINE}`}>{actionButtons()}</div>
@@ -321,7 +324,7 @@ export const ComposeListPage: Component = () => {
                           const rel = composeFileRel(p.base_dir, file);
                           return (
                             <Show when={rel} fallback={<div class="truncate font-mono text-[11px] text-zinc-400" title={file}>{file}</div>}>
-                              <a href={filesUrl(p.id, rel!)} class={`block truncate font-mono text-[11px] ${fileLinkCls}`} title={`在文件页打开 ${file}`}
+                              <a href={filesUrl(p.id, rel!)} class={`block truncate font-mono text-[11px] ${fileLinkCls}`} title={t("compose.list.openFile", { file })}
                                 onClick={(e) => { e.stopPropagation(); e.preventDefault(); navigate(filesUrl(p.id, rel!), { replace: true }); }}>{file}</a>
                             </Show>
                           );
@@ -329,8 +332,8 @@ export const ComposeListPage: Component = () => {
                       </More>
                       <Show when={p.base_dir}>
                         <div class="mt-0.5 truncate font-mono text-[11px] text-zinc-500">
-                          目录：<a href={filesUrl(p.id)} class={fileLinkCls} title={`浏览 ${p.base_dir}`}
-                            onClick={(e) => { e.stopPropagation(); e.preventDefault(); navigate(filesUrl(p.id), { replace: true }); }}>{p.base_dir}</a>
+                          <T k="compose.link.dir" slots={{ dir: <a href={filesUrl(p.id)} class={fileLinkCls} title={t("compose.list.browseDir", { dir: p.base_dir })}
+                            onClick={(e) => { e.stopPropagation(); e.preventDefault(); navigate(filesUrl(p.id), { replace: true }); }}>{p.base_dir}</a> }} />
                         </div>
                       </Show>
                     </div>
@@ -349,8 +352,8 @@ export const ComposeListPage: Component = () => {
                         <div class="border-t border-zinc-800 bg-zinc-900/40 px-3 pb-3 pt-2 sm:px-4">
                           <div class="border-l-2 border-indigo-500/30 pl-3">
                             <div class="mb-1 flex items-center gap-2 text-[11px] text-zinc-500">
-                              <span class="font-medium text-zinc-400">容器</span>
-                              <span>{cs().length} 个</span>
+                              <span class="font-medium text-zinc-400">{t("compose.list.containers")}</span>
+                              <span>{t("common.unit.items", { n: cs().length })}</span>
                             </div>
                             <div class="divide-y divide-zinc-800/80">
                               <For each={cs()}>
@@ -380,7 +383,7 @@ export const ComposeListPage: Component = () => {
         </div>
         <Show when={view.filtered().length === 0 && !store.error()}>
           <div class="py-16 text-center text-zinc-400">
-            {store.items().length === 0 ? "暂无 Compose 项目" : "无匹配结果"}
+            {store.items().length === 0 ? t("compose.list.empty") : t("common.state.noResults")}
           </div>
         </Show>
       </div>
@@ -408,7 +411,7 @@ export const ComposeListPage: Component = () => {
       <ComposeActionModal target={composeTarget()} running={projectImages(composeTarget()?.id)} onClose={() => setComposeTarget(null)} />
 
       <Modal open={!!inspectFor()} onClose={() => setInspectFor(null)} title={`Inspect · ${inspectFor()?.name ?? ""}`} wide>
-        <Show when={!inspectData.loading} fallback={<p class="text-xs text-zinc-500">加载中…</p>}>
+        <Show when={!inspectData.loading} fallback={<p class="text-xs text-zinc-500">{t("common.state.loading")}</p>}>
           <ComposeInfo data={inspectData()} containers={inspectFor() ? containersOf(inspectFor()!, containers.items()) : []} />
           <JsonView data={inspectData()} />
         </Show>

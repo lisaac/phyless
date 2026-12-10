@@ -10,7 +10,7 @@ import { streamDownload } from "../../api/download";
 import { toast } from "../shared/Toast";
 import { hasRole } from "../../stores/auth";
 import { canSaveFile, createLatestFileRequest } from "../../stores/latestFile";
-import { fmt } from "../../i18n";
+import { errorText, fmt, t } from "../../i18n";
 
 // pick CodeMirror language from extension
 function langFor(name: string): "yaml" | "json" | "text" {
@@ -47,14 +47,14 @@ export const ConfigFilesPage: Component = () => {
     try {
       const result = await fetchTextFile(`/api/config/files/content?path=${encodeURIComponent(path)}`, request.signal);
       if (!fileRequest.isCurrent(request)) return;
-      if (!result) { setLoadError("未授权"); return; }
+      if (!result) { setLoadError(t("compose.editor.unauthorized")); return; }
       setContent(result.text);
       setTruncated(result.truncated);
       setLoadedPath(path);
     } catch (e) {
       if (fileRequest.isCurrent(request)) {
-        setLoadError((e as Error).message);
-        toast.error((e as Error).message);
+        setLoadError(errorText(e));
+        toast.error(errorText(e));
       }
     } finally {
       if (fileRequest.isCurrent(request)) setLoadingFile(false);
@@ -64,17 +64,18 @@ export const ConfigFilesPage: Component = () => {
   const save = async () => {
     const loaded = loadedPath() ? { id: "config", path: loadedPath() } : undefined;
     if (!canSaveFile(loaded, { id: "config", path: openPath() }, loadingFile(), loadError(), truncated())) {
-      toast.error(loadingFile() ? "文件仍在加载" : truncated() ? "文件过大，无法安全保存" : "文件加载失败，无法保存");
+      const loading = loadingFile(), tooLarge = truncated();
+      toast.error(() => t(loading ? "compose.editor.stillLoading" : tooLarge ? "compose.editor.tooLarge" : "compose.editor.loadFailed"));
       return;
     }
     setSaving(true);
     try {
       const path = openPath(), body = content();
       const url = `/api/config/files/content?path=${encodeURIComponent(path)}`;
-      if (await saveGuarded((force) => queued(`保存 ${path}`, "PUT", withForce(url, force), body, { key: "config" }))) {
-        toast.success("已保存");
+      if (await saveGuarded((force) => queued(() => t("compose.editor.saveTask", { path }), "PUT", withForce(url, force), body, { key: "config" }))) {
+        toast.success(() => t("common.state.saved"));
       }
-    } catch (e) { toast.error((e as Error).message); }
+    } catch (e) { toast.error(errorText(e)); }
     finally { setSaving(false); }
   };
 
@@ -113,7 +114,7 @@ export const ConfigFilesPage: Component = () => {
       );
       if (generation === downloadGeneration) setDownloadState((s) => ({ ...s, done: true }));
     } catch (e) {
-      if (generation === downloadGeneration) setDownloadState((s) => ({ ...s, done: true, error: (e as Error).message }));
+      if (generation === downloadGeneration) setDownloadState((s) => ({ ...s, done: true, error: errorText(e) }));
     } finally {
       if (downloadController === controller) downloadController = undefined;
     }
@@ -122,7 +123,7 @@ export const ConfigFilesPage: Component = () => {
 
   return (
     <div>
-      <PageHeader title="本机配置" />
+      <PageHeader title={t("config.page.title")} />
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div class="h-[calc(100vh-13rem)] overflow-auto border border-zinc-800 p-2">
           <FileBrowser
@@ -134,28 +135,28 @@ export const ConfigFilesPage: Component = () => {
             onChmod={hasRole("operator") ? files.chmod : undefined}
             onUpload={hasRole("operator") ? files.upload : undefined}
             onDownload={downloadFile}
-            popout={{ kind: "config", id: "-", name: "本机配置" }}
+            popout={{ kind: "config", id: "-", name: t("config.page.title") }}
           />
         </div>
         <div class="sticky top-4 flex h-[calc(100vh-13rem)] flex-col">
           <div class="mb-1 flex items-center justify-between">
-            <span class="truncate font-mono text-xs text-zinc-400">{openPath() || "未选择文件"}</span>
+            <span class="truncate font-mono text-xs text-zinc-400">{openPath() || t("compose.editor.noFile")}</span>
             <Show when={hasRole("operator") && openPath()}>
               <Button
                 variant="primary"
                 disabled={saving() || !canSaveFile(loadedPath() ? { id: "config", path: loadedPath() } : undefined, { id: "config", path: openPath() }, loadingFile(), loadError(), truncated())}
-                title={truncated() ? "文件过大，内容已被截断，无法安全保存" : loadingFile() ? "文件加载中" : loadError() || undefined}
+                title={truncated() ? t("compose.editor.truncatedTitle") : loadingFile() ? t("compose.editor.loadingTitle") : loadError() || undefined}
                 onClick={save}
-              >保存</Button>
+              >{t("common.action.save")}</Button>
             </Show>
           </div>
           <Show when={truncated()}>
-            <p class="mb-1 text-xs text-amber-400">文件过大，仅加载了前 2MB，已禁用保存以免截断覆盖原文件。</p>
+            <p class="mb-1 text-xs text-amber-400">{t("compose.editor.truncatedNote")}</p>
           </Show>
-          <Show when={loadingFile()}><p class="mb-1 text-xs text-zinc-500">文件加载中…</p></Show>
+          <Show when={loadingFile()}><p class="mb-1 text-xs text-zinc-500">{t("compose.editor.loadingNote")}</p></Show>
           <Show when={loadError()}><p class="mb-1 text-xs text-red-400">{loadError()}</p></Show>
           <div class="min-h-0 flex-1">
-            <Show when={openPath()} fallback={<div class="flex h-full items-center justify-center text-xs text-zinc-500">点击左侧文件开始编辑</div>}>
+            <Show when={openPath()} fallback={<div class="flex h-full items-center justify-center text-xs text-zinc-500">{t("compose.editor.pickHint")}</div>}>
               <CodeEditor value={content()} onChange={setContent} language={langFor(openPath())} onSave={() => !saving() && save()} />
             </Show>
           </div>
@@ -164,7 +165,7 @@ export const ConfigFilesPage: Component = () => {
 
       <UploadStatusWidget
         active={downloadState().active}
-        label="下载"
+        label={t("common.action.download")}
         filename={downloadState().filename}
         bytesLabel={fmt.bytes(downloadState().bytes)}
         done={downloadState().done}

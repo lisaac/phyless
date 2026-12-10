@@ -4,6 +4,7 @@ import { createResourceStore } from "../../stores/resource";
 import { Btn } from "../shared/ActionButton";
 import { InfoBar, Info, ContainerLinks, cname, fmtWhen } from "../shared/Inspect";
 import type { ComposeProject, ContainerSummary } from "../../types";
+import { codeText, t } from "../../i18n";
 
 export const LABEL_PROJECT = "com.docker.compose.project";
 export const LABEL_CONFIG_FILES = "com.docker.compose.project.config_files";
@@ -93,16 +94,17 @@ export const ComposeInfo: Component<{ data: any; containers: ContainerSummary[] 
   const running = () => p.containers.filter((c) => c.State === "running").length;
   const created = () => p.containers.reduce((min, c) => (min && min < c.Created ? min : c.Created), 0);
   const services = () => Object.keys(d().services ?? {}).join(", ") || "—";
+  const loadError = () => codeText(d().load_error_code, d().load_error_params, d().load_error);
   return (
     <InfoBar kind="Compose">
-      <Info k="名称">{d().project_name || d().name || "—"}</Info>
-      <Info k="文件" title={d().compose_file}>{d().compose_file || "—"}</Info>
-      <Info k="服务" title={services()}>{services()}</Info>
-      <Info k={`容器 ${running()}/${p.containers.length}`}>
+      <Info k={t("common.field.name")}>{d().project_name || d().name || "—"}</Info>
+      <Info k={t("common.field.file")} title={d().compose_file}>{d().compose_file || "—"}</Info>
+      <Info k={t("compose.info.services")} title={services()}>{services()}</Info>
+      <Info k={t("compose.info.containers", { running: running(), total: p.containers.length })}>
         <ContainerLinks items={p.containers.map((c) => ({ Id: c.Id, Name: cname(c) }))} />
       </Info>
-      <Show when={created()}><Info k="创建">{fmtWhen(created())}</Info></Show>
-      <Show when={d().load_error}><Info k="错误" title={d().load_error}><span class="text-red-400">{d().load_error}</span></Info></Show>
+      <Show when={created()}><Info k={t("compose.info.created")}>{fmtWhen(created())}</Info></Show>
+      <Show when={d().load_error}><Info k={t("compose.info.error")} title={loadError()}><span class="text-red-400">{loadError()}</span></Info></Show>
     </InfoBar>
   );
 };
@@ -127,14 +129,14 @@ export const ComposeLink: Component<{ labels?: Record<string, string> | null; cl
   const href = () => `/compose/${project()?.id ?? `auto:${label()}`}`;
   const tip = () => {
     const x = project();
-    if (!x) return `Compose 项目：${label()}`;
+    if (!x) return t("compose.link.project", { name: label() ?? "" });
     return [
-      `Compose 项目：${x.name}`,
-      x.project_name && x.project_name !== x.name ? `项目名：${x.project_name}` : "",
-      `容器：${x.running ?? 0}/${x.total ?? 0} 运行中`,
-      x.compose_file ? `文件：${x.compose_file}` : "",
-      x.base_dir ? `目录：${x.base_dir}` : "",
-      x.discovered ? "来源：运行中发现（未注册）" : "来源：已注册",
+      t("compose.link.project", { name: x.name }),
+      x.project_name && x.project_name !== x.name ? t("compose.link.projectName", { name: x.project_name }) : "",
+      t("compose.link.containers", { running: x.running ?? 0, total: x.total ?? 0 }),
+      x.compose_file ? t("compose.link.file", { file: x.compose_file }) : "",
+      x.base_dir ? t("compose.link.dir", { dir: x.base_dir }) : "",
+      x.discovered ? t("compose.link.sourceDiscovered") : t("compose.link.sourceRegistered"),
     ].filter(Boolean).join("\n");
   };
   return (

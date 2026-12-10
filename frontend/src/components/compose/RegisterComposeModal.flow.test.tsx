@@ -21,6 +21,10 @@ vi.mock("../shared/CodeEditor", () => ({
 }));
 
 import { RegisterComposeModal } from "./RegisterComposeModal";
+import { text } from "../../i18n";
+
+// Task titles are thunks (they follow the locale); the queue renders them.
+const titles = () => mock.queued.mock.calls.map((call) => text(call[0]));
 
 beforeEach(() => {
   mock.get.mockImplementation((url: string) => Promise.resolve(url === "/api/settings/compose"
@@ -45,9 +49,10 @@ it("creates a project with both editor contents under server storage", async () 
   fireEvent.input(screen.getByPlaceholderText("例如 my-app"), { target: { value: "demo" } });
   fireEvent.input(screen.getByLabelText("env 内容"), { target: { value: "A=1\n" } });
   fireEvent.click(screen.getByText("新建并注册"));
-  await waitFor(() => expect(mock.queued).toHaveBeenCalledWith("新建 Compose demo", "POST", "/api/compose/new", {
+  await waitFor(() => expect(mock.queued).toHaveBeenCalledWith(expect.any(Function), "POST", "/api/compose/new", {
     name: "demo", compose_content: "services: {}", env_content: "A=1\n", parent_dir: "",
   }));
+  expect(titles()).toEqual(["新建 Compose demo"]);
 });
 
 it("loads a selected YAML file and saves only the changed .env before registration", async () => {
@@ -58,8 +63,9 @@ it("loads a selected YAML file and saves only the changed .env before registrati
   fireEvent.input(screen.getByLabelText("env 内容"), { target: { value: "A=new\n" } });
   fireEvent.click(screen.getByText("注册已有项目"));
   await waitFor(() => expect(mock.queued).toHaveBeenCalledTimes(2));
-  expect(mock.queued).toHaveBeenNthCalledWith(1, "保存 /srv/app/.env", "PUT", "/api/fs/file?path=%2Fsrv%2Fapp%2F.env", "A=new\n");
-  expect(mock.queued).toHaveBeenNthCalledWith(2, "注册 Compose app", "POST", "/api/compose", {
+  expect(mock.queued).toHaveBeenNthCalledWith(1, expect.any(Function), "PUT", "/api/fs/file?path=%2Fsrv%2Fapp%2F.env", "A=new\n");
+  expect(mock.queued).toHaveBeenNthCalledWith(2, expect.any(Function), "POST", "/api/compose", {
     name: "app", base_dir: "/srv/app", compose_file: "/srv/app/compose.yaml", env_file: "/srv/app/.env",
   });
+  expect(titles()).toEqual(["保存 /srv/app/.env", "注册 Compose app"]);
 });

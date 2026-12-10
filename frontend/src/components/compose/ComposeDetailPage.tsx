@@ -30,14 +30,14 @@ import { ComposeActionModal, isComposeRunning, requestComposeAction, type Compos
 import { queued } from "../../stores/taskQueue";
 import type { ComposeProject, ContainerSummary } from "../../types";
 import { JsonView } from "../shared/JsonView";
-import { fmt } from "../../i18n";
+import { codeText, errorText, fmt, t, type Text } from "../../i18n";
 
 type Tab = "info" | "inspect" | "files" | "logs";
-const TABS: { key: Tab; label: string }[] = [
-  { key: "info", label: "基本信息" },
-  { key: "inspect", label: "Inspect" },
-  { key: "files", label: "文件" },
-  { key: "logs", label: "日志" },
+const TABS: { key: Tab; label: Text }[] = [
+  { key: "info", label: () => t("compose.detail.tabInfo") },
+  { key: "inspect", label: () => "Inspect" },
+  { key: "files", label: () => t("common.field.file") },
+  { key: "logs", label: () => t("compose.detail.tabLogs") },
 ];
 
 const DEFAULT_RUN = "docker run -d --name my-container nginx:latest";
@@ -165,7 +165,7 @@ export const ComposeDetailPage: Component = () => {
       );
       if (generation === downloadGeneration) setDownloadState((s) => ({ ...s, done: true }));
     } catch (e) {
-      if (generation === downloadGeneration) setDownloadState((s) => ({ ...s, done: true, error: (e as Error).message }));
+      if (generation === downloadGeneration) setDownloadState((s) => ({ ...s, done: true, error: errorText(e) }));
     } finally {
       if (downloadController === controller) downloadController = undefined;
     }
@@ -208,7 +208,7 @@ export const ComposeDetailPage: Component = () => {
         const result = await fetchTextFile(`/api/compose/files/content?id=${encodeURIComponent(projectId)}&path=${encodeURIComponent(path)}`, request.signal);
         if (!fileRequest.isCurrent(request)) return;
         if (!result) {
-          setFileLoadError("未授权");
+          setFileLoadError(t("compose.editor.unauthorized"));
           return;
         }
         setFileContent(result.text);
@@ -216,8 +216,8 @@ export const ComposeDetailPage: Component = () => {
         setLoadedFile(request.target);
       } catch (e) {
         if (fileRequest.isCurrent(request)) {
-          setFileLoadError((e as Error).message);
-          toast.error((e as Error).message);
+          setFileLoadError(errorText(e));
+          toast.error(errorText(e));
         }
       } finally {
         if (fileRequest.isCurrent(request)) setFileLoading(false);
@@ -236,17 +236,18 @@ export const ComposeDetailPage: Component = () => {
   const saveSelectedFile = async () => {
     const loaded = loadedFile();
     if (!loaded || !canSaveFile(loaded, { id: id(), path: selectedFile() ?? "" }, fileLoading(), fileLoadError(), fileTruncated())) {
-      toast.error(fileLoading() ? "文件仍在加载" : fileTruncated() ? "文件过大，无法安全保存" : "文件加载失败，无法保存");
+      const loading = fileLoading(), tooLarge = fileTruncated();
+      toast.error(() => t(loading ? "compose.editor.stillLoading" : tooLarge ? "compose.editor.tooLarge" : "compose.editor.loadFailed"));
       return;
     }
     setSavingFile(true);
     try {
       const url = `/api/compose/files/content?id=${encodeURIComponent(loaded.id)}&path=${encodeURIComponent(loaded.path)}`;
       const body = fileContent();
-      if (await saveGuarded((force) => queued(`保存 ${loaded.path}`, "PUT", withForce(url, force), body, { key: `compose:${loaded.id}` }))) {
-        toast.success("已保存");
+      if (await saveGuarded((force) => queued(() => t("compose.editor.saveTask", { path: loaded.path }), "PUT", withForce(url, force), body, { key: `compose:${loaded.id}` }))) {
+        toast.success(() => t("common.state.saved"));
       }
-    } catch (e) { toast.error((e as Error).message); }
+    } catch (e) { toast.error(errorText(e)); }
     finally { setSavingFile(false); }
   };
 
@@ -256,7 +257,7 @@ export const ComposeDetailPage: Component = () => {
   return (
     <Show
       when={!detailError()}
-      fallback={<p class="text-sm text-red-400">加载失败：{(detailError() as Error).message}</p>}
+      fallback={<p class="text-sm text-red-400">{t("compose.detail.loadFailed", { error: errorText(detailError()) })}</p>}
     >
     <div>
       <h1 class="mb-3 flex min-w-0 items-center gap-2 break-all text-xl font-semibold">
@@ -273,35 +274,35 @@ export const ComposeDetailPage: Component = () => {
           <ActBtn title="docker compose pause" loading={isRunning("pause")} onClick={() => request({ id: id(), name: project()?.name ?? id(), verb: "pause" })}>⏸ Pause</ActBtn>
           <ActBtn
             danger
-            title="docker compose down（停止并移除容器、网络）"
+            title={t("compose.action.downTitle")}
             loading={isRunning("down")}
             onClick={() => void down()}
           >⊖ Down</ActBtn>
           <ActBtn
-            title="Pull/Build：拉取镜像并构建；不执行 down/up"
+            title={t("compose.action.pullBuildTitle")}
             loading={isRunning("pull")}
             onClick={() => request({ id: id(), name: project()?.name ?? id(), verb: "pull", canBuild: servicesHaveBuild(detail()?.services) })}
           >↓ Pull/Build</ActBtn>
           <ActBtn
-            title="Update：Pull/Build → down → up"
+            title={t("compose.action.updateTitle")}
             loading={isRunning("update")}
             onClick={() => request({ id: id(), name: project()?.name ?? id(), verb: "update", canBuild: servicesHaveBuild(detail()?.services) })}
           >↑ Update</ActBtn>
-          <ActBtn title="定时检查镜像更新，可自动 pull + up" onClick={() => setAutoOpen(true)}>↻ 自动升级</ActBtn>
+          <ActBtn title={t("compose.action.autoUpdateTitle")} onClick={() => setAutoOpen(true)}>↻ {t("compose.action.autoUpdate")}</ActBtn>
           <span class="mx-0.5 text-zinc-600">│</span>
-          <ActBtn title="基于项目下所有容器创建容器 / 注册 Compose" onClick={() => void runProject()}>
+          <ActBtn title={t("compose.action.runTitle")} onClick={() => void runProject()}>
             <span class="inline-flex items-center gap-1"><ComposeIcon size={14} /> Run/Compose</span>
           </ActBtn>
         </div>
       </Show>
 
       <div class="mb-3">
-        <Tabs tabs={TABS} active={tab()} onChange={setTab} />
+        <Tabs tabs={TABS.map((x) => ({ key: x.key, label: x.label() }))} active={tab()} onChange={setTab} />
       </div>
 
       <Show when={detail()?.load_error}>
         <div class="mb-3 border border-amber-800/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-300">
-          {detail()!.load_error}
+          {codeText(detail()!.load_error_code, detail()!.load_error_params, detail()!.load_error)}
         </div>
       </Show>
 
@@ -309,30 +310,30 @@ export const ComposeDetailPage: Component = () => {
         <div class="flex flex-col gap-4">
           <div class="max-w-2xl">
             <dl class="space-y-0.5">
-              <Sec noLine>标识</Sec>
-              <KV k="名称">{project()?.name}</KV>
+              <Sec noLine>{t("compose.detail.secIdentity")}</Sec>
+              <KV k={t("common.field.name")}>{project()?.name}</KV>
               <KV k="ID"><span class="select-all break-all">{id()}</span></KV>
-              <KV k="来源">{project()?.discovered ? "自动发现" : "手动注册"}</KV>
-              <KV k="目录"><span class="break-all">{project()?.base_dir}</span></KV>
-              <KV k="Compose 文件">
+              <KV k={t("compose.detail.source")}>{project()?.discovered ? t("compose.detail.discovered") : t("compose.detail.registered")}</KV>
+              <KV k={t("common.field.directory")}><span class="break-all">{project()?.base_dir}</span></KV>
+              <KV k={t("compose.detail.composeFile")}>
                 <For each={(project()?.compose_file ?? "").split(",").filter(Boolean)}>{(f) => <div class="break-all">{f}</div>}</For>
               </KV>
               <Show when={project()?.env_file}>
-                <KV k="Env 文件"><span class="break-all">{project()?.env_file}</span></KV>
+                <KV k={t("compose.detail.envFile")}><span class="break-all">{project()?.env_file}</span></KV>
               </Show>
 
-              <Sec>状态</Sec>
-              <KV k="运行状态">
+              <Sec>{t("common.field.status")}</Sec>
+              <KV k={t("compose.detail.runState")}>
                 <span class={(project()?.running ?? 0) > 0 ? "text-emerald-400" : "text-zinc-400"}>
-                  {project()?.total ? `${project()?.running ?? 0}/${project()?.total} 运行中` : "未部署"}
+                  {project()?.total ? t("compose.state.runningOf", { running: project()?.running ?? 0, total: project()?.total ?? 0 }) : t("compose.state.notDeployed")}
                 </span>
               </KV>
               <Show when={rep()}>
-                {(r) => <KV k="最近状态">{r().Status}</KV>}
+                {(r) => <KV k={t("compose.detail.lastStatus")}>{r().Status}</KV>}
               </Show>
 
               <Show when={detail()?.services && Object.keys(detail()!.services).length > 0}>
-                <Sec>服务</Sec>
+                <Sec>{t("compose.detail.services")}</Sec>
                 <div class="space-y-px pb-1 font-mono text-xs">
                   <For each={Object.entries(detail()!.services as Record<string, { image?: string }>)}>
                     {([name, svc]) => (
@@ -348,9 +349,9 @@ export const ComposeDetailPage: Component = () => {
           </div>
 
           <div>
-            <Sec noLine>容器</Sec>
+            <Sec noLine>{t("compose.detail.containers")}</Sec>
             <div class="mt-1 border border-zinc-800">
-              <Show when={cs().length > 0} fallback={<div class="px-3 py-3 text-xs text-zinc-500">无容器</div>}>
+              <Show when={cs().length > 0} fallback={<div class="px-3 py-3 text-xs text-zinc-500">{t("compose.detail.noContainers")}</div>}>
                 <div class="divide-y divide-zinc-800">
                   <For each={cs()}>
                     {(c) => (
@@ -365,7 +366,7 @@ export const ComposeDetailPage: Component = () => {
       </Show>
 
       <Show when={tab() === "inspect"}>
-        <Show when={!detailResult.loading} fallback={<p class="text-xs text-zinc-500">加载中…</p>}>
+        <Show when={!detailResult.loading} fallback={<p class="text-xs text-zinc-500">{t("common.state.loading")}</p>}>
           <JsonView data={detail()} class="max-h-[calc(100vh-16rem)]" />
         </Show>
       </Show>
@@ -389,23 +390,23 @@ export const ComposeDetailPage: Component = () => {
           </div>
           <div class="flex h-[60vh] min-h-[16rem] flex-col sm:sticky sm:top-4 sm:h-[calc(100vh-19rem)] sm:min-h-[20rem]">
             <div class="mb-1 flex items-center justify-between gap-2">
-              <span class="min-w-0 truncate font-mono text-xs text-zinc-400" title={selectedFile() ?? undefined}>{selectedFile() ?? "未选择文件"}</span>
+              <span class="min-w-0 truncate font-mono text-xs text-zinc-400" title={selectedFile() ?? undefined}>{selectedFile() ?? t("compose.editor.noFile")}</span>
               <Show when={hasRole("operator") && selectedFile()}>
                 <Button
                   variant="primary"
                   disabled={savingFile() || !canSaveFile(loadedFile(), { id: id(), path: selectedFile() ?? "" }, fileLoading(), fileLoadError(), fileTruncated())}
-                  title={fileTruncated() ? "文件过大，内容已被截断，无法安全保存" : fileLoading() ? "文件加载中" : fileLoadError() || undefined}
+                  title={fileTruncated() ? t("compose.editor.truncatedTitle") : fileLoading() ? t("compose.editor.loadingTitle") : fileLoadError() || undefined}
                   onClick={saveSelectedFile}
-                >保存</Button>
+                >{t("common.action.save")}</Button>
               </Show>
             </div>
             <Show when={fileTruncated()}>
-              <p class="mb-1 text-xs text-amber-400">文件过大，仅加载了前 2MB，已禁用保存以免截断覆盖原文件。</p>
+              <p class="mb-1 text-xs text-amber-400">{t("compose.editor.truncatedNote")}</p>
             </Show>
-            <Show when={fileLoading()}><p class="mb-1 text-xs text-zinc-500">文件加载中…</p></Show>
+            <Show when={fileLoading()}><p class="mb-1 text-xs text-zinc-500">{t("compose.editor.loadingNote")}</p></Show>
             <Show when={fileLoadError()}><p class="mb-1 text-xs text-red-400">{fileLoadError()}</p></Show>
             <div class="min-h-0 flex-1">
-              <Show when={selectedFile()} fallback={<div class="flex h-full items-center justify-center text-xs text-zinc-500">点击左侧文件开始编辑</div>}>
+              <Show when={selectedFile()} fallback={<div class="flex h-full items-center justify-center text-xs text-zinc-500">{t("compose.editor.pickHint")}</div>}>
                 <CodeEditor value={fileContent()} onChange={setFileContent} language={fileLang()} onSave={() => !savingFile() && saveSelectedFile()} />
               </Show>
             </div>
@@ -431,7 +432,7 @@ export const ComposeDetailPage: Component = () => {
 
       <UploadStatusWidget
         active={downloadState().active}
-        label="下载"
+        label={t("common.action.download")}
         filename={downloadState().filename}
         bytesLabel={fmt.bytes(downloadState().bytes)}
         done={downloadState().done}
