@@ -1,5 +1,5 @@
-import { Component, onMount, onCleanup, createEffect, createSignal, on, Show, For } from "solid-js";
-import { Portal } from "solid-js/web";
+import { Component, onMount, onCleanup, createEffect, createSignal, on, Show } from "solid-js";
+import { PopupMenu, type MenuEntry } from "./Menu";
 import {
   EditorView, keymap, highlightWhitespace, lineNumbers, highlightActiveLine, highlightActiveLineGutter,
   drawSelection, highlightSpecialChars, rectangularSelection, crosshairCursor,
@@ -198,7 +198,6 @@ export const CodeEditor: Component<{
   onSave?: () => void;
 }> = (props) => {
   let host!: HTMLDivElement;
-  let menuEl: HTMLDivElement | undefined;
   let view: EditorView | undefined;
   const themeCompartment = new Compartment();
   const highlightCompartment = new Compartment();
@@ -303,24 +302,6 @@ export const CodeEditor: Component<{
     }
   });
 
-  // Context menu: any click elsewhere, scroll, resize or Esc closes it.
-  createEffect(() => {
-    if (!menu()) return;
-    const close = (e: Event) => { if (!(e.target instanceof Node && menuEl?.contains(e.target))) setMenu(null); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); setMenu(null); } };
-    const onBlur = () => setMenu(null);
-    window.addEventListener("pointerdown", close, true);
-    window.addEventListener("wheel", close, true);
-    window.addEventListener("resize", onBlur);
-    window.addEventListener("keydown", onKey, true);
-    onCleanup(() => {
-      window.removeEventListener("pointerdown", close, true);
-      window.removeEventListener("wheel", close, true);
-      window.removeEventListener("resize", onBlur);
-      window.removeEventListener("keydown", onKey, true);
-    });
-  });
-
   // Locale switch: t() inside phrases() is reactive.
   createEffect(on(phrases, (p) => view?.dispatch({ effects: phraseCompartment.reconfigure(p) }), { defer: true }));
 
@@ -380,10 +361,8 @@ export const CodeEditor: Component<{
     { label: t("files.editor.menu.foldAll"), icon: "⊟", hint: "Ctrl+Alt+[", run: foldAll },
     { label: t("files.editor.menu.unfoldAll"), icon: "⊞", hint: "Ctrl+Alt+]", run: unfoldAll },
   ];
-  // Drop hidden items and any separator that would lead, trail or double up.
-  const visibleMenu = () => menuItems()
-    .filter((i) => i === "sep" || i.show !== false)
-    .filter((i, n, all) => i !== "sep" || (n > 0 && n < all.length - 1 && all[n - 1] !== "sep"));
+  // PopupMenu drops the separators this leaves leading, trailing or doubled.
+  const visibleMenu = () => menuItems().filter((i) => i === "sep" || i.show !== false);
 
   const openMenu = (e: MouseEvent) => {
     e.preventDefault();
@@ -392,16 +371,7 @@ export const CodeEditor: Component<{
     if (view && pos != null && !view.state.selection.ranges.some((r) => pos >= r.from && pos <= r.to)) {
       view.dispatch({ selection: { anchor: pos } });
     }
-    // Clamp into the viewport once the menu has a size.
     setMenu({ x: e.clientX, y: e.clientY });
-    requestAnimationFrame(() => {
-      if (!menuEl) return;
-      const r = menuEl.getBoundingClientRect();
-      setMenu({
-        x: Math.max(4, Math.min(e.clientX, window.innerWidth - r.width - 4)),
-        y: Math.max(4, Math.min(e.clientY, window.innerHeight - r.height - 4)),
-      });
-    });
   };
 
   // Same glyph-plus-text look as FileBrowser's toolbar (↑ 上传, ⧉ 独立窗口);
@@ -442,36 +412,15 @@ export const CodeEditor: Component<{
         </span>
       </div>
       <div ref={host} class="flex min-h-0 flex-1 flex-col overflow-hidden" onContextMenu={openMenu} />
-      <Show when={menu()}>
-        {(m) => (
-          <Portal>
-            <div
-              ref={menuEl}
-              role="menu"
-              class="fixed z-[70] max-h-[80vh] min-w-[12rem] overflow-y-auto rounded-md border border-zinc-700 bg-zinc-900 py-1 text-xs text-zinc-300 shadow-2xl"
-              style={{ left: `${m().x}px`, top: `${m().y}px` }}
-              onContextMenu={(e) => e.preventDefault()}
-            >
-              <For each={visibleMenu()}>
-                {(item) => item === "sep"
-                  ? <div class="my-1 border-t border-zinc-800" />
-                  : (
-                    <button
-                      role="menuitem"
-                      disabled={item.off}
-                      class="flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors hover:bg-zinc-800 hover:text-zinc-100 disabled:pointer-events-none disabled:opacity-30"
-                      onClick={run(item.run, item.run !== openSearchPanel && item.run !== openReplace && item.run !== gotoLine)}
-                    >
-                      <span class="w-4 shrink-0 text-center text-zinc-500">{item.icon}</span>
-                      <span class="flex-1">{item.label}</span>
-                      <Show when={item.hint}><span class="font-mono text-[10px] text-zinc-500">{item.hint}</span></Show>
-                    </button>
-                  )}
-              </For>
-            </div>
-          </Portal>
-        )}
-      </Show>
+      <PopupMenu
+        at={menu()}
+        onClose={() => setMenu(null)}
+        items={visibleMenu().map((item): MenuEntry => item === "sep" ? item : {
+          label: item.label, hint: item.hint, disabled: item.off,
+          icon: item.icon,
+          onSelect: run(item.run, item.run !== openSearchPanel && item.run !== openReplace && item.run !== gotoLine),
+        })}
+      />
     </div>
   );
 };

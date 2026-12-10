@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -79,13 +78,8 @@ func (s *Server) handleConfigPutFile(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleConfigDeleteFile(w http.ResponseWriter, r *http.Request) {
 	subPath := r.URL.Query().Get("path")
-	fullPath := filepath.Join(configRoot, subPath)
-	if !isSubPath(configRoot, fullPath) || fullPath == configRoot {
-		writeErr(w, http.StatusForbidden, ErrInvalidPath.New(nil))
-		return
-	}
-	if err := os.RemoveAll(fullPath); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+	if err := (hostTree{configRoot}).remove(r.Context(), subPath); err != nil {
+		writeErr(w, hostErrStatus(err), err)
 		return
 	}
 	s.auditFromCtx(r, "config.file.delete", subPath, "ok")
@@ -103,23 +97,12 @@ func (s *Server) handleConfigDownloadFile(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleConfigRenameFile(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		OldPath string `json:"old_path"`
-		NewPath string `json:"new_path"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.OldPath == "" || body.NewPath == "" {
-		writeErr(w, http.StatusBadRequest, ErrRenamePathsRequired.New(nil))
+	body, ok := decodeRename(w, r)
+	if !ok {
 		return
 	}
-	oldFull := filepath.Join(configRoot, body.OldPath)
-	newFull := filepath.Join(configRoot, body.NewPath)
-	if !isSubPath(configRoot, oldFull) || !isSubPath(configRoot, newFull) ||
-		filepath.Clean(oldFull) == filepath.Clean(configRoot) || filepath.Clean(newFull) == filepath.Clean(configRoot) {
-		writeErr(w, http.StatusForbidden, ErrInvalidPath.New(nil))
-		return
-	}
-	if err := os.Rename(oldFull, newFull); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+	if err := (hostTree{configRoot}).rename(r.Context(), body.OldPath, body.NewPath); err != nil {
+		writeErr(w, hostErrStatus(err), err)
 		return
 	}
 	s.auditFromCtx(r, "config.file.rename", body.OldPath+" -> "+body.NewPath, "ok")

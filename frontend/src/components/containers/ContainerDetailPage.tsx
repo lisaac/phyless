@@ -16,14 +16,10 @@ import { DownloadStatusWidget } from "../shared/UploadStatusWidget";
 import { createDownloadTask } from "../../api/download";
 import { CreateContainerModal } from "./CreateContainerModal";
 import { ConsoleModal } from "./ConsoleModal";
-import { CopyToContainerModal } from "./CopyToContainerModal";
 import { LogsView } from "../shared/LogsView";
 import { TimeRangePicker, appendTimeRange, presetRange, type TimeRange } from "../shared/TimeRangePicker";
 import { ContainerStats } from "./ContainerStats";
-import { FileBrowser } from "../shared/FileBrowser";
-import { TarTextViewer } from "../shared/TarTextViewer";
-import { fileSource } from "../../api/fileSources";
-import { confirmOpenText } from "../../api/textFile";
+import { SourceFileBrowser } from "../shared/SourceFileBrowser";
 import { inspectToRunCmd, displayImage, upgradeImageRef } from "../../api/inspect";
 import { hasRole } from "../../stores/auth";
 import { setTabLabel, removeTab } from "../../stores/tabs";
@@ -178,7 +174,6 @@ export const ContainerDetailPage: Component = () => {
   const [runCmd, setRunCmd] = createSignal<string>("");
   const [showCmdModal, setShowCmdModal] = createSignal(false);
   const [consoleTarget, setConsoleTarget] = createSignal<{ id: string; name: string } | null>(null);
-  const [copySource, setCopySource] = createSignal<{ containerId: string; path: string } | null>(null);
   const [upgradeTargets, setUpgradeTargets] = createSignal<UpgradeTarget[] | null>(null);
   const [autoTarget, setAutoTarget] = createSignal<string | null>(null);
   const [checkTargets, setCheckTargets] = createSignal<{ id: string; name: string; image?: string }[] | null>(null);
@@ -286,16 +281,8 @@ export const ContainerDetailPage: Component = () => {
   };
 
   // ── File actions ──────────────────────────────────────────────────────────────
-  const files = () => fileSource("container", id(), { stopped: state() !== "running" && state() !== "paused" });
   const download = createDownloadTask();
-  const downloadFile = (sub: string, name: string) => download.start(files().downloadUrl(sub), `${name}.tar`);
   onCleanup(() => download.cancel());
-  const [viewPath, setViewPath] = createSignal<string | null>(null);
-  const viewUrl = () => {
-    const p = viewPath();
-    return p ? files().downloadUrl(p) : null;
-  };
-  const openFile = async (path: string) => { if (await confirmOpenText(path)) setViewPath(path); };
 
   // ── Network actions ────────────────────────────────────────────────────────────
   const [netDlg, setNetDlg] = createSignal(false);
@@ -728,24 +715,15 @@ export const ContainerDetailPage: Component = () => {
 
       {/* ── Tab: 文件 ──────────────────────────────────────────────────────── */}
       <Show when={tab() === "files"}>
-        <FileBrowser
-          instanceKey={id()}
-          listPath={(sub) => files().listPath(sub)}
-          listDiff={files().listDiff}
-          listMarks={files().listMarks}
-          onDownload={downloadFile}
-          onOpenFile={openFile}
-          onUpload={hasRole("operator") ? files().upload : undefined}
-          onDelete={hasRole("operator") ? files().remove : undefined}
-          onRename={hasRole("operator") ? files().rename : undefined}
-          onChmod={hasRole("operator") ? files().chmod : undefined}
-          mountsOnly={files().mountsOnly}
-          popout={{ kind: "container", id: id(), name: name() }}
-          onCopyToContainer={hasRole("operator") ? (path) => setCopySource({ containerId: id(), path }) : undefined}
+        <SourceFileBrowser
+          src={{ kind: "container", id: id(), name: name() }}
+          download={download}
+          writable
+          stopped={state() !== "running" && state() !== "paused"}
           initialPath={fileInitialPath()}
+          onPathChange={onFilePathChange}
           initialDiff={searchParams.diff === "1"}
           onDiffChange={(on) => setSearchParams({ diff: on ? "1" : undefined }, { replace: true })}
-          onPathChange={onFilePathChange}
         />
       </Show>
 
@@ -776,7 +754,6 @@ export const ContainerDetailPage: Component = () => {
       <ConsoleModal target={consoleTarget()} onClose={() => setConsoleTarget(null)} />
 
       {/* ── Copy a file/dir to another container ─────────────────────────── */}
-      <CopyToContainerModal source={copySource()} onClose={() => setCopySource(null)} />
 
       <UpgradeContainerModal targets={upgradeTargets()} onClose={() => setUpgradeTargets(null)} />
       <AutoUpdateModal kind="container" target={autoTarget()} title={name()} images={[imageRef()]} onClose={() => setAutoTarget(null)} />
@@ -784,7 +761,6 @@ export const ContainerDetailPage: Component = () => {
 
       {/* ── Download progress — non-blocking floating card ───────────────── */}
       <DownloadStatusWidget task={download} />
-      <TarTextViewer url={viewUrl()} path={viewPath() ?? ""} onClose={() => setViewPath(null)} onSave={hasRole("operator") ? files().saveText : undefined} />
     </div>
     </Show>
   );

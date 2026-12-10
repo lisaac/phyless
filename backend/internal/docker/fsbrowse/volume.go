@@ -58,15 +58,30 @@ func (f *FS) OpenVolume(ctx context.Context, name, p string) (io.ReadCloser, err
 
 // UploadVolume writes one file named filename into dir of a volume.
 func (f *FS) UploadVolume(ctx context.Context, name, dir, filename string, src io.Reader, maxBytes int64, meta *tar.Header) error {
+	return f.intoVolume(ctx, name, "upload", func(id string) error {
+		return ctr.UploadTarFile(ctx, f.cli, id, volRoot+path.Clean("/"+dir), filename, src, maxBytes, meta)
+	})
+}
+
+// ExtractVolume unpacks a tar archive into dir of a volume (a copy's target).
+func (f *FS) ExtractVolume(ctx context.Context, name, dir string, archive io.Reader) error {
+	return f.intoVolume(ctx, name, "copy", func(id string) error {
+		return ctr.UploadFile(ctx, f.cli, id, volRoot+path.Clean("/"+dir), archive)
+	})
+}
+
+// intoVolume runs put against a fresh idle helper mounting the volume: its
+// own, as a pooled browse container may expire mid-transfer.
+func (f *FS) intoVolume(ctx context.Context, name, purpose string, put func(id string) error) error {
 	if err := f.volume(ctx, name); err != nil {
 		return err
 	}
-	id, err := debugshell.CreateIdle(ctx, f.cli, "upload", volumeSpec(name))
+	id, err := debugshell.CreateIdle(ctx, f.cli, purpose, volumeSpec(name))
 	if err != nil {
 		return err
 	}
 	defer f.remove(context.WithoutCancel(ctx), id) //nolint:errcheck // a leftover is pruned at startup
-	return boxErr(ctr.UploadTarFile(ctx, f.cli, id, volRoot+path.Clean("/"+dir), filename, src, maxBytes, meta), volRoot)
+	return boxErr(put(id), volRoot)
 }
 
 // ReleaseVolume removes every helper mounting a volume so it can be deleted.

@@ -12,13 +12,12 @@ import { CodeEditor } from "../shared/CodeEditor";
 import { Button } from "../shared/Button";
 import { Toolbar, ToolGroup } from "../shared/ActionButton";
 import { ListFrame } from "../shared/ListView";
-import { FileBrowser } from "../shared/FileBrowser";
-import { fileSource } from "../../api/fileSources";
+import { SourceFileBrowser } from "../shared/SourceFileBrowser";
 import { LogsView } from "../shared/LogsView";
 import { TimeRangePicker, appendTimeRange, presetRange, type TimeRange } from "../shared/TimeRangePicker";
 import { KV, Sec } from "../shared/KV";
 import { Tabs } from "../shared/Tabs";
-import { UploadStatusWidget } from "../shared/UploadStatusWidget";
+import { DownloadStatusWidget } from "../shared/UploadStatusWidget";
 import { toast } from "../shared/Toast";
 import { hasRole } from "../../stores/auth";
 import { createContainerActions } from "../containers/containerActions";
@@ -32,7 +31,7 @@ import { ComposeActionModal, isComposeRunning, requestComposeAction, type Compos
 import { queued } from "../../stores/taskQueue";
 import type { ComposeProject, ContainerSummary } from "../../types";
 import { JsonView } from "../shared/JsonView";
-import { codeText, errorText, fmt, t, text, type Text, tx } from "../../i18n";
+import { codeText, errorText, t, text, type Text, tx } from "../../i18n";
 
 type Tab = "info" | "inspect" | "files" | "logs";
 const TABS: { key: Tab; label: Text }[] = [
@@ -131,28 +130,11 @@ export const ComposeDetailPage: Component = () => {
   const [loadedFile, setLoadedFile] = createSignal<{ id: string; path: string }>();
   const [savingFile, setSavingFile] = createSignal(false);
 
-  // Create/delete/rename operate directly on the project's BaseDir on the
-  // host filesystem (backend/internal/api/compose.go's handleCompose{Delete,Rename}
-  // File) — creating is just a PUT with empty content, same endpoint the
-  // editor already saves through.
-  const files = () => fileSource("compose", id());
-  const deleteFile = async (path: string) => {
-    await files().remove!(path);
-    if (selectedFile() === path) setSelectedFile(null);
-  };
-  const renameFile = async (oldPath: string, newPath: string) => {
-    await files().rename!(oldPath, newPath);
-    if (selectedFile() === oldPath) setSelectedFile(newPath);
-  };
-
-  // Upload/download — same PUT-raw-bytes endpoint the editor saves through
-  // for upload (XHR, since fetch() has no upload-progress events), and the
-  // new tar-streaming endpoint for download (fetch + a reader loop, since
-  // the exact tar size isn't known upfront to compute a percentage).
+  // File actions are SourceFileBrowser's (compose source = the project's
+  // BaseDir on the host); this page only keeps its editor on the right file.
+  const followDeleted = (path: string) => { if (selectedFile() === path) setSelectedFile(null); };
+  const followRenamed = (from: string, to: string) => { if (selectedFile() === from) setSelectedFile(to); };
   const download = createDownloadTask();
-  const downloadState = download.state;
-  const downloadFile = (sub: string, name: string) =>
-    download.start(`/api/compose/files/download?id=${encodeURIComponent(id())}&path=${encodeURIComponent(sub)}`, `${name}.tar`);
   onCleanup(download.cancel);
 
   // Auto-select the compose file once per project tab — only while nothing
@@ -363,17 +345,13 @@ export const ComposeDetailPage: Component = () => {
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {/* Stacked on a phone: a short file list, the editor gets most of the height. */}
           <div class="h-[35vh] min-h-[10rem] overflow-auto border border-zinc-800 p-2 sm:h-[calc(100vh-19rem)] sm:min-h-[20rem]">
-            <FileBrowser
-              listPath={(sub) => files().listPath(sub)}
+            <SourceFileBrowser
+              src={{ kind: "compose", id: id(), name: project()?.name ?? id() }}
+              download={download}
+              writable
               onOpenFile={openFile}
-              onCreate={hasRole("operator") ? files().create : undefined}
-              onDelete={hasRole("operator") ? deleteFile : undefined}
-              onRename={hasRole("operator") ? renameFile : undefined}
-              onChmod={hasRole("operator") ? files().chmod : undefined}
-              onUpload={hasRole("operator") ? files().upload : undefined}
-              onDownload={downloadFile}
-              instanceKey={id()}
-              popout={{ kind: "compose", id: id(), name: project()?.name ?? id() }}
+              onDeleted={followDeleted}
+              onRenamed={followRenamed}
             />
           </div>
           <div class="flex h-[60vh] min-h-[16rem] flex-col sm:sticky sm:top-4 sm:h-[calc(100vh-19rem)] sm:min-h-[20rem]">
@@ -418,15 +396,7 @@ export const ComposeDetailPage: Component = () => {
       <ComposeActionModal target={composeTarget()} running={entriesFromContainers(cs())} onClose={() => setComposeTarget(null)} />
       <AutoUpdateModal kind="compose" target={autoOpen() ? id() : null} title={project()?.name ?? id()} composeImages={entriesFromContainers(cs())} onClose={() => setAutoOpen(false)} />
 
-      <UploadStatusWidget
-        active={downloadState().active}
-        label={t("common.action.download")}
-        filename={downloadState().filename}
-        bytesLabel={fmt.bytes(downloadState().bytes)}
-        done={downloadState().done}
-        error={downloadState().error}
-        onClose={download.cancel}
-      />
+      <DownloadStatusWidget task={download} />
     </div>
     </Show>
   );

@@ -187,14 +187,7 @@ export default {
     ref: "镜像名称:标签",
     hint: "导入只会生成一个新镜像，不会直接生成容器——tar 归档不包含启动命令、环境变量等信息。导入成功后可用该镜像新建容器。",
   },
-  copy: {
-    task: "复制 {{ path }} → {{ target }}",
-    viewTarget: "查看目标目录",
-    title: "复制到其他容器 — {{ path }}",
-    target: "目标容器",
-    pick: "选择容器…",
-    targetDir: "目标目录（不含文件名，将保留原文件名写入此目录）",
-  },
+
   check: {
     task: (p: { n: number }) => `检查升级（${p.n} 个容器）`,
     hint: (p: { n: number }) => `将检查 ${p.n} 个容器：只读取 registry 的 manifest 比对镜像，不下载、不重建。网络路径与拉取相同，请选择与升级时一致的代理。`,

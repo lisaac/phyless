@@ -410,7 +410,7 @@ func (s *Server) mountDockerRoutes(r chi.Router) {
 		r.Post(base+"/rename", s.handleRenameFile(kind))
 		r.Post(base+"/chmod", s.handleChmodFile(kind))
 	}
-	r.Post("/api/containers/{id}/files/copy-to", s.handleContainerCopyToContainer)
+	r.Post("/api/files/copy", s.handleFileCopy) // any source → any source; see filecopy.go
 
 	// Images — id passed as ?id= (query string), not a path segment: image
 	// refs routinely contain colons ("sha256:abc", "nginx:latest"), and colons

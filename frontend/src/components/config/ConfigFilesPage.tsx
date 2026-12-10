@@ -1,16 +1,15 @@
 import { Component, createSignal, Show, onCleanup } from "solid-js";
-import { FileBrowser } from "../shared/FileBrowser";
-import { fileSource } from "../../api/fileSources";
+import { SourceFileBrowser } from "../shared/SourceFileBrowser";
 import { CodeEditor } from "../shared/CodeEditor";
 import { Button, PageHeader } from "../shared/Button";
-import { UploadStatusWidget } from "../shared/UploadStatusWidget";
+import { DownloadStatusWidget } from "../shared/UploadStatusWidget";
 import { queued } from "../../stores/taskQueue";
 import { confirmOpenText, fetchTextFile, saveGuarded, withForce } from "../../api/textFile";
-import { streamDownload, type DownloadState } from "../../api/download";
+import { createDownloadTask } from "../../api/download";
 import { toast } from "../shared/Toast";
 import { hasRole } from "../../stores/auth";
 import { canSaveFile, createLatestFileRequest } from "../../stores/latestFile";
-import { errorText, fmt, t, text, tx, type Text } from "../../i18n";
+import { errorText, t, text, tx, type Text } from "../../i18n";
 
 // pick CodeMirror language from extension
 function langFor(name: string): "yaml" | "json" | "text" {
@@ -34,8 +33,6 @@ export const ConfigFilesPage: Component = () => {
   const [loadedPath, setLoadedPath] = createSignal("");
   const [saving, setSaving] = createSignal(false);
   const fileRequest = createLatestFileRequest();
-
-  const files = fileSource("config", "-");
 
   const openFile = async (path: string) => {
     if (!await confirmOpenText(path)) return;
@@ -81,63 +78,25 @@ export const ConfigFilesPage: Component = () => {
     finally { setSaving(false); }
   };
 
-  // Create/delete/rename operate directly on /etc (backend/internal/api/config.go's
-  // handleConfig{Delete,Rename}File) — creating is just a PUT with empty
-  // content, same endpoint the editor already saves through.
-  const deleteFile = async (path: string) => {
-    await files.remove!(path);
-    if (openPath() === path) setOpenPath("");
-  };
-  const renameFile = async (oldPath: string, newPath: string) => {
-    await files.rename!(oldPath, newPath);
-    if (openPath() === oldPath) setOpenPath(newPath);
-  };
-
-  // Upload/download — same PUT-raw-bytes endpoint the editor saves through
-  // for upload (XHR, since fetch() has no upload-progress events), and the
-  // tar-streaming endpoint for download (fetch + a reader loop, since the
-  // exact tar size isn't known upfront to compute a percentage).
-  const [downloadState, setDownloadState] = createSignal<DownloadState>({ active: false, filename: "", bytes: 0, done: false, error: "" });
-  let downloadController: AbortController | undefined;
-  let downloadGeneration = 0;
-  const downloadFile = async (sub: string, name: string) => {
-    downloadController?.abort();
-    const generation = ++downloadGeneration;
-    const controller = new AbortController();
-    const filename = `${name}.tar`;
-    downloadController = controller;
-    setDownloadState({ active: true, filename, bytes: 0, done: false, error: "" });
-    try {
-      await streamDownload(
-        `/api/config/files/download?path=${encodeURIComponent(sub)}`,
-        filename,
-        (bytes) => setDownloadState((s) => ({ ...s, bytes })),
-        controller.signal,
-      );
-      if (generation === downloadGeneration) setDownloadState((s) => ({ ...s, done: true }));
-    } catch (e) {
-      if (generation === downloadGeneration) setDownloadState((s) => ({ ...s, done: true, error: () => errorText(e) }));
-    } finally {
-      if (downloadController === controller) downloadController = undefined;
-    }
-  };
-  onCleanup(() => { fileRequest.cancel(); downloadGeneration++; downloadController?.abort(); });
+  // File actions are SourceFileBrowser's (config source = /etc on the host);
+  // this page only keeps its editor on the right file.
+  const followDeleted = (path: string) => { if (openPath() === path) setOpenPath(""); };
+  const followRenamed = (from: string, to: string) => { if (openPath() === from) setOpenPath(to); };
+  const download = createDownloadTask();
+  onCleanup(() => { fileRequest.cancel(); download.cancel(); });
 
   return (
     <div>
       <PageHeader title={t("config.page.title")} />
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div class="h-[calc(100vh-13rem)] overflow-auto border border-zinc-800 p-2">
-          <FileBrowser
-            listPath={files.listPath}
+          <SourceFileBrowser
+            src={{ kind: "config", id: "-", name: t("config.page.title") }}
+            download={download}
+            writable
             onOpenFile={openFile}
-            onCreate={hasRole("operator") ? files.create : undefined}
-            onDelete={hasRole("operator") ? deleteFile : undefined}
-            onRename={hasRole("operator") ? renameFile : undefined}
-            onChmod={hasRole("operator") ? files.chmod : undefined}
-            onUpload={hasRole("operator") ? files.upload : undefined}
-            onDownload={downloadFile}
-            popout={{ kind: "config", id: "-", name: t("config.page.title") }}
+            onDeleted={followDeleted}
+            onRenamed={followRenamed}
           />
         </div>
         <div class="sticky top-4 flex h-[calc(100vh-13rem)] flex-col">
@@ -165,15 +124,7 @@ export const ConfigFilesPage: Component = () => {
         </div>
       </div>
 
-      <UploadStatusWidget
-        active={downloadState().active}
-        label={t("common.action.download")}
-        filename={downloadState().filename}
-        bytesLabel={fmt.bytes(downloadState().bytes)}
-        done={downloadState().done}
-        error={downloadState().error}
-        onClose={() => { downloadGeneration++; downloadController?.abort(); setDownloadState((s) => ({ ...s, active: false })); }}
-      />
+      <DownloadStatusWidget task={download} />
     </div>
   );
 };

@@ -6,7 +6,7 @@ import { verifyRegistryCreds } from "../../api/registrySearch";
 import { newAccountId, validWorkerUrl } from "../../stores/browserPullSettings";
 import { queued } from "../../stores/taskQueue";
 import type { Registry } from "../../types";
-import { Ico } from "./ActionButton";
+import { ICON, Ico } from "./ActionButton";
 import { Button } from "./Button";
 import { confirmAction } from "./ConfirmModal";
 import { browserAccount, type CredEntry, persistBrowserAccounts, type PullOptionsState } from "./PullOptions";
@@ -21,9 +21,6 @@ const KNOWN: Record<string, { label: string; cls: string }> = {
   "registry.gitlab.com": { label: "GitLab", cls: "bg-orange-500/15 text-orange-300" },
 };
 const PRESETS = Object.keys(KNOWN);
-const ICON_EDIT = "M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4";
-const ICON_TRASH = "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3";
-const ICON_CHECK = "M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4";
 
 type Status = { state: "checking" | "ok" | "error"; message?: string | Text };
 type Draft = { host: string; username: string; secret: string };
@@ -207,12 +204,12 @@ export const AccountPicker: Component<{
                     </Show>
                     <StatusChip status={row.status} />
                     <span class="ml-auto flex shrink-0 text-zinc-500">
-                      <button type="button" class="p-1 transition-colors hover:text-zinc-200 disabled:opacity-40" title={t("pull.account.verify")} aria-label={t("pull.account.verifyLabel", { user: row.username, host })} disabled={row.status?.state === "checking"} onClick={(e) => { e.preventDefault(); row.onVerify(); }}><Ico path={ICON_CHECK} /></button>
+                      <button type="button" class="p-1 transition-colors hover:text-zinc-200 disabled:opacity-40" title={t("pull.account.verify")} aria-label={t("pull.account.verifyLabel", { user: row.username, host })} disabled={row.status?.state === "checking"} onClick={(e) => { e.preventDefault(); row.onVerify(); }}><Ico path={ICON.check} /></button>
                       <Show when={row.onEdit}>
-                        <button type="button" class="p-1 transition-colors hover:text-zinc-200" title={t("common.action.edit")} aria-label={t("pull.account.editLabel", { user: row.username, host })} onClick={(e) => { e.preventDefault(); row.onEdit!(); }}><Ico path={ICON_EDIT} /></button>
+                        <button type="button" class="p-1 transition-colors hover:text-zinc-200" title={t("common.action.edit")} aria-label={t("pull.account.editLabel", { user: row.username, host })} onClick={(e) => { e.preventDefault(); row.onEdit!(); }}><Ico path={ICON.edit} /></button>
                       </Show>
                       <Show when={row.onDelete}>
-                        <button type="button" class="p-1 transition-colors hover:text-red-400" title={t("common.action.delete")} aria-label={t("pull.account.deleteLabel", { user: row.username, host })} onClick={(e) => { e.preventDefault(); row.onDelete!(); }}><Ico path={ICON_TRASH} /></button>
+                        <button type="button" class="p-1 transition-colors hover:text-red-400" title={t("common.action.delete")} aria-label={t("pull.account.deleteLabel", { user: row.username, host })} onClick={(e) => { e.preventDefault(); row.onDelete!(); }}><Ico path={ICON.trash} /></button>
                       </Show>
                     </span>
                   </label>

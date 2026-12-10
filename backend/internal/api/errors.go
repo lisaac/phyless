@@ -63,7 +63,6 @@ var (
 	ErrContainerNameRequired     = apierr.Def("container.name_required", "请填写名称")
 	ErrContainerUpgradePull      = apierr.Def("container.upgrade_pull_policy", "无效的 pull_policy：升级只接受 never")
 	ErrContainerMemoryClear      = apierr.Def("container.memory_clear_unsupported", "不支持在线清除内存限制，请重建容器")
-	ErrContainerCopyTarget       = apierr.Def("container.copy_target_required", "需要目标容器和目标路径")
 	ErrContainerNoImageRef       = apierr.Def("container.no_image_ref", "容器没有镜像引用")
 	ErrContainerPull             = apierr.Def("container.pull_failed", "拉取失败: {{detail}}")
 	ErrContainerEmptyID          = apierr.Def("container.empty_id", "Docker 返回了空的容器 ID")
@@ -73,8 +72,21 @@ var (
 	MsgOldImageRemoveFailed      = apierr.Def("container.old_image_remove_failed", "旧镜像 {{image}} 未删除：{{detail}}")
 	MsgOldImageTagged            = apierr.Def("container.old_image_tagged", "旧镜像 {{image}} 仍有 tag {{tags}}，保留")
 	MsgOldImageRemoved           = apierr.Def("container.old_image_removed", "✓ 已删除旧镜像 {{image}}")
-	MsgCopying                   = apierr.Def("container.copying", "正在复制 {{src}} → {{target}}:{{dest}} …")
-	MsgCopied                    = apierr.Def("container.copied", "✓ 复制完成")
+)
+
+// files: copy / move between any two file sources (filecopy.go)
+var (
+	ErrFileCopyBody     = apierr.Def("files.copy_body_invalid", "需要源（类型、ID、路径）和目标（类型、ID、目录）")
+	ErrFileKind         = apierr.Def("files.kind_invalid", "不支持的文件来源：{{kind}}")
+	ErrFileImageWrite   = apierr.Def("files.image_readonly", "镜像文件只读：只能复制出来，不能写入或移动")
+	ErrFileCopyRoot     = apierr.Def("files.copy_root", "不能复制或移动根目录")
+	ErrFileCopySameDir  = apierr.Def("files.copy_same_dir", "目标目录就是源所在目录")
+	ErrFileCopyIntoSelf = apierr.Def("files.copy_into_self", "不能复制或移动到它自身之内")
+	ErrFileMoveCleanup  = apierr.Def("files.move_cleanup_failed", "已复制到目标，但删除源失败：{{detail}}")
+	MsgFileCopying      = apierr.Def("files.copying", "正在复制 {{src}} → {{dest}} …")
+	MsgFileMoving       = apierr.Def("files.moving", "正在移动 {{src}} → {{dest}} …")
+	MsgFileCopied       = apierr.Def("files.copied", "✓ 复制完成")
+	MsgFileMoved        = apierr.Def("files.moved", "✓ 移动完成")
 )
 
 // image

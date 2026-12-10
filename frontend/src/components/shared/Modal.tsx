@@ -1,6 +1,9 @@
 import { Component, JSX, Show, createEffect, onCleanup } from "solid-js";
 import { t } from "../../i18n";
 
+// Open modals, oldest first (see the Esc handler).
+const openModals: symbol[] = [];
+
 export const Modal: Component<{
   open: boolean;
   onClose: () => void;
@@ -12,13 +15,23 @@ export const Modal: Component<{
 }> = (props) => {
   // Esc always closes, even for noBackdropClose modals — that prop only
   // guards against an accidental click outside the dialog, not a deliberate
-  // key press.
+  // key press. Only the topmost open modal answers it: a dialog opened from
+  // inside another (e.g. 复制到… over a 文件 modal) closes alone.
   createEffect(() => {
     if (!props.open) return;
+    const me = Symbol();
+    openModals.push(me);
     // …unless something inside already handled it (e.g. Esc closing the editor's search panel).
-    const onKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) props.onClose(); };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || openModals[openModals.length - 1] !== me) return;
+      e.preventDefault();
+      props.onClose();
+    };
     window.addEventListener("keydown", onKeyDown);
-    onCleanup(() => window.removeEventListener("keydown", onKeyDown));
+    onCleanup(() => {
+      openModals.splice(openModals.indexOf(me), 1);
+      window.removeEventListener("keydown", onKeyDown);
+    });
   });
 
   return (

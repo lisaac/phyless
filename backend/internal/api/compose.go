@@ -1578,13 +1578,8 @@ func (s *Server) handleComposeDeleteFile(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	subPath := r.URL.Query().Get("path")
-	fullPath := filepath.Join(p.BaseDir, subPath)
-	if !isSubPath(p.BaseDir, fullPath) || filepath.Clean(fullPath) == filepath.Clean(p.BaseDir) {
-		writeErr(w, http.StatusForbidden, ErrInvalidPath.New(nil))
-		return
-	}
-	if err := os.RemoveAll(fullPath); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+	if err := (hostTree{p.BaseDir}).remove(r.Context(), subPath); err != nil {
+		writeErr(w, hostErrStatus(err), err)
 		return
 	}
 	s.auditFromCtx(r, "compose.file.delete", p.Name+":"+subPath, "ok")
@@ -1611,23 +1606,12 @@ func (s *Server) handleComposeRenameFile(w http.ResponseWriter, r *http.Request)
 		writeComposeLookupError(w, err)
 		return
 	}
-	var body struct {
-		OldPath string `json:"old_path"`
-		NewPath string `json:"new_path"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.OldPath == "" || body.NewPath == "" {
-		writeErr(w, http.StatusBadRequest, ErrRenamePathsRequired.New(nil))
+	body, ok := decodeRename(w, r)
+	if !ok {
 		return
 	}
-	oldFull := filepath.Join(p.BaseDir, body.OldPath)
-	newFull := filepath.Join(p.BaseDir, body.NewPath)
-	if !isSubPath(p.BaseDir, oldFull) || !isSubPath(p.BaseDir, newFull) ||
-		filepath.Clean(oldFull) == filepath.Clean(p.BaseDir) || filepath.Clean(newFull) == filepath.Clean(p.BaseDir) {
-		writeErr(w, http.StatusForbidden, ErrInvalidPath.New(nil))
-		return
-	}
-	if err := os.Rename(oldFull, newFull); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+	if err := (hostTree{p.BaseDir}).rename(r.Context(), body.OldPath, body.NewPath); err != nil {
+		writeErr(w, hostErrStatus(err), err)
 		return
 	}
 	s.auditFromCtx(r, "compose.file.rename", p.Name+":"+body.OldPath+" -> "+body.NewPath, "ok")

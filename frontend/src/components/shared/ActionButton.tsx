@@ -79,11 +79,25 @@ export const IBtn: Component<{
   </button>
 );
 
-// Tiny 14px stroked SVG icon — feed it an SVG path `d`.
-export const Ico = (p: { path: string }) => (
+// Tiny 14px stroked SVG icon — feed it an SVG path `d` (from ICON when it is
+// a shared action). `width` thickens the stroke (the ⋯ dots).
+export const Ico = (p: { path: string; width?: number }) => (
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-       stroke="currentColor" stroke-width="2" stroke-linecap="round"
+       stroke="currentColor" stroke-width={p.width ?? 2} stroke-linecap="round"
        stroke-linejoin="round" width="14" height="14">
     <path d={p.path} />
   </svg>
 );
+
+// Shared action icons (24×24 path data for Ico): one glyph per action across
+// the app, so「编辑」or「删除」look the same in every list.
+export const ICON = {
+  edit: "M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4",
+  trash: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
+  check: "M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4",
+  download: "M12 3v12M7 10l5 5 5-5M5 21h14",
+  lock: "M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4",
+  copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+  move: "M3 6v14h18V8h-9l-2-2zM9 14h7M13 11l3 3-3 3",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+} as const;

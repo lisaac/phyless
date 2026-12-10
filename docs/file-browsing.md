@@ -80,6 +80,24 @@ phyless 要能浏览任意镜像和任意状态容器里的文件，也要能给
 
 compose 和本机配置（宿主文件）的权限修改走 `os.Lchown` + `os.Chmod`，不跟随符号链接（可能指出浏览根目录），`-R` 时跳过链接。
 
+## 复制、移动（任意来源之间）
+
+一个接口 `POST /api/files/copy`（`api/filecopy.go`）覆盖五种来源两两之间：`{src:{kind,id,path}, dst:{kind,id,path(目录)}, move}`。每种来源实现同一个 `fileStore`（`open` 出 tar / `extract` 解进已存在的目录 / `remove` / `rename`），复制就是 `src.open` 的 tar 流直接接到 `dst.extract`，不落盘、不缓冲，代价是这些字节过一遍：
+
+| 来源 | 出（open） | 进（extract） |
+|---|---|---|
+| 容器 | archive API（停止的也行） | archive API，写完清变更缓存 |
+| 卷 | 卷的一次性下载辅助容器 | 卷的一次性辅助容器 + archive API（`fsbrowse.ExtractVolume`） |
+| 镜像 | 镜像的一次性下载辅助容器 | 只读，拒绝 |
+| compose / 本机配置 | `streamTar` 经管道 | 在宿主上逐条解包，见下 |
+
+- 同一来源（容器按完整 ID 比较）：移动就是该来源自己的 `rename`；复制到它所在的目录、或复制/移动到它自身之内，直接拒绝（前端同样提示）。跨来源移动 = 复制成功后删源；删源失败报 `files.move_cleanup_failed`，目标已有副本。
+- 停止的容器作为移动的源，删源同样只能在挂载内（前端只在可删除的条目上给「移动到」）。
+- 宿主解包：条目名一律相对目标目录清洗（`../` 不会出去）；每个条目的父路径必须在根下且不经过符号链接（`isSubPath`），归档自带的链接只作为链接创建、从不写穿；条目位置上已有的链接被替换而不跟随；硬链接目标也须在根下；设备 / FIFO 跳过；不保留属主（同 `docker cp` 到宿主）。源可能是被攻破的容器，这是边界。
+- 镜像只能当源。操作员权限；审计 `<源类型>.file.copy|move`。
+
+前端只有一处接线：`SourceFileBrowser`（列表弹窗、容器详情、compose/本机配置页、独立窗口都用它）挂上 `CopyMoveModal`：选目标类型 → 按需列出该类型的对象 → 用 `FileBrowser pickDir` 浏览选目录，提交为任务队列里的一个任务。
+
 ## 浏览容器（`debugshell.Pool`）
 
 - **每个 key 一个**：`image:<镜像ID>`、`pid:<容器ID>`、`stopped:<容器ID>`、`volume:<卷名>`（加上兜底用的 `stopped-novols:<容器ID>`）。同一个 key 的并发请求只创建一次。

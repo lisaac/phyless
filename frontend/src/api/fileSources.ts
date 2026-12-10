@@ -89,11 +89,33 @@ export function fileSource(kind: FileSourceKind, id: string, opts: { stopped?: b
     },
     // Writes reach only entries inside a mount (FileEntry.mount).
     mountsOnly: kind === "container" && !!opts.stopped,
+    key, // task-queue key: changes to one source run one at a time
   };
 }
 
 export const filesWindowUrl = (ref: FileSourceRef, path: string) =>
   `/files/${ref.kind}/${e(ref.id)}?${new URLSearchParams({ name: ref.name, path })}`;
+
+// Where a finished copy/move links to: a container's own 文件 tab, else the
+// standalone file window (volumes/compose/config have no page that keeps a path).
+export const filesLink = (ref: FileSourceRef, path: string) =>
+  ref.kind === "container" ? `/containers/${e(ref.id)}?${new URLSearchParams({ tab: "files", path })}` : filesWindowUrl(ref, path);
+
+// Every kind but image can be written to, so be a copy's target.
+export const TARGET_KINDS: readonly FileSourceKind[] = ["container", "volume", "compose", "config"];
+
+// Copy (or move) one entry into a directory of any source — one backend call
+// for every source pair (backend filecopy.go). Resolves when the task ends.
+export function copyEntry(src: FileSourceRef, path: string, dst: FileSourceRef, dir: string, move: boolean) {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return enqueue({
+    title: tx(move ? "files.copy.moveTask" : "files.copy.copyTask", { path, target: `${dst.name}:${dir}` }),
+    url: "/api/files/copy",
+    body: { src: { kind: src.kind, id: src.id, path }, dst: { kind: dst.kind, id: dst.id, path: dir }, move },
+    key: fileSource(dst.kind, dst.id).key,
+    doneLink: { href: filesLink(dst, dir), label: tx("files.copy.viewTarget", { name }) },
+  }).done;
+}
 
 // Shared by the console and file-browser "独立窗口" buttons.
 export function openPopup(url: string, width = 960, height = 600) {

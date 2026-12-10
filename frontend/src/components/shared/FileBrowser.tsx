@@ -1,9 +1,11 @@
-import { Component, createSignal, createResource, createEffect, For, Show, Suspense, createMemo, on } from "solid-js";
+import { Component, JSX, createSignal, createResource, createEffect, For, Show, Suspense, createMemo, on } from "solid-js";
 import type { FileEntry, FileListing } from "../../types";
 import { confirmAction } from "./ConfirmModal";
 import { filesWindowUrl, openPopup, type FileSourceRef } from "../../api/fileSources";
 import { editPermissions, type ChmodBody } from "./PermissionModal";
 import { toast } from "./Toast";
+import { ICON, IBtn, Ico } from "./ActionButton";
+import { MoreMenu } from "./Menu";
 import { errorText, t, T, tx } from "../../i18n";
 
 function fmtSize(b: number): string {
@@ -43,6 +45,15 @@ const belowTag = (color: keyof typeof TAG_BELOW) => `${tagClass} ml-2 ${TAG_BELO
 
 const isMount = (e: FileEntry) => !!e.mount || !!e.mount_below;
 
+// One icon slot of the row actions. `has`: the browser offers the action at
+// all (else no slot); `on`: this entry allows it (else an empty 24px slot, so
+// icons line up across rows).
+const Slot: Component<{ has: unknown; on?: boolean; children: JSX.Element }> = (p) => (
+  <Show when={p.has}>
+    <Show when={p.on ?? true} fallback={<span class="inline-block h-6 w-6" />}>{p.children}</Show>
+  </Show>
+);
+
 function pathSegments(p: string) {
   const parts = p.split("/").filter(Boolean);
   return [
@@ -67,7 +78,13 @@ interface FileBrowserProps {
   onChmod?: (body: ChmodBody) => Promise<void>;
   // Writes reach only entries inside a mount (a stopped container).
   mountsOnly?: boolean;
-  onCopyToContainer?: (fullPath: string) => void;
+  // Copy / move the entry elsewhere (the owner asks where); resolve when done
+  // so the listing refreshes. Move is offered only where delete would be.
+  onCopy?: (fullPath: string) => Promise<unknown>;
+  onMove?: (fullPath: string) => Promise<unknown>;
+  // Directory picker (the copy/move target): directories only, no columns
+  // or actions besides the name; the current path is the pick.
+  pickDir?: boolean;
   onOpenFile?: (fullSubPath: string) => void;
   initialPath?: string;
   // Start with the diff toggle on (container 层 tab's "查看改动"); the owner
@@ -165,6 +182,7 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
   const rows = () => {
     const es = entries.latest;
     if (!es) return es;
+    if (props.pickDir) return es.filter((e) => e.is_dir);
     if (diff()) {
       // A dir without its own change stays while anything beneath matches.
       const ks = kinds();
@@ -245,6 +263,11 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
     const body = props.onChmod && await editPermissions(e, join(e.name));
     if (body) try { await props.onChmod!(body); } finally { refetch(); }
   };
+  const transfer = async (run: (p: string) => Promise<unknown>, e: FileEntry) => {
+    try { await run(join(e.name)); } finally { refetch(); }
+  };
+  // Keeps the ⋯ slot in every row once any row could have a menu item.
+  const hasMore = () => !!(props.onChmod || props.onCopy || props.onMove);
   // Mirrors the backend: a stopped container changes only inside mounts, and
   // a mount point (or a dir holding one) is never deleted or moved.
   const writable = (e: FileEntry) => !props.mountsOnly || !!e.mount;
@@ -383,7 +406,7 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
         </Show>
       </div>
 
-      <Show when={helper()}>
+      <Show when={!props.pickDir && helper()}>
         {(h) => (
           <p class="mb-2 border border-amber-500/20 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-300">
             <T
@@ -420,11 +443,13 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
                 // are what you actually need to navigate and act on files.
                 return <>
                   {th("name", t("common.field.name"))}
-                  {th("mode", t("files.browser.colMode"), "hidden sm:table-cell")}
-                  {th("owner", t("files.browser.colOwner"), "hidden sm:table-cell")}
-                  {th("size", t("common.field.size"), "text-right")}
-                  {th("mod_time", t("files.browser.colModified"), "hidden sm:table-cell")}
-                  <th class="pb-1 font-normal" />
+                  <Show when={!props.pickDir}>
+                    {th("mode", t("files.browser.colMode"), "hidden sm:table-cell")}
+                    {th("owner", t("files.browser.colOwner"), "hidden sm:table-cell")}
+                    {th("size", t("common.field.size"), "text-right")}
+                    {th("mod_time", t("files.browser.colModified"), "hidden sm:table-cell")}
+                    <th class="pb-1 font-normal" />
+                  </Show>
                 </>;
               })()}
             </tr>
@@ -482,36 +507,37 @@ const FileBrowserInner: Component<FileBrowserProps> = (props) => {
                         />
                       </Show>
                     </td>
+                    <Show when={!props.pickDir}>
                     <td class="hidden py-1 pr-3 font-mono text-[11px] text-zinc-400 sm:table-cell">{e.mode ?? ""}</td>
                     <td class="hidden py-1 pr-3 text-[11px] text-zinc-400 sm:table-cell">
                       {e.uname ?? (e.uid != null ? String(e.uid) : "")}{e.gid != null ? `:${e.gid}` : ""}
                     </td>
                     <td class="whitespace-nowrap py-1 pr-3 text-right font-mono text-[11px] text-zinc-400">{e.is_dir || gone ? "—" : fmtSize(e.size)}</td>
                     <td class="hidden py-1 pr-3 text-[11px] text-zinc-400 sm:table-cell">{fmtTime(e.mod_time)}</td>
-                    <td class="py-1">
-                      {/* Each action stays one word; on a phone they wrap as whole buttons. */}
-                      <div class="flex flex-wrap justify-end gap-x-2 gap-y-0.5 whitespace-nowrap sm:flex-nowrap sm:justify-start" classList={{ hidden: gone }}>
-                        <Show when={props.onRename && movable(e)}>
-                          <button class="text-[11px] text-zinc-400 hover:text-zinc-300" onClick={() => startRename(e)}>{t("files.browser.rename")}</button>
-                        </Show>
-                        <Show when={props.onChmod && writable(e) && !e.mode?.startsWith("l")}>
-                          <button class="text-[11px] text-zinc-400 hover:text-zinc-300" onClick={() => void doChmod(e)}>{t("files.browser.chmod")}</button>
-                        </Show>
-                        <Show when={props.onDownload}>
-                          <button
-                            class="text-[11px] text-zinc-400 hover:text-zinc-300"
-                            title={t("files.browser.downloadTar")}
-                            onClick={() => props.onDownload!(join(e.name), e.name)}
-                          >{t("files.browser.downloadTar")}</button>
-                        </Show>
-                        <Show when={props.onCopyToContainer}>
-                          <button class="text-[11px] text-zinc-400 hover:text-zinc-300" onClick={() => props.onCopyToContainer!(join(e.name))}>{t("files.browser.copyToContainer")}</button>
-                        </Show>
-                        <Show when={props.onDelete && movable(e)}>
-                          <button class="text-[11px] text-red-900 hover:text-red-400" onClick={() => void doDelete(e)}>{t("common.action.delete")}</button>
-                        </Show>
+                    <td class="py-0.5">
+                      {/* Icon strip, tooltips on hover; rarer actions under ⋯. Absent
+                          actions keep their slot so the icons line up across rows. */}
+                      <div class="flex justify-end" classList={{ invisible: gone }}>
+                        <Slot has={props.onDownload}>
+                          <IBtn title={t("files.browser.downloadTar")} onClick={() => props.onDownload!(join(e.name), e.name)}><Ico path={ICON.download} /></IBtn>
+                        </Slot>
+                        <Slot has={props.onRename} on={movable(e)}>
+                          <IBtn title={t("files.browser.rename")} onClick={() => startRename(e)}><Ico path={ICON.edit} /></IBtn>
+                        </Slot>
+                        <Slot has={props.onDelete} on={movable(e)}>
+                          <IBtn danger title={t("common.action.delete")} onClick={() => void doDelete(e)}><Ico path={ICON.trash} /></IBtn>
+                        </Slot>
+                        <Slot has={hasMore()}>
+                          <MoreMenu items={[
+                            ...(props.onChmod && writable(e) && !e.mode?.startsWith("l")
+                              ? [{ label: t("files.browser.chmod"), icon: <Ico path={ICON.lock} />, onSelect: () => void doChmod(e) }] : []),
+                            ...(props.onCopy ? [{ label: t("files.browser.copyTo"), icon: <Ico path={ICON.copy} />, onSelect: () => void transfer(props.onCopy!, e) }] : []),
+                            ...(props.onMove && movable(e) ? [{ label: t("files.browser.moveTo"), icon: <Ico path={ICON.move} />, onSelect: () => void transfer(props.onMove!, e) }] : []),
+                          ]} />
+                        </Slot>
                       </div>
                     </td>
+                    </Show>
                   </tr>
                 );
               }}

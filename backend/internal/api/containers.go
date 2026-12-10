@@ -778,31 +778,3 @@ func serveArchive(w http.ResponseWriter, rc io.Reader, path string) {
 	w.Header().Set("Content-Disposition", `attachment; filename="`+base+`.tar"`)
 	io.Copy(w, rc) //nolint:errcheck // ponytail: pipe the tar stream directly
 }
-
-func (s *Server) handleContainerCopyToContainer(w http.ResponseWriter, r *http.Request) {
-	srcID := chi.URLParam(r, "id")
-	srcPath := r.URL.Query().Get("path")
-	if srcPath == "" {
-		writeErr(w, http.StatusBadRequest, ErrPathRequired.New(nil))
-		return
-	}
-	var body struct {
-		TargetID   string `json:"target_id"`
-		TargetPath string `json:"target_path"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.TargetID == "" || body.TargetPath == "" {
-		writeErr(w, http.StatusBadRequest, ErrContainerCopyTarget.New(nil))
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("X-Accel-Buffering", "no")
-	dockercontainer.EmitMsg(w, MsgCopying.New(apierr.P{"src": srcPath, "target": body.TargetID[:min(12, len(body.TargetID))], "dest": body.TargetPath}))
-	defer s.fs.Invalidate()
-	if err := dockercontainer.CopyBetweenContainers(r.Context(), s.docker, srcID, srcPath, body.TargetID, body.TargetPath); err != nil {
-		dockercontainer.EmitError(w, err)
-		return
-	}
-	s.auditFromCtx(r, "container.file.copy", srcID+" -> "+body.TargetID, "ok")
-	dockercontainer.EmitMsg(w, MsgCopied.New(nil))
-}

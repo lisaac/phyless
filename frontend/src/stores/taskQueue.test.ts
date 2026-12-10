@@ -345,7 +345,7 @@ describe("backend codes and locale switches", () => {
     const { id } = q.enqueue({
       title: tx("container.action.task", { verb: tx("common.action.stop"), name: "web" }),
       url: "/api/containers/abc/stop", body: { force: true, name: "web" },
-      doneLink: { href: "/containers/abc", label: tx("container.copy.viewTarget") },
+      doneLink: { href: "/containers/abc", label: tx("files.copy.viewTarget", { name: "app" }) },
     });
     const renamed = q.enqueue({ title: tx("container.detail.rename", { name: "web", to: "api" }), url: "/r" });
     const upgrade = q.enqueue({ title: tx("container.upgrade.task", { name: "db" }), url: "/u" });
@@ -380,7 +380,7 @@ describe("backend codes and locale switches", () => {
     expect(byId(id).error).toBe("Compose project \"web\" already has an operation in progress");
     expect(byId(id).details).toContainEqual({ label: "Force", value: "Yes" });
     expect(byId(id).details).toContainEqual({ label: "Name", value: "web" });
-    expect(byId(id).doneLink).toMatchObject({ href: "/containers/abc", label: "View target directory" });
+    expect(byId(id).doneLink).toMatchObject({ href: "/containers/abc", label: "View app" });
     expect(q2.taskError(byId(id))).toMatchObject({ code: "compose.busy", params: { name: "web" } });
     // Older history stored rendered strings: shown as is.
     expect(byId("old")).toMatchObject({ title: "升级 legacy", notes: ["旧备注"], details: [{ label: "名称", value: "x" }] });

@@ -88,9 +88,6 @@ export type ErrorCode =
   | "config.docker_server_not_found"
   | "config.docker_switch_failed"
   | "config.docker_tls_required"
-  | "container.copied"
-  | "container.copy_target_required"
-  | "container.copying"
   | "container.created"
   | "container.debug_arch_unsupported"
   | "container.debug_busybox_volume_create_failed"
@@ -165,9 +162,20 @@ export type ErrorCode =
   | "files.box_create_failed"
   | "files.box_start_failed"
   | "files.container_state_unknown"
+  | "files.copied"
+  | "files.copy_body_invalid"
+  | "files.copy_into_self"
+  | "files.copy_root"
+  | "files.copy_same_dir"
+  | "files.copying"
   | "files.dir_not_found"
+  | "files.image_readonly"
+  | "files.kind_invalid"
   | "files.mount_point"
   | "files.mount_readonly"
+  | "files.move_cleanup_failed"
+  | "files.moved"
+  | "files.moving"
   | "files.path_not_absolute"
   | "files.perm_invalid_mode"
   | "files.perm_invalid_owner"
@@ -355,9 +363,6 @@ export const ERROR_PARAMS: { [K in ErrorCode]: readonly string[] } = {
   "config.docker_server_not_found": [],
   "config.docker_switch_failed": ["detail"],
   "config.docker_tls_required": [],
-  "container.copied": [],
-  "container.copy_target_required": [],
-  "container.copying": ["dest", "src", "target"],
   "container.created": ["id"],
   "container.debug_arch_unsupported": ["arch"],
   "container.debug_busybox_volume_create_failed": ["detail"],
@@ -432,9 +437,20 @@ export const ERROR_PARAMS: { [K in ErrorCode]: readonly string[] } = {
   "files.box_create_failed": ["detail"],
   "files.box_start_failed": ["detail"],
   "files.container_state_unknown": ["container"],
+  "files.copied": [],
+  "files.copy_body_invalid": [],
+  "files.copy_into_self": [],
+  "files.copy_root": [],
+  "files.copy_same_dir": [],
+  "files.copying": ["dest", "src"],
   "files.dir_not_found": ["path"],
+  "files.image_readonly": [],
+  "files.kind_invalid": ["kind"],
   "files.mount_point": ["mount", "path"],
   "files.mount_readonly": ["path"],
+  "files.move_cleanup_failed": ["detail"],
+  "files.moved": [],
+  "files.moving": ["dest", "src"],
   "files.path_not_absolute": ["path"],
   "files.perm_invalid_mode": ["mode"],
   "files.perm_invalid_owner": ["owner"],
@@ -623,9 +639,6 @@ export const ERROR_ZH: Record<ErrorCode, string> = {
   "config.docker_server_not_found": "Docker 服务器不存在",
   "config.docker_switch_failed": "切换 Docker 服务器失败: {{detail}}",
   "config.docker_tls_required": "缺少 tls 设置",
-  "container.copied": "✓ 复制完成",
-  "container.copy_target_required": "需要目标容器和目标路径",
-  "container.copying": "正在复制 {{src}} → {{target}}:{{dest}} …",
   "container.created": "✓ 创建完成，容器 ID: {{id}}",
   "container.debug_arch_unsupported": "调试模式不支持 {{arch}} 架构",
   "container.debug_busybox_volume_create_failed": "创建 busybox 卷失败: {{detail}}",
@@ -700,9 +713,20 @@ export const ERROR_ZH: Record<ErrorCode, string> = {
   "files.box_create_failed": "浏览容器无法启动（创建）: {{detail}}",
   "files.box_start_failed": "浏览容器无法启动（启动）: {{detail}}",
   "files.container_state_unknown": "容器状态未知: {{container}}",
+  "files.copied": "✓ 复制完成",
+  "files.copy_body_invalid": "需要源（类型、ID、路径）和目标（类型、ID、目录）",
+  "files.copy_into_self": "不能复制或移动到它自身之内",
+  "files.copy_root": "不能复制或移动根目录",
+  "files.copy_same_dir": "目标目录就是源所在目录",
+  "files.copying": "正在复制 {{src}} → {{dest}} …",
   "files.dir_not_found": "目录不存在: {{path}}",
+  "files.image_readonly": "镜像文件只读：只能复制出来，不能写入或移动",
+  "files.kind_invalid": "不支持的文件来源：{{kind}}",
   "files.mount_point": "{{path}} 是挂载点或其下有挂载点（{{mount}}），不能删除或移动",
   "files.mount_readonly": "挂载为只读: {{path}}",
+  "files.move_cleanup_failed": "已复制到目标，但删除源失败：{{detail}}",
+  "files.moved": "✓ 移动完成",
+  "files.moving": "正在移动 {{src}} → {{dest}} …",
   "files.path_not_absolute": "路径须为绝对路径: \"{{path}}\"",
   "files.perm_invalid_mode": "权限须为 3 或 4 位八进制数: \"{{mode}}\"",
   "files.perm_invalid_owner": "属主须为数字 uid 或 uid:gid: \"{{owner}}\"",

@@ -36,12 +36,8 @@ func (s *Server) handleDeleteFile(kind string) http.HandlerFunc {
 
 func (s *Server) handleRenameFile(kind string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			OldPath string `json:"old_path"`
-			NewPath string `json:"new_path"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			writeErr(w, http.StatusBadRequest, ErrRenamePathsRequired.New(nil))
+		body, ok := decodeRename(w, r)
+		if !ok {
 			return
 		}
 		s.fileOp(w, r, kind+".file.rename", chi.URLParam(r, "id")+":"+body.OldPath+" -> "+body.NewPath,
@@ -95,6 +91,22 @@ func (s *Server) handleUploadFile(kind string) http.HandlerFunc {
 		}
 		s.fileOp(w, r, kind+".file.upload", chi.URLParam(r, "id")+":"+dir+"/"+name, err)
 	}
+}
+
+// renameBody is every rename endpoint's request.
+type renameBody struct {
+	OldPath string `json:"old_path"`
+	NewPath string `json:"new_path"`
+}
+
+// decodeRename reads a renameBody with both paths set, or answers 400.
+func decodeRename(w http.ResponseWriter, r *http.Request) (renameBody, bool) {
+	var body renameBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.OldPath == "" || body.NewPath == "" {
+		writeErr(w, http.StatusBadRequest, ErrRenamePathsRequired.New(nil))
+		return body, false
+	}
+	return body, true
 }
 
 // uploadMeta reads the optional mode (octal) / uid / gid an editor save sends

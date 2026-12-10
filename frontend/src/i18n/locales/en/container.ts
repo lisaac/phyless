@@ -188,14 +188,7 @@ export default {
     ref: "Image name:tag",
     hint: "Importing creates a new image, not a container: a tar archive carries no command, environment or other config. Create a container from the image once the import succeeds.",
   },
-  copy: {
-    task: "Copy {{ path }} → {{ target }}",
-    viewTarget: "View target directory",
-    title: "Copy to another container — {{ path }}",
-    target: "Target container",
-    pick: "Select container…",
-    targetDir: "Target directory (no file name; the original name is kept)",
-  },
+
   check: {
     task: (p: { n: number }) => `Check updates (${containers(p.n)})`,
     hint: (p: { n: number }) => `Checks ${containers(p.n)} by comparing the registry manifest only: nothing is downloaded or recreated. The check takes the same network path as a pull, so pick the proxy you will upgrade with.`,

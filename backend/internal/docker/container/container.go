@@ -496,20 +496,6 @@ func execExitCode(ctx context.Context, cli client.APIClient, execID string) (int
 	}
 }
 
-// CopyBetweenContainers streams srcPath from one container straight into
-// dstPath on another — the same two calls `docker cp` itself makes when both
-// sides are containers (there's no single daemon endpoint for container-to-
-// container copy); CopyFromContainer's tar output is piped directly into
-// CopyToContainer without buffering the whole thing in memory.
-func CopyBetweenContainers(ctx context.Context, cli client.APIClient, srcContainer, srcPath, dstContainer, dstPath string) error {
-	rc, err := DownloadFile(ctx, cli, srcContainer, srcPath)
-	if err != nil {
-		return err
-	}
-	defer rc.Close()
-	return UploadFile(ctx, cli, dstContainer, dstPath, rc)
-}
-
 // Duplicate creates a new container using another as a config template.
 func Duplicate(ctx context.Context, cli client.APIClient, sourceID, newName string) (string, error) {
 	infoRes, err := cli.ContainerInspect(ctx, sourceID, client.ContainerInspectOptions{})
