@@ -211,6 +211,12 @@ export default {
     hubQuota: "Docker Hub API 限额已满，已改用 registry 接口：仅显示标签名，按版本号排序",
   },
   convert: {
+    emptyCommand: "命令为空",
+    noComposeOutput: "转换结果没有任何服务",
+    toComposeFailed: "无法转换为 Compose：{{ detail }}",
+    emptyCompose: "Compose 内容为空",
+    noCommand: "转换结果没有 docker run 命令",
+    toRunFailed: "无法转换为 docker run：{{ detail }}",
     invalidYaml: "无效 Compose YAML: {{ detail }}",
     invalidDoc: "无效 Compose 文档",
     noValidServices: "Compose 文档缺少有效 services",

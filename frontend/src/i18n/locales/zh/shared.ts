@@ -4,9 +4,6 @@ export default {
     title: "确认操作",
   },
   // Separator for short inline lists of names (services, registries).
-  list: {
-    sep: "、",
-  },
   // ImageRef / ImageSourceChip: provenance of a local image.
   imageSource: {
     build: "本地构建",

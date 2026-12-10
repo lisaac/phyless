@@ -57,7 +57,7 @@ export function createContainerActions() {
     const shown = name || id.slice(0, 12);
     const self = (verb === "pause" || verb in SELF_WARNING) && await selfContainerId() === id;
     // Same text as the backend's refusal; checked here so nothing is queued.
-    if (self && verb === "pause") { toast.error(() => t("container.action.pauseSelf")); return; }
+    if (self && verb === "pause") { toast.error(() => t("errors.container.pause_self")); return; }
     if (self && !await confirmAction(t(SELF_WARNING[verb as keyof typeof SELF_WARNING], { name: shown }), {
       title: t("container.action.selfTitle", { verb: verbLabel(verb) }), confirmText: verbLabel(verb), danger: true,
     })) return;

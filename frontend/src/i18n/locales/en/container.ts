@@ -42,7 +42,6 @@ export default {
   action: {
     task: "{{ verb }} {{ name }}",
     selfTitle: "{{ verb }} phyless itself",
-    pauseSelf: "Can't pause phyless's own container: phyless could not unpause itself",
     self: {
       stop: "{{ name }} is the container phyless runs in. Once stopped, phyless is unavailable until you start it on the host.",
       kill: "{{ name }} is the container phyless runs in. Once killed, phyless is unavailable until you start it on the host.",

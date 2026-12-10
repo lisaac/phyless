@@ -39,6 +39,7 @@ export default {
     submit: "提交",
     open: "打开",
     view: "查看",
+    inspect: "查看 inspect",
     back: "返回",
     more: "更多",
     expand: "展开",
@@ -87,6 +88,12 @@ export default {
     path: "路径",
     username: "用户名",
     password: "密码",
+    usedBy: "使用容器",
+    driverScope: "驱动 / 范围",
+  },
+  // Inline list separator (fmt.list).
+  list: {
+    sep: "、",
   },
   choice: {
     all: "全部",

@@ -94,13 +94,10 @@ export async function confirmOpenText(path: string): Promise<boolean> {
 
 // Host-file writes (compose/config/fs) are format-checked server-side
 // (backend/internal/api/filevalidate.go) and rejected with a files.validation_*
-// code. The prefix (backend zh text, not UI text) is the fallback for a
-// code-less response from an older backend.
-const VALIDATION_PREFIX = "格式校验失败：";
+// code. Frontend and backend ship as one binary, so the code is always there.
 const isValidationError = (e: unknown) => {
   const code = (e as { code?: unknown })?.code;
-  if (typeof code === "string") return code.startsWith("files.validation_");
-  return ((e as Error)?.message ?? "").includes(VALIDATION_PREFIX);
+  return typeof code === "string" && code.startsWith("files.validation_");
 };
 
 export const withForce = (url: string, force: boolean) =>

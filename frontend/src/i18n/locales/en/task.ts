@@ -211,6 +211,12 @@ export default {
     hubQuota: "Docker Hub API limit reached; using the registry API instead: tag names only, sorted by version",
   },
   convert: {
+    emptyCommand: "Empty command",
+    noComposeOutput: "Conversion produced no services",
+    toComposeFailed: "Cannot convert to Compose: {{ detail }}",
+    emptyCompose: "Empty Compose file",
+    noCommand: "Conversion produced no docker run command",
+    toRunFailed: "Cannot convert to docker run: {{ detail }}",
     invalidYaml: "Invalid Compose YAML: {{ detail }}",
     invalidDoc: "Invalid Compose document",
     noValidServices: "The Compose document has no valid services",

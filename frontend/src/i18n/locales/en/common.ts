@@ -41,6 +41,7 @@ export default {
     submit: "Submit",
     open: "Open",
     view: "View",
+    inspect: "Inspect",
     back: "Back",
     more: "More",
     expand: "Expand",
@@ -89,6 +90,11 @@ export default {
     path: "Path",
     username: "Username",
     password: "Password",
+    usedBy: "Used by",
+    driverScope: "Driver / scope",
+  },
+  list: {
+    sep: ", ",
   },
   choice: {
     all: "All",

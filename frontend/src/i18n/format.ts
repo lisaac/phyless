@@ -65,6 +65,9 @@ export const fmt = {
     return `${n} B`;
   },
 
+  /** Short inline list of names (services, hosts): "a、b" / "a, b". */
+  list: (names: readonly string[]): string => names.join(t("common.list.sep")),
+
   /** Natural-order string comparison ("v2" < "v10") in the current locale. */
   compare: (a: string, b: string): number => collator().compare(a, b),
 };

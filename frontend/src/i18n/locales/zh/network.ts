@@ -2,10 +2,7 @@
 export default {
   list: {
     search: "搜索网络…",
-    driverScope: "驱动 / 范围",
     subnetGateway: "子网 / 网关",
-    usedBy: "使用容器",
-    inspect: "查看 inspect",
     subnet: "子网：{{ value }}",
     gateway: "网关：{{ value }}",
     empty: "暂无网络",

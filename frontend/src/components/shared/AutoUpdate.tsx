@@ -12,7 +12,7 @@ import { confirmAction } from "./ConfirmModal";
 import { toast } from "./Toast";
 import { hasRole } from "../../stores/auth";
 import {
-  autoUpdateFor, statusTone, deleteAutoUpdate, runAutoUpdate, saveAutoUpdate,
+  autoUpdateFor, statusTone, deleteAutoUpdate, runAutoUpdate, saveAutoUpdate, lastErrorText,
   type AutoUpdateKind, type AutoUpdatePolicy, type Schedule, type ScheduleKind,
 } from "../../stores/autoUpdate";
 import { errorText, fmt, t, type Key } from "../../i18n";
@@ -71,7 +71,7 @@ export function scheduleText(s: Schedule): string {
 function badgeTitle(p: AutoUpdatePolicy): string {
   const lines = [t("shared.autoUpdate.badgeMode", { update: p.mode === "update", schedule: scheduleText(p.schedule), enabled: p.enabled })];
   if (p.last_run_at) lines.push(t("shared.autoUpdate.badgeLastRun", { time: fmtTime(p.last_run_at), status: autoStatusText(p.last_status) }));
-  if (p.last_error) lines.push(p.last_error);
+  if (p.last_error) lines.push(lastErrorText(p));
   if (p.last_update_at) lines.push(t("shared.autoUpdate.badgeLastUpdate", { time: fmtTime(p.last_update_at), status: updateStatusText(p.last_update_status) }));
   return lines.join("\n");
 }
@@ -88,7 +88,7 @@ export const AutoUpdateRecord: Component<{ policy: AutoUpdatePolicy; log?: boole
       <Show when={props.policy.missing_since}>
         <span class="text-zinc-500">{t("shared.autoUpdate.missingSince", { time: fmtTime(props.policy.missing_since) })}</span>
       </Show>
-      <Show when={props.policy.last_error}><div class="break-all text-red-400">{props.policy.last_error}</div></Show>
+      <Show when={props.policy.last_error}><div class="break-all text-red-400">{lastErrorText(props.policy)}</div></Show>
     </div>
     <div>
       <span class="text-zinc-500">{t("shared.autoUpdate.lastUpdate")} </span>

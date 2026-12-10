@@ -72,10 +72,6 @@ export const updateLabelText = (s: UpdateStatus): string => t(UPDATE_LABEL_KEY[s
 /** Why a check failed or was unsupported, in the current locale. */
 export const updateCheckError = (c: UpdateCheck): string => codeText(c.error_code, c.error_params, c.error ?? "");
 
-/** @deprecated use updateLabelText; getters keep old readers locale-aware. */
-export const UPDATE_LABEL = Object.defineProperties({} as Record<UpdateStatus, string>,
-  Object.fromEntries((Object.keys(UPDATE_LABEL_KEY) as UpdateStatus[]).map((s) => [s, { get: () => updateLabelText(s), enumerable: true }])));
-
 // Earlier phyless upgrades copied the whole Config, including the previous
 // image's ENV, into the replacement. On such a container (marked by the pin
 // label) a variable differing from the current image may be a stale default

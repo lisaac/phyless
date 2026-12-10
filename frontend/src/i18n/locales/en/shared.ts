@@ -7,9 +7,6 @@ export default {
   confirm: {
     title: "Confirm",
   },
-  list: {
-    sep: ", ",
-  },
   imageSource: {
     build: "Built locally",
     buildTitle: "Built by phyless: never checked or pulled from a registry; upgrades use the local image only",

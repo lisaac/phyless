@@ -4,10 +4,7 @@ import type zh from "../zh/network";
 export default {
   list: {
     search: "Search networks…",
-    driverScope: "Driver / scope",
     subnetGateway: "Subnet / gateway",
-    usedBy: "Used by",
-    inspect: "Inspect",
     subnet: "Subnet: {{ value }}",
     gateway: "Gateway: {{ value }}",
     empty: "No networks",

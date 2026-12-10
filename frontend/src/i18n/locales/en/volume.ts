@@ -4,9 +4,7 @@ import type zh from "../zh/volume";
 export default {
   list: {
     search: "Search volumes…",
-    driverScope: "Driver / scope",
     mountpoint: "Mountpoint",
-    usedBy: "Used by",
     browse: "Browse files",
     browseTitle: "Browse {{ name }}",
     empty: "No volumes",

@@ -5,25 +5,25 @@ import { t } from "../i18n";
 
 export function runToCompose(cmd: string): string {
   const trimmed = cmd.trim();
-  if (!trimmed) throw new Error("empty command");
+  if (!trimmed) throw new Error(t("task.convert.emptyCommand"));
   try {
     const yaml = composerize(trimmed);
-    if (!yaml || !yaml.includes("services:")) throw new Error("conversion produced no services");
+    if (!yaml || !yaml.includes("services:")) throw new Error(t("task.convert.noComposeOutput"));
     return yaml;
   } catch (e) {
-    throw new Error(`cannot convert to compose: ${(e as Error).message}`);
+    throw new Error(t("task.convert.toComposeFailed", { detail: (e as Error).message }));
   }
 }
 
 export function composeToRun(yaml: string): string {
   const trimmed = yaml.trim();
-  if (!trimmed) throw new Error("empty compose");
+  if (!trimmed) throw new Error(t("task.convert.emptyCompose"));
   try {
     const out = decomposerize(trimmed);
-    if (!out || !out.includes("docker run")) throw new Error("conversion produced no command");
+    if (!out || !out.includes("docker run")) throw new Error(t("task.convert.noCommand"));
     return out;
   } catch (e) {
-    throw new Error(`cannot convert to docker run: ${(e as Error).message}`);
+    throw new Error(t("task.convert.toRunFailed", { detail: (e as Error).message }));
   }
 }
 

@@ -1,14 +1,14 @@
 import { Component, Show } from "solid-js";
-import { UPDATE_LABEL, isUpgradable, type UpdateCheck } from "../../stores/updateCheck";
+import { isUpgradable, updateCheckError, updateLabelText, type UpdateCheck } from "../../stores/updateCheck";
 import { fmtRelTime } from "./containerActions";
 import { t } from "../../i18n";
 
 const short = (d?: string) => (d ? d.replace(/^sha256:/, "").slice(0, 12) : "?");
 
 export function updateCheckTitle(c: UpdateCheck): string {
-  const lines = [UPDATE_LABEL[c.status]];
+  const lines = [updateLabelText(c.status)];
   if (c.remote_id) lines.push(t("container.badge.digests", { local: short(c.local_id), remote: short(c.remote_id) }));
-  if (c.error) lines.push(c.error);
+  if (c.error) lines.push(updateCheckError(c));
   lines.push(t("container.badge.checkedAt", { time: fmtRelTime(Math.floor(c.checkedAt / 1000)) }));
   return lines.join("\n");
 }
@@ -33,7 +33,7 @@ export const UpdateBadge: Component<{ check?: UpdateCheck; showLatest?: boolean 
           class="shrink-0 cursor-help border border-amber-500/40 bg-amber-500/10 px-1 text-[10px] leading-4 text-amber-400"
           title={updateCheckTitle(c())}
         >
-          {UPDATE_LABEL[c().status]}
+          {updateLabelText(c().status)}
         </span>
       </Show>
     )}

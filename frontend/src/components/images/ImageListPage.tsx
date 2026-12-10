@@ -151,8 +151,7 @@ export const ImageListPage: Component = () => {
     if (!ref) return;
     if (isBrowserDownload(pull.value)) {
       if (!browserWorkerReady(pull.value)) return;
-      // browserPullSpec takes a plain string; override with a thunk so the title follows the locale.
-      enqueue({ ...browserPullSpec(t("image.task.pull", { ref }), ref, `image:${ref}`, pull.value), title: () => t("image.task.pull", { ref }) });
+      enqueue(browserPullSpec(() => t("image.task.pull", { ref }), ref, `image:${ref}`, pull.value));
     } else {
       enqueue({
         title: () => t("image.task.pull", { ref }),
@@ -333,7 +332,7 @@ export const ImageListPage: Component = () => {
           <SortHead view={view} k="tag" class="min-w-0 flex-1 px-3 py-2">{t("common.field.tag")}</SortHead>
           <SortHead view={view} k="size" class="w-24 shrink-0 px-3 py-2 text-center">{t("common.field.size")}</SortHead>
           <SortHead view={view} k="platform" class="w-28 shrink-0 px-3 py-2 text-center">{t("common.field.platform")}</SortHead>
-          <SortHead view={view} k="used" class="w-48 shrink-0 px-3 py-2 text-center">{t("image.list.usedBy")}</SortHead>
+          <SortHead view={view} k="used" class="w-48 shrink-0 px-3 py-2 text-center">{t("common.field.usedBy")}</SortHead>
           <SortHead view={view} k="created" class="w-40 shrink-0 px-3 py-2 text-center">{t("common.field.created")}</SortHead>
         </div>
         <div class="divide-y divide-zinc-800">
@@ -363,7 +362,7 @@ export const ImageListPage: Component = () => {
                     {/* ID — click to inspect */}
                     <button
                       class="mt-0.5 block font-mono text-[11px] text-zinc-400 transition-colors hover:text-indigo-400"
-                      title={t("image.list.inspect")}
+                      title={t("common.action.inspect")}
                       onClick={(e) => { e.stopPropagation(); openImageInspect(img.Id); }}
                     >
                       {img.Id.replace("sha256:", "").slice(0, 12)}

@@ -5,7 +5,7 @@ vi.mock("../components/shared/ConfirmModal", () => ({ confirmAction: confirm }))
 
 import { saveGuarded, withForce } from "./textFile";
 
-const rejected = new Error("格式校验失败：YAML line 3: did not find expected key");
+const rejected = Object.assign(new Error("格式校验失败：YAML line 3: did not find expected key"), { code: "files.validation_yaml", params: { detail: "line 3: did not find expected key" } });
 
 beforeEach(() => confirm.mockReset());
 

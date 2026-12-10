@@ -69,37 +69,6 @@ export const runAutoUpdate = (p: AutoUpdatePolicy) =>
 /** last_error in the current locale. */
 export const lastErrorText = (p: AutoUpdatePolicy): string => codeText(p.last_error_code, p.last_error_params, p.last_error ?? "");
 
-export const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
-
-export function scheduleLabel(s: Schedule): string {
-  switch (s.kind) {
-    case "hours": return `每 ${s.every} 小时`;
-    case "daily": return `每天 ${s.time}`;
-    case "weekly": return `每${WEEKDAYS[s.weekday ?? 0]} ${s.time}`;
-    case "monthly": return `每月 ${s.day} 日 ${s.time}`;
-  }
-}
-
-export const AUTO_STATUS_LABEL: Record<NonNullable<AutoUpdatePolicy["last_status"]>, string> = {
-  running: "运行中",
-  latest: "已是最新",
-  available: "有新版本",
-  updated: "已升级",
-  "handed-off": "已交给 helper 升级",
-  skipped: "已跳过",
-  missing: "目标不存在",
-  interrupted: "中断",
-  error: "失败",
-};
-
-export const UPDATE_STATUS_LABEL: Record<NonNullable<AutoUpdatePolicy["last_update_status"]>, string> = {
-  running: "升级中",
-  updated: "成功",
-  "handed-off": "已交给 helper",
-  failed: "失败",
-  interrupted: "中断",
-};
-
 /** Tone of a last-run / last-update status: "bad" | "warn" | "ok". */
 export function statusTone(s?: string): "bad" | "warn" | "ok" {
   if (s === "error" || s === "skipped" || s === "missing" || s === "failed" || s === "interrupted") return "bad";

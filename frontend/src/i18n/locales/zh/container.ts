@@ -41,7 +41,6 @@ export default {
     task: "{{ verb }} {{ name }}",
     selfTitle: "{{ verb }} phyless 自身",
     // Same text as the backend's refusal; checked client-side first.
-    pauseSelf: "不能暂停 phyless 自身容器：暂停后 phyless 无法自行恢复",
     self: {
       stop: "{{ name }} 是 phyless 自身所在的容器。停止后 phyless 将不可用，需在主机上手动启动。",
       kill: "{{ name }} 是 phyless 自身所在的容器。强制关闭后 phyless 将不可用，需在主机上手动启动。",

@@ -185,10 +185,9 @@ export const CreateContainerModal: Component<{
     const body = formToPayload(form());
     if (isBrowserDownload(pull.value)) {
       if (!browserWorkerReady(pull.value)) return;
-      const spec = browserPullSpec(title(), image, form().name ? `container:${form().name}` : `container:${image}`, pull.value);
+      const spec = browserPullSpec(title, image, form().name ? `container:${form().name}` : `container:${image}`, pull.value);
       enqueue({
         ...spec,
-        title,
         body: { ...body, ...(pull.value.platform.trim() ? { platform: pull.value.platform.trim() } : {}) },
         meta: { ...spec.meta, type: "browser-pull-action", action: "create" },
       });

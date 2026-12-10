@@ -83,9 +83,9 @@ export const NetworkListPage: Component = () => {
       <div class="overflow-x-auto border border-zinc-800">
         <div class="hidden border-b border-zinc-800 text-xs text-zinc-500 sm:flex">
           <SortHead view={view} k="name" class="min-w-0 flex-1 px-3 py-2">{t("common.field.name")}</SortHead>
-          <SortHead view={view} k="driver" class="w-28 shrink-0 px-3 py-2">{t("network.list.driverScope")}</SortHead>
+          <SortHead view={view} k="driver" class="w-28 shrink-0 px-3 py-2">{t("common.field.driverScope")}</SortHead>
           <SortHead view={view} k="subnet" class="w-48 shrink-0 px-3 py-2">{t("network.list.subnetGateway")}</SortHead>
-          <SortHead view={view} k="used" class="w-44 shrink-0 px-3 py-2">{t("network.list.usedBy")}</SortHead>
+          <SortHead view={view} k="used" class="w-44 shrink-0 px-3 py-2">{t("common.field.usedBy")}</SortHead>
           <SortHead view={view} k="created" class="w-40 shrink-0 px-3 py-2 text-center">{t("common.field.created")}</SortHead>
         </div>
         <div class="divide-y divide-zinc-800">
@@ -96,7 +96,7 @@ export const NetworkListPage: Component = () => {
                   <div class="truncate font-medium" title={n.Name}>{n.Name}</div>
                   <button
                     class="mt-0.5 block font-mono text-[11px] text-zinc-400 transition-colors hover:text-indigo-400"
-                    title={t("network.list.inspect")}
+                    title={t("common.action.inspect")}
                     onClick={() => setInspectFor(n)}
                   >{n.Id.slice(0, 12)}</button>
                   <div class="mt-1 flex items-center gap-0.5">

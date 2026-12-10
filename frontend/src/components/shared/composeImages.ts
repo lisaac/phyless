@@ -2,7 +2,7 @@ import { fullImageRef, imageRegistryHost } from "../../api/registryPull";
 import { containerImageRef, isLocalSource } from "../../api/inspect";
 import type { ComposePullPlan } from "../../stores/browserPull";
 import type { ContainerSummary, ImageSource } from "../../types";
-import { t } from "../../i18n";
+import { fmt, t } from "../../i18n";
 
 // Which images a Compose operation pulls, per service, from the same source the
 // operation itself uses: the loaded project (pull-plan) for Up/Pull/Update, the
@@ -155,7 +155,7 @@ export function groupComposeImages(entries: readonly ComposeImageEntry[]): Compo
 }
 
 /** Short inline list of names (services, registries) in the current locale. */
-export const joinNames = (names: readonly string[]): string => names.join(t("shared.list.sep"));
+export const joinNames = fmt.list;
 
 /** 「sonarr、radarr 等 5 个服务」 */
 export function serviceUsageText(services: readonly string[]): string {

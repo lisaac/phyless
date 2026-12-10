@@ -4,7 +4,7 @@ import type { DiskUsage, PruneCategory, PruneReport, PruneRequest } from "../../
 import { Button, fieldCls } from "../shared/Button";
 import { confirmAction } from "../shared/ConfirmModal";
 import { Modal } from "../shared/Modal";
-import { fmt, t, type Key } from "../../i18n";
+import { codeText, fmt, t, type Key } from "../../i18n";
 
 const LABELS: Record<PruneCategory, Key> = {
   containers: "overview.cleanup.stoppedContainers", networks: "overview.cleanup.unusedNetworks", volumes: "nav.link.volumes", images: "nav.link.images", build_cache: "overview.disk.buildCache",
@@ -89,7 +89,7 @@ export const CleanupModal: Component<{ open: boolean; onClose: () => void; df?: 
                   return (
                     <li class="flex gap-2">
                       <span class="text-zinc-400">{t(LABELS[k])}</span>
-                      <Show when={!res.error} fallback={<span class="ml-auto break-all text-red-400">{res.error}</span>}>
+                      <Show when={!res.error} fallback={<span class="ml-auto break-all text-red-400">{codeText(res.error_code, res.error_params, res.error ?? "")}</span>}>
                         <span class="ml-auto text-emerald-400">{t("overview.cleanup.resultLine", { n: res.deleted, size: fmt.bytes(res.reclaimed) })}</span>
                       </Show>
                     </li>

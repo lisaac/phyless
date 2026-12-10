@@ -2,9 +2,7 @@
 export default {
   list: {
     search: "搜索存储卷…",
-    driverScope: "驱动 / 范围",
     mountpoint: "挂载点",
-    usedBy: "使用容器",
     browse: "浏览文件",
     browseTitle: "浏览 {{ name }}",
     empty: "暂无存储卷",

@@ -1,12 +1,11 @@
 #!/usr/bin/env node
-// i18n ratchet (docs/i18n.md): counts, per source file, CJK text in string /
-// template / JSX text literals and forbidden locale APIs, and fails when any
-// file exceeds its count in i18n-baseline.json. Counts may only go down:
-// `--update` rewrites the baseline but refuses to raise anything.
+// i18n guard (docs/i18n.md), strict: fails on any CJK text in a string /
+// template / JSX text literal, any forbidden locale API, or any import of an
+// i18n internal, in src/ outside src/i18n (tests excluded).
 //
 // Uses the TypeScript parser, so comments (line, block, JSX {/* */}) are never
 // seen and "//" inside strings or URLs is never mistaken for one.
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
@@ -73,7 +72,6 @@ function isImportSpecifier(node) {
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const srcDir = join(root, "src");
-const baselinePath = join(root, "i18n-baseline.json");
 
 function* sourceFiles(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -98,48 +96,17 @@ function scanAll() {
 }
 
 function main() {
-  const update = process.argv.includes("--update");
-  const scanned = scanAll();
-  const exists = existsSync(baselinePath);
-  const baseline = exists ? JSON.parse(readFileSync(baselinePath, "utf8")).files ?? {} : {};
-
-  const over = [];
-  for (const [file, hits] of Object.entries(scanned)) {
-    const allowed = baseline[file] ?? { cjk: 0, api: 0 };
-    for (const kind of ["cjk", "api"]) {
-      if (hits[kind].length > (allowed[kind] ?? 0)) over.push({ file, kind, count: hits[kind].length, allowed: allowed[kind] ?? 0, hits: hits[kind] });
+  const scanned = Object.entries(scanAll());
+  if (scanned.length) {
+    const what = { cjk: "CJK literal", api: "forbidden locale API / i18n internal import" };
+    console.error(`check-i18n: hardcoded UI text or locale API in ${scanned.length} file(s):\n`);
+    for (const [file, hits] of scanned) {
+      for (const kind of ["cjk", "api"]) for (const h of hits[kind]) console.error(`  ${file}:${h.line}  ${what[kind]}: ${h.text}`);
     }
-  }
-
-  // Bootstrapping (no baseline yet) is the only time counts may be recorded upward.
-  if (over.length && (exists || !update)) {
-    const what = { cjk: "CJK literals", api: "forbidden locale APIs / i18n internal imports" };
-    console.error(`check-i18n: ${over.length} file(s) above the i18n baseline (counts may only go down):\n`);
-    for (const o of over) {
-      console.error(`  ${o.file}: ${o.count} ${what[o.kind]} (baseline ${o.allowed})`);
-      for (const h of o.hits) console.error(`    ${o.file}:${h.line}  ${h.text}`);
-    }
-    console.error(`\nUse t()/fmt from src/i18n instead (docs/i18n.md).${update ? " --update never raises the baseline." : ""}`);
+    console.error("\nUse t()/fmt/errorText from src/i18n instead (docs/i18n.md).");
     process.exit(1);
   }
-
-  const totals = { cjk: 0, api: 0 };
-  for (const hits of Object.values(scanned)) { totals.cjk += hits.cjk.length; totals.api += hits.api.length; }
-
-  if (update) {
-    const files = {};
-    for (const file of Object.keys(scanned).sort()) files[file] = { cjk: scanned[file].cjk.length, api: scanned[file].api.length };
-    writeFileSync(baselinePath, JSON.stringify({ files }, null, 2) + "\n");
-    console.log(`check-i18n: baseline written — ${Object.keys(files).length} files, ${totals.cjk} CJK, ${totals.api} API`);
-    return;
-  }
-
-  let lowered = 0;
-  for (const [file, allowed] of Object.entries(baseline)) {
-    const hits = scanned[file];
-    if ((hits?.cjk.length ?? 0) < (allowed.cjk ?? 0) || (hits?.api.length ?? 0) < (allowed.api ?? 0)) lowered++;
-  }
-  console.log(`check-i18n: ok — ${totals.cjk} CJK, ${totals.api} API in ${Object.keys(scanned).length} files${lowered ? `; ${lowered} file(s) below baseline, run \`npm run lint:i18n -- --update\`` : ""}`);
+  console.log("check-i18n: ok");
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();

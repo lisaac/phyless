@@ -4,9 +4,9 @@ import { PageHeader } from "../shared/Button";
 import { IBtn } from "../shared/ActionButton";
 import { confirmAction } from "../shared/ConfirmModal";
 import { toast } from "../shared/Toast";
-import { AutoUpdateModal, AutoUpdateRecord } from "../shared/AutoUpdate";
+import { AutoUpdateModal, AutoUpdateRecord, scheduleText } from "../shared/AutoUpdate";
 import { createResourceStore } from "../../stores/resource";
-import { autoUpdateList, deleteAutoUpdate, runAutoUpdate, scheduleLabel, type AutoUpdatePolicy } from "../../stores/autoUpdate";
+import { autoUpdateList, deleteAutoUpdate, runAutoUpdate, type AutoUpdatePolicy } from "../../stores/autoUpdate";
 import { containerName } from "../containers/containerActions";
 import { containerSourcedRef, uniqueSourcedRefs, type SourcedRef } from "../../api/inspect";
 import { ImageRef } from "../shared/ImageRef";
@@ -96,7 +96,7 @@ export const AutoUpdatesPage: Component = () => {
                     </div>
                   </div>
                   <div class="w-full border-t border-zinc-800/60 px-3 py-2 text-xs text-zinc-400 sm:w-40 sm:shrink-0 sm:border-t-0">
-                    <div>{scheduleLabel(p.schedule)}</div>
+                    <div>{scheduleText(p.schedule)}</div>
                     <div class="text-zinc-500">{p.mode === "update" ? t("settings.autoUpdates.modeUpdate") : t("settings.autoUpdates.modeCheck")}{p.remove_old_image ? ` · ${t("settings.autoUpdates.removeOldImage")}` : ""}</div>
                   </div>
                   <div class="w-full min-w-0 border-t border-zinc-800/60 px-3 py-2 sm:w-80 sm:shrink-0 sm:border-t-0">

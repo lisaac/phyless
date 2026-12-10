@@ -80,9 +80,9 @@ export const VolumeListPage: Component = () => {
       <div class="overflow-x-auto border border-zinc-800">
         <div class="hidden border-b border-zinc-800 text-xs text-zinc-500 sm:flex">
           <SortHead view={view} k="name" class="w-64 shrink-0 px-3 py-2">{t("common.field.name")}</SortHead>
-          <SortHead view={view} k="driver" class="w-24 shrink-0 px-3 py-2">{t("volume.list.driverScope")}</SortHead>
+          <SortHead view={view} k="driver" class="w-24 shrink-0 px-3 py-2">{t("common.field.driverScope")}</SortHead>
           <SortHead view={view} k="mountpoint" class="min-w-0 flex-1 px-3 py-2">{t("volume.list.mountpoint")}</SortHead>
-          <SortHead view={view} k="used" class="w-48 shrink-0 px-3 py-2">{t("volume.list.usedBy")}</SortHead>
+          <SortHead view={view} k="used" class="w-48 shrink-0 px-3 py-2">{t("common.field.usedBy")}</SortHead>
           <SortHead view={view} k="created" class="w-40 shrink-0 px-3 py-2 text-center">{t("common.field.created")}</SortHead>
         </div>
         <div class="divide-y divide-zinc-800">
