@@ -27,9 +27,26 @@ sha512() { if command -v sha512sum >/dev/null; then sha512sum "$1"; else shasum 
 if [ "${1:-}" = --source ]; then
 	out=${2:?usage: $0 --source DIR}
 	mkdir -p "$out"
-	# busybox.net and mirrors block curl from CI runners (HTTP 418).
-	python3 -c "import urllib.request; urllib.request.urlretrieve('https://busybox.net/downloads/busybox-$UPSTREAM.tar.bz2', '$out/busybox-$UPSTREAM.tar.bz2')"
-	[ "$(sha512 "$out/busybox-$UPSTREAM.tar.bz2")" = "$UPSTREAM_SHA512" ] || { echo "busybox-$UPSTREAM.tar.bz2: checksum mismatch" >&2; exit 1; }
+	# busybox.net and mirrors block curl from CI runners (HTTP 418), and
+	# busybox.net sometimes times out from them altogether: try each source in
+	# turn (Alpine's own distfiles copy first); the sha512 decides, not the host.
+	tarball=busybox-$UPSTREAM.tar.bz2 ok=
+	for url in \
+		"https://distfiles.alpinelinux.org/distfiles/$ALPINE/$tarball" \
+		"https://busybox.net/downloads/$tarball" \
+		"https://sources.buildroot.net/busybox/$tarball"; do
+		rm -f "$out/$tarball"
+		if python3 - "$url" "$out/$tarball" <<-'EOF' && [ "$(sha512 "$out/$tarball")" = "$UPSTREAM_SHA512" ]; then
+			import shutil, sys, urllib.request
+			with urllib.request.urlopen(sys.argv[1], timeout=60) as r, open(sys.argv[2], "wb") as f:
+			    shutil.copyfileobj(r, f)
+		EOF
+			ok=1
+			break
+		fi
+		echo "$url: download failed or checksum mismatch" >&2
+	done
+	[ -n "$ok" ] || { echo "$tarball: no source succeeded" >&2; rm -f "$out/$tarball"; exit 1; }
 	# Alpine's build recipe: APKBUILD, patches and configs at that commit.
 	# gitlab.alpinelinux.org also answers CI runners with 418; use the GitHub
 	# mirror, fetching only that commit's main/busybox (blobless, by SHA).
