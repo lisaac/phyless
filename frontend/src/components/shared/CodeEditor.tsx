@@ -74,7 +74,11 @@ const darkTheme = EditorView.theme({
   // them to a faint but legible zinc so the effect is actually visible.
   ".cm-highlightSpace::before": { color: "rgb(var(--zinc-700))" },
   ".cm-gutters": { backgroundColor: "rgb(var(--zinc-950))", border: "none", color: "rgb(var(--zinc-600))" },
-  ".cm-activeLine": { backgroundColor: "rgb(var(--zinc-900))" },
+  // Translucent on purpose: drawSelection paints the selection on a layer
+  // *behind* the lines, so an opaque active-line fill hides the selection on
+  // the cursor's line (the last line of a selection, or a one-line one).
+  // ≈ zinc-900 over the zinc-950 background.
+  ".cm-activeLine": { backgroundColor: "rgb(var(--zinc-400) / .06)" },
   ".cm-activeLineGutter": { backgroundColor: "rgb(var(--zinc-900))", color: "rgb(var(--zinc-400))" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": { backgroundColor: "#3730a3aa" },
   "&.cm-focused .cm-matchingBracket": { backgroundColor: "rgb(var(--zinc-700))", outline: "1px solid rgb(var(--zinc-500))" },
@@ -89,7 +93,7 @@ const lightTheme = EditorView.theme({
   ".cm-line": { color: "#18181b" },
   ".cm-highlightSpace::before": { color: "#d4d4d8" },
   ".cm-gutters": { backgroundColor: "#fafafa", border: "none", color: "#a1a1aa" },
-  ".cm-activeLine": { backgroundColor: "#f4f4f5" },
+  ".cm-activeLine": { backgroundColor: "rgb(24 24 27 / .03)" }, // ≈ #f4f4f5 on #fafafa; translucent, see darkTheme
   ".cm-activeLineGutter": { backgroundColor: "#f4f4f5", color: "#52525b" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": { backgroundColor: "#c7d2fe" },
   "&.cm-focused .cm-matchingBracket": { backgroundColor: "#e4e4e7", outline: "1px solid #a1a1aa" },
