@@ -4,8 +4,6 @@ export default {
   list: {
     search: "搜索镜像…",
     selectAll: "全选镜像",
-    selectAllShort: "全选",
-    selected: "{{ n }} 已选",
     deleteSelected: "删除选中镜像",
     empty: "暂无镜像",
     createContainer: "使用此镜像创建容器",

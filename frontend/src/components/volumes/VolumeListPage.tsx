@@ -6,14 +6,14 @@ import { Modal } from "../shared/Modal";
 import { SourceFileBrowser } from "../shared/SourceFileBrowser";
 import { DownloadStatusWidget } from "../shared/UploadStatusWidget";
 import { createDownloadTask } from "../../api/download";
-import { IBtn, Ico } from "../shared/ActionButton";
+import { Btn, IBtn, Ico, Toolbar, ToolGroup } from "../shared/ActionButton";
 import { get } from "../../api/client";
-import { queued } from "../../stores/taskQueue";
+import { isPending, queued } from "../../stores/taskQueue";
 import { toast } from "../shared/Toast";
 import { confirmAction } from "../shared/ConfirmModal";
 import { hasRole } from "../../stores/auth";
 import { midPath } from "../containers/containerActions";
-import { createListView, SearchBox, LoadMore, SortHead, More, by, ListFrame } from "../shared/ListView";
+import { createListView, createSelection, selectedRowCls, SelectAllGroup, ClearSelectionGroup, SearchBox, LoadMore, SortHead, More, by, ListFrame } from "../shared/ListView";
 import type { VolumeSummary } from "../../types";
 import { JsonView } from "../shared/JsonView";
 import { errorText, fmt, t, tx } from "../../i18n";
@@ -38,6 +38,7 @@ export const VolumeListPage: Component = () => {
       created: by((v) => (v.CreatedAt ? Date.parse(v.CreatedAt) || 0 : 0)),
     },
   });
+  const sel = createSelection(view.filtered, (v) => v.Name);
   const [show, setShow] = createSignal(false);
   const [name, setName] = createSignal("");
   const [browse, setBrowse] = createSignal<VolumeSummary | null>(null);
@@ -55,10 +56,22 @@ export const VolumeListPage: Component = () => {
     try { await queued(tx("volume.create.task", { name: n }), "POST", "/api/volumes", { name: n }); setShow(false); setName(""); await store.refresh(); }
     catch (e) { toast.error(() => errorText(e)); }
   };
+  const deleting = (name: string) => isPending((task) => task.key === `volume:${name}`);
+  // One task per volume (no batch endpoint); each failure toasts on its own.
+  const removeAll = async (names: string[]) => {
+    sel.clear();
+    await Promise.all(names.map((name) =>
+      queued(tx("volume.delete.task", { name }), "DELETE", `/api/volumes/${encodeURIComponent(name)}`, undefined, { key: `volume:${name}` })
+        .catch((e) => toast.error(() => errorText(e)))));
+    await store.refresh();
+  };
   const remove = async (n: string) => {
-    if (!await confirmAction(tx("volume.delete.confirm", { name: n }), { title: tx("volume.delete.title"), confirmText: tx("common.action.delete"), danger: true })) return;
-    try { await queued(tx("volume.delete.task", { name: n }), "DELETE", `/api/volumes/${encodeURIComponent(n)}`); await store.refresh(); }
-    catch (e) { toast.error(() => errorText(e)); }
+    if (await confirmAction(tx("volume.delete.confirm", { name: n }), { title: tx("volume.delete.title"), confirmText: tx("common.action.delete"), danger: true })) void removeAll([n]);
+  };
+  const confirmBulkRemove = async () => {
+    const live = new Set(store.items().map((v) => v.Name));
+    const names = sel.ids().filter((n) => live.has(n));
+    if (names.length && await confirmAction(tx("volume.delete.confirmSelected", { n: names.length }), { title: tx("volume.delete.title"), confirmText: tx("common.action.delete"), danger: true })) void removeAll(names);
   };
 
   return (
@@ -71,6 +84,18 @@ export const VolumeListPage: Component = () => {
       <div class="mb-3">
         <SearchBox value={view.query()} onInput={view.setQuery} placeholder={t("volume.list.search")} />
       </div>
+
+      <Toolbar class="mb-3 border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs">
+        <SelectAllGroup sel={sel} label={t("volume.list.selectAll")} />
+        <Show when={hasRole("operator")}>
+          <ToolGroup>
+            <Btn title={t("volume.list.deleteSelected")} danger disabled={sel.count() === 0} onClick={() => void confirmBulkRemove()}>
+              ⊖ {t("common.action.delete")}
+            </Btn>
+          </ToolGroup>
+        </Show>
+        <ClearSelectionGroup sel={sel} />
+      </Toolbar>
 
       <Show when={store.error()}><p class="mb-2 text-sm text-red-400">{store.error()}</p></Show>
 
@@ -88,7 +113,10 @@ export const VolumeListPage: Component = () => {
         <div class="divide-y divide-zinc-800">
           <For each={view.visible()}>
             {(v) => (
-              <div class="flex flex-col text-sm transition-colors sm:flex-row sm:items-start hover:bg-white/[0.03]">
+              <div
+                class={`flex flex-col text-sm transition-colors sm:flex-row sm:items-start hover:bg-white/[0.03] ${selectedRowCls(sel.has(v.Name))}`}
+                onClick={() => sel.toggle(v.Name)}
+              >
                 <div class="w-full px-3 py-2 sm:w-64 sm:shrink-0">
                   <div class="min-w-0 break-all font-medium" title={v.Name}>{midPath(v.Name)}</div>
                   <div class="mt-1 flex items-center gap-0.5">
@@ -99,7 +127,7 @@ export const VolumeListPage: Component = () => {
                       <Ico path="M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM21 21l-4.35-4.35" />
                     </IBtn>
                     <Show when={hasRole("operator")}>
-                      <IBtn title={t("common.action.delete")} danger onClick={() => remove(v.Name)}>
+                      <IBtn title={t("common.action.delete")} danger loading={deleting(v.Name)} onClick={() => void remove(v.Name)}>
                         ⊖
                       </IBtn>
                     </Show>
@@ -117,7 +145,7 @@ export const VolumeListPage: Component = () => {
                         <a
                           href={`/containers/${c.Id}`}
                           class="link text-xs"
-                          onClick={(e) => { e.preventDefault(); navigate(`/containers/${c.Id}`, { replace: true }); }}
+                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); navigate(`/containers/${c.Id}`, { replace: true }); }}
                         >
                           {c.Name || c.Id.slice(0, 8)}
                         </a>

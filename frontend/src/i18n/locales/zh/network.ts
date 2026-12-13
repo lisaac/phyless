@@ -6,6 +6,8 @@ export default {
     subnet: "子网：{{ value }}",
     gateway: "网关：{{ value }}",
     empty: "暂无网络",
+    selectAll: "全选网络",
+    deleteSelected: "删除选中网络",
   },
   create: {
     title: "创建网络",
@@ -17,6 +19,7 @@ export default {
   delete: {
     title: "删除网络",
     confirm: "删除网络 {{ name }}？",
+    confirmSelected: (p: { n: number }) => `删除选中的 ${p.n} 个网络？`,
     task: "删除网络 {{ name }}",
   },
 } as const;

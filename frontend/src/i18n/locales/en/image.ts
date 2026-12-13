@@ -7,8 +7,6 @@ export default {
   list: {
     search: "Search images…",
     selectAll: "Select all images",
-    selectAllShort: "All",
-    selected: "{{ n }} selected",
     deleteSelected: "Delete selected images",
     empty: "No images",
     createContainer: "Create a container from this image",

@@ -60,8 +60,6 @@ export default {
     importContainer: "导入容器",
     newContainer: "+ 新建容器",
     search: "搜索容器…",
-    selected: "{{ n }} 已选",
-    selectAll: "全选",
     startSelected: "启动选中容器",
     stopSelected: "停止选中容器",
     pauseSelected: "暂停选中容器",

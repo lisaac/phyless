@@ -95,6 +95,12 @@ export default {
   list: {
     sep: "、",
   },
+  // Bulk-selection bar of list pages (shared/ListView SelectAllGroup).
+  select: {
+    all: "全选",
+    allShort: "全选",
+    selected: "{{ n }} 已选",
+  },
   choice: {
     all: "全部",
     none: "无",

@@ -4,7 +4,7 @@ import {
 } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
 import { createTabState } from "../../stores/tabs";
-import { ToggleTag } from "./ActionButton";
+import { ToggleTag, ToolGroup } from "./ActionButton";
 import { fmt, t } from "../../i18n";
 
 const MIN_PAGE = 20;
@@ -291,3 +291,40 @@ export function More<T>(p: { each: readonly T[] | undefined; max?: number; class
     </div>
   );
 }
+
+/** Click-to-select rows + bulk bar state, shared by every list with bulk actions.
+ *  `rows` is what "select all" covers (the filtered list, not just loaded rows). */
+export function createSelection<T>(rows: Accessor<T[]>, key: (row: T) => string) {
+  const [selected, setSelected] = createSignal<Set<string>>(new Set());
+  return {
+    has: (id: string) => selected().has(id),
+    toggle: (id: string) =>
+      setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; }),
+    setAll: (on: boolean) => setSelected(on ? new Set(rows().map(key)) : new Set<string>()),
+    clear: () => setSelected(new Set<string>()),
+    count: () => selected().size,
+    ids: () => [...selected()],
+    all: () => rows().length > 0 && rows().every((r) => selected().has(key(r))),
+  };
+}
+export type Selection = ReturnType<typeof createSelection<unknown>>;
+
+/** Ring on a selected list row (rows toggle selection on click). */
+export const selectedRowCls = (on: boolean) => (on ? "ring-1 ring-inset ring-indigo-500/60" : "");
+
+/** Bulk bar's leading group: select-all checkbox + "N selected". */
+export const SelectAllGroup: Component<{ sel: Selection; label?: string }> = (p) => (
+  <ToolGroup>
+    <input type="checkbox" aria-label={p.label ?? t("common.select.all")} checked={p.sel.all()} onChange={(e) => p.sel.setAll(e.currentTarget.checked)} />
+    <span class="min-w-[4rem] text-zinc-500">{p.sel.count() > 0 ? t("common.select.selected", { n: p.sel.count() }) : t("common.select.allShort")}</span>
+  </ToolGroup>
+);
+
+/** Bulk bar's trailing "clear" link, shown while anything is selected. */
+export const ClearSelectionGroup: Component<{ sel: Selection }> = (p) => (
+  <Show when={p.sel.count() > 0}>
+    <ToolGroup end>
+      <button class="text-zinc-400 hover:text-zinc-100" onClick={() => p.sel.clear()}>{t("common.action.clear")}</button>
+    </ToolGroup>
+  </Show>
+);

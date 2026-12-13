@@ -6,6 +6,8 @@ export default {
     browse: "浏览文件",
     browseTitle: "浏览 {{ name }}",
     empty: "暂无存储卷",
+    selectAll: "全选存储卷",
+    deleteSelected: "删除选中存储卷",
   },
   create: {
     button: "创建卷",
@@ -16,6 +18,7 @@ export default {
   delete: {
     title: "删除存储卷",
     confirm: "确定删除存储卷 {{ name }}？卷内数据将永久丢失。",
+    confirmSelected: (p: { n: number }) => `确定删除选中的 ${p.n} 个存储卷？卷内数据将永久丢失。`,
     task: "删除卷 {{ name }}",
   },
 } as const;

@@ -61,8 +61,6 @@ export default {
     importContainer: "Import",
     newContainer: "+ New container",
     search: "Search containers…",
-    selected: "{{ n }} selected",
-    selectAll: "Select all",
     startSelected: "Start selected containers",
     stopSelected: "Stop selected containers",
     pauseSelected: "Pause selected containers",

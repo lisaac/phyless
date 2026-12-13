@@ -19,7 +19,7 @@ import { ConsoleModal } from "../containers/ConsoleModal";
 import { CreateContainerModal } from "../containers/CreateContainerModal";
 import { RegisterComposeModal } from "./RegisterComposeModal";
 import { ComposeSettingsModal } from "./ComposeSettingsModal";
-import { createListView, SearchBox, LoadMore, SortHead, FilterChips, More, by, type ListFilter, ListFrame } from "../shared/ListView";
+import { createListView, createSelection, selectedRowCls, SelectAllGroup, ClearSelectionGroup, SearchBox, LoadMore, SortHead, FilterChips, More, by, type ListFilter, ListFrame } from "../shared/ListView";
 import { composeActionAvailability, composeProjectState, containersOf, representative, ComposeIcon, ComposeInfo, type ComposeProjectState } from "./composeShared";
 import { Btn, IBtn, Ico, Toolbar, ToolGroup } from "../shared/ActionButton";
 import { confirmAction } from "../shared/ConfirmModal";
@@ -66,7 +66,7 @@ export const ComposeListPage: Component = () => {
       file: by((p) => p.compose_file),
     },
   });
-  const [selected, setSelected] = createSignal<Set<string>>(new Set());
+  const sel = createSelection(view.filtered, (p) => p.id);
   const [expanded, setExpanded] = createTabState<Set<string>>("expanded", new Set());
   const [runTarget, setRunTarget] = createSignal<{ id: string; name: string } | null>(null);
   const [consoleTarget, setConsoleTarget] = createSignal<{ id: string; name: string } | null>(null);
@@ -89,12 +89,8 @@ export const ComposeListPage: Component = () => {
   onMount(() => { store.startPolling(); containers.startPolling(); });
   onCleanup(() => { store.stopPolling(); containers.stopPolling(); });
 
-  const toggle = (id: string) =>
-    setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  const toggleAll = (v: boolean) => setSelected(v ? new Set(view.filtered().map((p) => p.id)) : new Set<string>());
-  const n = () => selected().size;
-  const allSel = () => view.filtered().length > 0 && view.filtered().every((p) => selected().has(p.id));
-  const picked = () => store.items().filter((p) => selected().has(p.id));
+  const n = sel.count;
+  const picked = () => store.items().filter((p) => sel.has(p.id));
 
   // Bulk lifecycle: projects where the verb doesn't apply are skipped. Up runs
   // with default options (pull_policy missing) — per-project proxy/registry
@@ -106,7 +102,7 @@ export const ComposeListPage: Component = () => {
       t("compose.action.downManyConfirm", { n: ps.length, self: ps.some((p) => p.self) }),
       { title: t("compose.action.downConfirmTitle"), confirmText: t("compose.action.continue"), danger: true },
     )) return;
-    setSelected(new Set<string>());
+    sel.clear();
     for (const p of ps) {
       const a: ComposeAction = { id: p.id, name: p.name, verb, self: p.self };
       if (verb === "up" || verb === "down") void startComposeAction(a);
@@ -170,10 +166,7 @@ export const ComposeListPage: Component = () => {
       </div>
 
       <Toolbar class="mb-3 border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs">
-        <ToolGroup>
-          <input type="checkbox" aria-label={t("compose.list.selectAllLabel")} checked={allSel()} onChange={(e) => toggleAll(e.currentTarget.checked)} />
-          <span class="min-w-[4rem] text-zinc-500">{n() > 0 ? t("compose.list.selected", { n: n() }) : t("compose.list.selectAll")}</span>
-        </ToolGroup>
+        <SelectAllGroup sel={sel} label={t("compose.list.selectAllLabel")} />
         <Show when={hasRole("operator")}>
           <ToolGroup>
             <Btn title={t("compose.action.upDefaultTitle")} disabled={n() === 0} onClick={() => void bulk("up")}>▶ {t("common.action.start")}</Btn>
@@ -189,13 +182,9 @@ export const ComposeListPage: Component = () => {
           </Btn>
         </ToolGroup>
         <ToolGroup>
-          <FilterChips view={view} onChange={() => setSelected(new Set<string>())} />
+          <FilterChips view={view} onChange={sel.clear} />
         </ToolGroup>
-        <Show when={n() > 0}>
-          <ToolGroup end>
-            <button class="text-zinc-400 hover:text-zinc-100" onClick={() => setSelected(new Set<string>())}>{t("common.action.clear")}</button>
-          </ToolGroup>
-        </Show>
+        <ClearSelectionGroup sel={sel} />
       </Toolbar>
       <Show when={store.error()}><p class="mb-2 text-sm text-red-400">{store.error()}</p></Show>
 
@@ -295,8 +284,8 @@ export const ComposeListPage: Component = () => {
               return (
                 <div>
                   <div
-                    class={`flex flex-col text-sm transition-colors sm:flex-row sm:items-start ${rowBg()} ${selected().has(p.id) ? "ring-1 ring-inset ring-indigo-500/60" : ""}`}
-                    onClick={() => toggle(p.id)}
+                    class={`flex flex-col text-sm transition-colors sm:flex-row sm:items-start ${rowBg()} ${selectedRowCls(sel.has(p.id))}`}
+                    onClick={() => sel.toggle(p.id)}
                   >
                     <div class="w-full px-3 py-2 sm:w-96 sm:shrink-0">
                       <div class="flex min-w-0 gap-2.5">

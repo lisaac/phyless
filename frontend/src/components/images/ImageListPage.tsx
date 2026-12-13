@@ -9,7 +9,7 @@ import { PullOptions, createPullOptions, isBrowserDownload, browserPullSpec, bro
 import { CreateContainerModal } from "../containers/CreateContainerModal";
 import { RemoteImageSearch } from "./RemoteImageSearch";
 import { Btn, IBtn, Ico, Toolbar, ToolGroup } from "../shared/ActionButton";
-import { createListView, SearchBox, LoadMore, SortHead, More, by, ListFrame } from "../shared/ListView";
+import { createListView, createSelection, selectedRowCls, SelectAllGroup, ClearSelectionGroup, SearchBox, LoadMore, SortHead, More, by, ListFrame } from "../shared/ListView";
 import { SourceFileBrowser } from "../shared/SourceFileBrowser";
 import { LayerTable } from "../shared/LayerTable";
 import { DownloadStatusWidget } from "../shared/UploadStatusWidget";
@@ -129,7 +129,7 @@ export const ImageListPage: Component = () => {
   const [layersFor, setLayersFor] = createSignal<ImageSummary | null>(null);
   const download = createDownloadTask();
   const [createFrom, setCreateFrom] = createSignal<ImageSummary | null>(null);
-  const [selected, setSelected] = createSignal<Set<string>>(new Set());
+  const sel = createSelection(view.filtered, (img) => img.Id);
 
   onMount(() => store.startPolling());
   onCleanup(() => store.stopPolling());
@@ -185,20 +185,13 @@ export const ImageListPage: Component = () => {
     closeRemoteImport();
   };
 
-  const toggle = (id: string) =>
-    setSelected((s) => { const next = new Set(s); next.has(id) ? next.delete(id) : next.add(id); return next; });
-  const toggleAll = (checked: boolean) =>
-    setSelected(checked ? new Set(view.filtered().map((img) => img.Id)) : new Set<string>());
-  const selectedCount = () => selected().size;
-  const allSelected = () => view.filtered().length > 0 && view.filtered().every((img) => selected().has(img.Id));
-
   const startImageDelete = (ids: string[], force = false) => {
     if (!ids.length) return;
     const images = ids.map((id) => {
       const image = store.items().find((item) => item.Id === id);
       return image ? `${image.RepoTags?.join(", ") || imgLabel(image)} · ${image.Id.replace("sha256:", "").slice(0, 12)}` : id;
     });
-    setSelected(new Set<string>());
+    sel.clear();
     enqueue({
       title: tx("image.task.delete", { n: ids.length, force }),
       url: "/api/images/delete",
@@ -208,10 +201,10 @@ export const ImageListPage: Component = () => {
     });
   };
 
-  const bulkRemove = () => startImageDelete([...selected()]);
+  const bulkRemove = () => startImageDelete(sel.ids());
 
   const prune = () => {
-    setSelected(new Set<string>());
+    sel.clear();
     enqueue({ title: tx("image.prune.title"), url: "/api/images/prune", key: "images:delete", meta: { type: "prune" } });
   };
 
@@ -220,7 +213,7 @@ export const ImageListPage: Component = () => {
     if (await confirmAction(tx("image.delete.confirm", { name: imgLabel(img) }), { title: tx("image.delete.title"), confirmText: tx("common.action.delete"), danger: true })) void remove(img.Id);
   };
   const confirmBulkRemove = async () => {
-    const count = selectedCount();
+    const count = sel.count();
     if (count && await confirmAction(tx("image.delete.confirmSelected", { n: count }), { title: tx("image.delete.title"), confirmText: tx("common.action.delete"), danger: true })) bulkRemove();
   };
   const confirmPrune = async () => {
@@ -303,29 +296,20 @@ export const ImageListPage: Component = () => {
       </div>
 
       <Toolbar class="mb-3 border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs">
-        <ToolGroup>
-          <input type="checkbox" aria-label={t("image.list.selectAll")} checked={allSelected()} onChange={(e) => toggleAll(e.currentTarget.checked)} />
-          <span class="min-w-[4rem] text-zinc-500">{selectedCount() > 0 ? t("image.list.selected", { n: selectedCount() }) : t("image.list.selectAllShort")}</span>
-        </ToolGroup>
+        <SelectAllGroup sel={sel} label={t("image.list.selectAll")} />
         <Show when={hasRole("operator")}>
           <ToolGroup>
             <Btn
               title={t("image.list.deleteSelected")}
               danger
-              disabled={selectedCount() === 0}
+              disabled={sel.count() === 0}
               onClick={() => void confirmBulkRemove()}
             >
               ⊖ {t("common.action.delete")}
             </Btn>
           </ToolGroup>
         </Show>
-        <Show when={selectedCount() > 0}>
-          <ToolGroup end>
-            <button class="text-zinc-400 hover:text-zinc-100" onClick={() => setSelected(new Set<string>())}>
-              {t("common.action.clear")}
-            </button>
-          </ToolGroup>
-        </Show>
+        <ClearSelectionGroup sel={sel} />
       </Toolbar>
 
       <Show when={store.error()}><p class="mb-2 text-sm text-red-400">{store.error()}</p></Show>
@@ -342,8 +326,8 @@ export const ImageListPage: Component = () => {
           <For each={view.visible()}>
             {(img) => (
               <div
-                class={`flex flex-col text-sm transition-colors sm:flex-row sm:items-start hover:bg-white/[0.03] ${selected().has(img.Id) ? "ring-1 ring-inset ring-indigo-500/60" : ""}`}
-                onClick={() => toggle(img.Id)}
+                class={`flex flex-col text-sm transition-colors sm:flex-row sm:items-start hover:bg-white/[0.03] ${selectedRowCls(sel.has(img.Id))}`}
+                onClick={() => sel.toggle(img.Id)}
               >
                 <div class="min-w-0 w-full px-3 py-2 sm:flex-1">
                   <div class="min-w-0 flex-1">

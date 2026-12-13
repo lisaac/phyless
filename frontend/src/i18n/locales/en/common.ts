@@ -96,6 +96,12 @@ export default {
   list: {
     sep: ", ",
   },
+  // Bulk-selection bar of list pages (shared/ListView SelectAllGroup).
+  select: {
+    all: "Select all",
+    allShort: "All",
+    selected: "{{ n }} selected",
+  },
   choice: {
     all: "All",
     none: "None",

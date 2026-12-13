@@ -17,7 +17,7 @@ import { ImportContainerModal } from "./ImportContainerModal";
 import { Btn, Toolbar, ToolGroup } from "../shared/ActionButton";
 import { confirmAction } from "../shared/ConfirmModal";
 import { ComposeIcon, LABEL_PROJECT } from "../compose/composeShared";
-import { by, createListView, SearchBox, LoadMore, FilterChips, FilterMenu, type ListFilter, ListFrame } from "../shared/ListView";
+import { by, createListView, createSelection, SelectAllGroup, ClearSelectionGroup, SearchBox, LoadMore, FilterChips, FilterMenu, type ListFilter, ListFrame } from "../shared/ListView";
 import type { ContainerSummary } from "../../types";
 import { t, tx } from "../../i18n";
 
@@ -49,7 +49,7 @@ export const ContainerListPage: Component = () => {
         { key: `compose:${name}`, label: name, tone: "violet", group: "compose", menu: true, match: (c) => c.Labels?.[LABEL_PROJECT] === name })),
     ],
   });
-  const [selected, setSelected] = createSignal<Set<string>>(new Set());
+  const sel = createSelection(view.filtered, (c) => c.Id);
   const [showCreate, setShowCreate] = createSignal(false);
   const [showImport, setShowImport] = createSignal(false);
   const [runTarget, setRunTarget] = createSignal<{ id: string; name: string } | null>(null);
@@ -65,19 +65,14 @@ export const ContainerListPage: Component = () => {
   onMount(() => store.startPolling());
   onCleanup(() => store.stopPolling());
 
-  const toggle = (id: string) =>
-    setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  const toggleAll = (v: boolean) =>
-    setSelected(v ? new Set<string>(view.filtered().map((c) => c.Id)) : new Set<string>());
-
   const bulk = (verb: "start" | "stop" | "pause" | "delete") => {
     const byId = new Map(store.items().map((c) => [c.Id, containerName(c)]));
-    for (const id of selected()) void act(id, verb, byId.get(id));
-    setSelected(new Set<string>());
+    for (const id of sel.ids()) void act(id, verb, byId.get(id));
+    sel.clear();
   };
 
   const bulkRun = async () => {
-    const ids = [...selected()];
+    const ids = sel.ids();
     if (ids.length === 0) return;
     const cmds = await Promise.all(ids.map(async (id) => {
       const container = await get<any>(`/api/containers/${id}/inspect`);
@@ -90,17 +85,14 @@ export const ContainerListPage: Component = () => {
 
   // Selection-scoped like Run/Compose: nothing selected → check every container.
   const openCheck = () => {
-    const sel = selected();
-    const pool = sel.size ? store.items().filter((c) => sel.has(c.Id)) : store.items();
+    const pool = sel.count() ? store.items().filter((c) => sel.has(c.Id)) : store.items();
     setCheckTargets(pool.map((c) => ({ id: c.Id, name: containerName(c) || c.Id.slice(0, 8), image: containerImageRef(c) })));
   };
   const openBulkUpgrade = () => {
-    const sel = selected();
     setUpgradeTargets(store.items().filter((c) => sel.has(c.Id)).map(toUpgradeTarget));
   };
 
-  const n = () => selected().size;
-  const allSel = () => view.filtered().length > 0 && n() === view.filtered().length;
+  const n = sel.count;
   const confirmBulkDelete = async () => {
     const count = n();
     if (count && await confirmAction(tx("container.list.confirmBulkDelete", { n: count }), { title: tx("container.common.deleteTitle"), confirmText: tx("common.action.delete"), danger: true })) bulk("delete");
@@ -120,10 +112,7 @@ export const ContainerListPage: Component = () => {
 
       {/* ── Bulk bar ────────────────────────────────────────────────────────── */}
       <Toolbar class="border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs">
-        <ToolGroup>
-          <input type="checkbox" checked={allSel()} onChange={(e) => toggleAll(e.currentTarget.checked)} />
-          <span class="min-w-[4rem] text-zinc-500">{n() > 0 ? t("container.list.selected", { n: n() }) : t("container.list.selectAll")}</span>
-        </ToolGroup>
+        <SelectAllGroup sel={sel} />
 
         <Show when={hasRole("operator")}>
           <ToolGroup>
@@ -147,17 +136,11 @@ export const ContainerListPage: Component = () => {
           </ToolGroup>
         </Show>
         <ToolGroup>
-          <FilterChips view={view} onChange={() => setSelected(new Set<string>())} />
-          <FilterMenu view={view} all="compose" onChange={() => setSelected(new Set<string>())} />
+          <FilterChips view={view} onChange={sel.clear} />
+          <FilterMenu view={view} all="compose" onChange={sel.clear} />
         </ToolGroup>
 
-        <Show when={n() > 0}>
-          <ToolGroup end>
-            <button class="text-zinc-400 hover:text-zinc-400" onClick={() => setSelected(new Set())}>
-              {t("common.action.clear")}
-            </button>
-          </ToolGroup>
-        </Show>
+        <ClearSelectionGroup sel={sel} />
       </Toolbar>
 
       <Show when={store.error()}>
@@ -174,8 +157,8 @@ export const ContainerListPage: Component = () => {
               <ContainerRow
                 c={c}
                 all={store.items()}
-                selected={selected().has(c.Id)}
-                onToggleSelect={() => toggle(c.Id)}
+                selected={sel.has(c.Id)}
+                onToggleSelect={() => sel.toggle(c.Id)}
                 isP={isP}
                 act={act}
                 onViewCmd={setRunTarget}

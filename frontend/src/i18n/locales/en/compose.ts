@@ -71,8 +71,6 @@ export default {
     register: "Register project",
     search: "Search Compose…",
     selectAllLabel: "Select all projects",
-    selectAll: "All",
-    selected: "{{ n }} selected",
     colProject: "Project",
     colStatus: "Status",
     colFile: "Compose file",

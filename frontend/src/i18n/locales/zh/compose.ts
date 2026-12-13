@@ -73,8 +73,6 @@ export default {
     register: "注册项目",
     search: "搜索 Compose…",
     selectAllLabel: "全选项目",
-    selectAll: "全选",
-    selected: "{{ n }} 已选",
     colProject: "项目",
     colStatus: "运行状态",
     colFile: "Compose 文件",

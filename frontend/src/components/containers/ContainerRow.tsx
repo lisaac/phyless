@@ -19,7 +19,7 @@ import { containerName, findContainer, STATE_DOT, fmtRelTime, midPath } from "./
 import type { ContainerSummary } from "../../types";
 import { JsonView } from "../shared/JsonView";
 import { ContainerInfo, ImageLink } from "../shared/Inspect";
-import { SortHead, More, by, type SortState } from "../shared/ListView";
+import { SortHead, More, by, selectedRowCls, type SortState } from "../shared/ListView";
 import { stats, useContainerStats } from "../../stores/stats";
 import { ACTION_LINE, META_LINE as META, UsageLine } from "./UsageLine";
 import { t, tx } from "../../i18n";
@@ -144,7 +144,7 @@ export const ContainerRow: Component<{
 
   return (
     <div
-      class={`flex flex-col text-sm transition-colors sm:flex-row ${rowBg()} ${p.selected ? "ring-1 ring-inset ring-indigo-500/60" : ""}`}
+      class={`flex flex-col text-sm transition-colors sm:flex-row ${rowBg()} ${selectedRowCls(!!p.selected)}`}
       onClick={() => p.onToggleSelect?.()}
     >
       {/* Container info + actions */}

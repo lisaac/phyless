@@ -4,10 +4,10 @@ import { createResourceStore } from "../../stores/resource";
 import { Button, PageHeader, fieldCls } from "../shared/Button";
 import { Modal } from "../shared/Modal";
 import { confirmAction } from "../shared/ConfirmModal";
-import { IBtn, Ico } from "../shared/ActionButton";
-import { createListView, SearchBox, LoadMore, SortHead, More, by, ListFrame } from "../shared/ListView";
+import { Btn, IBtn, Ico, Toolbar, ToolGroup } from "../shared/ActionButton";
+import { createListView, createSelection, selectedRowCls, SelectAllGroup, ClearSelectionGroup, SearchBox, LoadMore, SortHead, More, by, ListFrame } from "../shared/ListView";
 import { get } from "../../api/client";
-import { queued } from "../../stores/taskQueue";
+import { isPending, queued } from "../../stores/taskQueue";
 import { toast } from "../shared/Toast";
 import { hasRole } from "../../stores/auth";
 import type { NetworkSummary } from "../../types";
@@ -38,6 +38,7 @@ export const NetworkListPage: Component = () => {
       created: by((n) => (n.Created ? Date.parse(n.Created) || 0 : 0)),
     },
   });
+  const sel = createSelection(view.filtered, (n) => n.Id);
   const [show, setShow] = createSignal(false);
   const [form, setForm] = createSignal({ name: "", driver: "bridge", subnet: "", gateway: "", parent: "" });
   const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
@@ -62,10 +63,22 @@ export const NetworkListPage: Component = () => {
       await store.refresh();
     } catch (e) { toast.error(() => errorText(e)); }
   };
+  const deleting = (id: string) => isPending((task) => task.key === `network:${id}`);
+  // One task per network (no batch endpoint); each failure toasts on its own.
+  const removeAll = async (nets: { id: string; name: string }[]) => {
+    sel.clear();
+    await Promise.all(nets.map(({ id, name }) =>
+      queued(tx("network.delete.task", { name }), "DELETE", `/api/networks/${encodeURIComponent(id)}`, undefined, { key: `network:${id}` })
+        .catch((e) => toast.error(() => errorText(e)))));
+    await store.refresh();
+  };
   const remove = async (id: string, name: string) => {
-    if (!await confirmAction(tx("network.delete.confirm", { name }), { title: tx("network.delete.title"), confirmText: tx("common.action.delete"), danger: true })) return;
-    try { await queued(tx("network.delete.task", { name }), "DELETE", `/api/networks/${id}`); await store.refresh(); }
-    catch (e) { toast.error(() => errorText(e)); }
+    if (await confirmAction(tx("network.delete.confirm", { name }), { title: tx("network.delete.title"), confirmText: tx("common.action.delete"), danger: true })) void removeAll([{ id, name }]);
+  };
+  const confirmBulkRemove = async () => {
+    const ids = new Set(sel.ids());
+    const nets = store.items().filter((n) => ids.has(n.Id)).map((n) => ({ id: n.Id, name: n.Name }));
+    if (nets.length && await confirmAction(tx("network.delete.confirmSelected", { n: nets.length }), { title: tx("network.delete.title"), confirmText: tx("common.action.delete"), danger: true })) void removeAll(nets);
   };
 
   return (
@@ -78,6 +91,19 @@ export const NetworkListPage: Component = () => {
       <div class="mb-3">
         <SearchBox value={view.query()} onInput={view.setQuery} placeholder={t("network.list.search")} />
       </div>
+
+      <Toolbar class="mb-3 border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs">
+        <SelectAllGroup sel={sel} label={t("network.list.selectAll")} />
+        <Show when={hasRole("operator")}>
+          <ToolGroup>
+            <Btn title={t("network.list.deleteSelected")} danger disabled={sel.count() === 0} onClick={() => void confirmBulkRemove()}>
+              ⊖ {t("common.action.delete")}
+            </Btn>
+          </ToolGroup>
+        </Show>
+        <ClearSelectionGroup sel={sel} />
+      </Toolbar>
+
       <Show when={store.error()}><p class="mb-2 text-sm text-red-400">{store.error()}</p></Show>
 
       <ListFrame min="sm:min-w-[52rem]">
@@ -91,20 +117,23 @@ export const NetworkListPage: Component = () => {
         <div class="divide-y divide-zinc-800">
           <For each={view.visible()}>
             {(n) => (
-              <div class="flex flex-col text-sm transition-colors sm:flex-row sm:items-start hover:bg-white/[0.03]">
+              <div
+                class={`flex flex-col text-sm transition-colors sm:flex-row sm:items-start hover:bg-white/[0.03] ${selectedRowCls(sel.has(n.Id))}`}
+                onClick={() => sel.toggle(n.Id)}
+              >
                 <div class="min-w-0 w-full px-3 py-2 sm:flex-1">
                   <div class="truncate font-medium" title={n.Name}>{n.Name}</div>
                   <button
                     class="mt-0.5 block font-mono text-[11px] text-zinc-400 transition-colors hover:text-indigo-400"
                     title={t("common.action.inspect")}
-                    onClick={() => setInspectFor(n)}
+                    onClick={(e) => { e.stopPropagation(); setInspectFor(n); }}
                   >{n.Id.slice(0, 12)}</button>
                   <div class="mt-1 flex items-center gap-0.5">
                     <IBtn title="inspect" onClick={() => setInspectFor(n)}>
                       <Ico path="M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM21 21l-4.35-4.35" />
                     </IBtn>
                     <Show when={hasRole("operator")}>
-                      <IBtn title={t("common.action.delete")} danger onClick={() => remove(n.Id, n.Name)}>
+                      <IBtn title={t("common.action.delete")} danger loading={deleting(n.Id)} onClick={() => void remove(n.Id, n.Name)}>
                         ⊖
                       </IBtn>
                     </Show>
@@ -134,7 +163,7 @@ export const NetworkListPage: Component = () => {
                           href={`/containers/${c.Id}`}
                           title={c.Name || c.Id}
                           class="link block max-w-full truncate text-xs"
-                          onClick={(e) => { e.preventDefault(); navigate(`/containers/${c.Id}`, { replace: true }); }}
+                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); navigate(`/containers/${c.Id}`, { replace: true }); }}
                         >
                           {c.Name || c.Id.slice(0, 8)}
                         </a>

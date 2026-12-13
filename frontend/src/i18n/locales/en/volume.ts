@@ -8,6 +8,8 @@ export default {
     browse: "Browse files",
     browseTitle: "Browse {{ name }}",
     empty: "No volumes",
+    selectAll: "Select all volumes",
+    deleteSelected: "Delete selected volumes",
   },
   create: {
     button: "Create volume",
@@ -18,6 +20,7 @@ export default {
   delete: {
     title: "Delete volume",
     confirm: "Delete volume {{ name }}? Its data will be lost permanently.",
+    confirmSelected: (p: { n: number }) => `Delete ${p.n} selected ${p.n === 1 ? "volume" : "volumes"}? Their data will be lost permanently.`,
     task: "Delete volume {{ name }}",
   },
 } satisfies Shape<typeof zh>;
