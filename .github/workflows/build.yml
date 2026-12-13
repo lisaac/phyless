@@ -25,7 +25,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
-      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-qemu-action@v4
         if: matrix.qemu
       - name: Build image
         env:
@@ -79,10 +79,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
-      - uses: actions/setup-go@v6
+          node-version: 24
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: Build frontend
@@ -107,7 +107,7 @@ jobs:
             ./scripts/go-build.sh -o "dist/$name" ./backend/cmd/server/
             tar -C dist -czf "dist/$name.tar.gz" "$name" licenses
           fi
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: phyless-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.goarm }}
           path: |
@@ -121,7 +121,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
