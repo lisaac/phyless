@@ -8,6 +8,8 @@ export default {
     empty: "暂无存储卷",
     selectAll: "全选存储卷",
     deleteSelected: "删除选中存储卷",
+    sizeUnknown: "暂无统计，稍后刷新页面再看",
+    sizeUnsupported: "该卷驱动不支持统计大小",
   },
   create: {
     button: "创建卷",

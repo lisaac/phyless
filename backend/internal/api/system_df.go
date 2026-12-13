@@ -43,10 +43,29 @@ func (c *dfCache) invalidate() {
 }
 
 func (s *Server) handleSystemDF(w http.ResponseWriter, r *http.Request) {
+	if v, ok := s.diskUsage(w, r); ok {
+		writeJSON(w, http.StatusOK, v)
+	}
+}
+
+// handleVolumeSizes serves the per-volume sizes of the same cached df, so the
+// volume list and the overview disk tile cost one daemon walk between them.
+func (s *Server) handleVolumeSizes(w http.ResponseWriter, r *http.Request) {
+	if v, ok := s.diskUsage(w, r); ok {
+		sizes := v.VolumeSizes
+		if sizes == nil {
+			sizes = map[string]int64{}
+		}
+		writeJSON(w, http.StatusOK, sizes)
+	}
+}
+
+// diskUsage returns the cached df (?refresh=1 bypasses it), or writes the
+// error and reports false. A caller that leaves gets neither.
+func (s *Server) diskUsage(w http.ResponseWriter, r *http.Request) (docker.DiskUsage, bool) {
 	if r.URL.Query().Get("refresh") != "1" {
 		if v, ok := s.df.get(); ok {
-			writeJSON(w, http.StatusOK, v)
-			return
+			return v, true
 		}
 	}
 	ch := s.df.flight.DoChan("df", func() (any, error) {
@@ -72,10 +91,11 @@ func (s *Server) handleSystemDF(w http.ResponseWriter, r *http.Request) {
 	case res := <-ch:
 		if res.Err != nil {
 			writeErr(w, http.StatusServiceUnavailable, ErrSystemDiskUsage.Wrap(res.Err, nil))
-			return
+			return docker.DiskUsage{}, false
 		}
-		writeJSON(w, http.StatusOK, res.Val)
+		return res.Val.(docker.DiskUsage), true
 	}
+	return docker.DiskUsage{}, false
 }
 
 type pruneRequest struct {

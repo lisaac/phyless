@@ -10,6 +10,8 @@ export default {
     empty: "No volumes",
     selectAll: "Select all volumes",
     deleteSelected: "Delete selected volumes",
+    sizeUnknown: "Not measured yet; reload the page later",
+    sizeUnsupported: "This volume driver cannot report its size",
   },
   create: {
     button: "Create volume",

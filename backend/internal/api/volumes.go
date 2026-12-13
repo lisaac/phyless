@@ -98,6 +98,7 @@ func (s *Server) handleCreateVolume(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	s.df.invalidate() // the volume list's sizes come from df
 	writeJSON(w, http.StatusCreated, vol)
 }
 
@@ -122,6 +123,7 @@ func (s *Server) handleDeleteVolume(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	s.df.invalidate()
 	s.auditFromCtx(r, "volume.delete", id, "ok")
 	w.WriteHeader(http.StatusNoContent)
 }

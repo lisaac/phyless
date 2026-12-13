@@ -36,6 +36,7 @@ type systemClient struct {
 	dfCalls    atomic.Int32
 	dfStarted  chan context.Context
 	dfGate     chan struct{}
+	dfOpts     client.DiskUsageOptions
 
 	mu       sync.Mutex
 	order    []string
@@ -53,8 +54,11 @@ func (c *systemClient) ServerVersion(context.Context, client.ServerVersionOption
 	return v, nil
 }
 
-func (c *systemClient) DiskUsage(ctx context.Context, _ client.DiskUsageOptions) (client.DiskUsageResult, error) {
+func (c *systemClient) DiskUsage(ctx context.Context, opts client.DiskUsageOptions) (client.DiskUsageResult, error) {
 	n := c.dfCalls.Add(1)
+	c.mu.Lock()
+	c.dfOpts = opts
+	c.mu.Unlock()
 	if c.dfStarted != nil {
 		c.dfStarted <- ctx
 		<-c.dfGate
@@ -62,6 +66,11 @@ func (c *systemClient) DiskUsage(ctx context.Context, _ client.DiskUsageOptions)
 	return client.DiskUsageResult{
 		Images:     client.ImagesDiskUsage{TotalCount: int64(n), TotalSize: 100, Reclaimable: 40},
 		BuildCache: client.BuildCacheDiskUsage{TotalSize: 7},
+		Volumes: client.VolumesDiskUsage{TotalCount: 3, TotalSize: 42, Items: []volume.Volume{
+			{Name: "data", UsageData: &volume.UsageData{Size: 42, RefCount: 1}},
+			{Name: "nfs", UsageData: &volume.UsageData{Size: -1, RefCount: -1}},
+			{Name: "nousage"},
+		}},
 	}, nil
 }
 
@@ -160,6 +169,42 @@ func TestSystemDFLegacyWithoutBuildCacheIsNull(t *testing.T) {
 	s := systemTestServer(t, &systemClient{apiVersion: "1.41"})
 	if du := getDF(t, s, ""); du.BuildCache != nil {
 		t.Fatalf("build_cache = %+v, want null", du.BuildCache)
+	}
+}
+
+func TestVolumeSizesShareTheDFCache(t *testing.T) {
+	c := &systemClient{apiVersion: "1.52"}
+	s := systemTestServer(t, c)
+	getSizes := func(query string) map[string]int64 {
+		t.Helper()
+		w := httptest.NewRecorder()
+		s.handleVolumeSizes(w, httptest.NewRequest(http.MethodGet, "/api/system/df/volumes"+query, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("sizes status = %d body=%s", w.Code, w.Body)
+		}
+		var m map[string]int64
+		if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	m := getSizes("")
+	if !c.dfOpts.Verbose || !c.dfOpts.Volumes {
+		t.Fatalf("df options = %+v, want verbose with volumes", c.dfOpts)
+	}
+	if len(m) != 2 || m["data"] != 42 || m["nfs"] != -1 {
+		t.Fatalf("sizes = %v, want data=42 nfs=-1 and no nousage", m)
+	}
+	if du := getDF(t, s, ""); du.Volumes.Size != 42 || c.dfCalls.Load() != 1 {
+		t.Fatalf("df after sizes: volumes=%+v calls=%d, want one shared call", du.Volumes, c.dfCalls.Load())
+	}
+	if getSizes("?refresh=1"); c.dfCalls.Load() != 2 {
+		t.Fatalf("refresh did not bypass the cache: calls = %d", c.dfCalls.Load())
+	}
+	w := httptest.NewRecorder()
+	s.handleSystemDF(w, httptest.NewRequest(http.MethodGet, "/api/system/df", nil))
+	if strings.Contains(w.Body.String(), "nfs") {
+		t.Fatalf("df response carries per-volume sizes: %s", w.Body)
 	}
 }
 

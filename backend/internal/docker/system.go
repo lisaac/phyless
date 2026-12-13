@@ -21,19 +21,30 @@ type DiskUsage struct {
 	Containers DiskUsageCategory  `json:"containers"`
 	Volumes    DiskUsageCategory  `json:"volumes"`
 	BuildCache *DiskUsageCategory `json:"build_cache"` // nil when the engine has none (Podman)
+	// VolumeSizes is each volume's size by name; -1 when its driver cannot
+	// tell (non-local drivers). Volumes the engine sent no usage for are absent.
+	VolumeSizes map[string]int64 `json:"-"`
 }
 
-// SystemDiskUsage is `docker system df` without -v: the SDK computes
-// reclaimable sizes the same way the CLI does, for old and new API schemas.
+// SystemDiskUsage is `docker system df -v`: the SDK computes reclaimable
+// sizes the same way the CLI does, for old and new API schemas. Verbose costs
+// the daemon nothing extra (it sizes every volume for the totals anyway) and
+// yields the per-volume sizes the volume list shows.
 func (c *Client) SystemDiskUsage(ctx context.Context) (DiskUsage, error) {
-	res, err := c.DiskUsage(ctx, client.DiskUsageOptions{Containers: true, Images: true, Volumes: true, BuildCache: true})
+	res, err := c.DiskUsage(ctx, client.DiskUsageOptions{Containers: true, Images: true, Volumes: true, BuildCache: true, Verbose: true})
 	if err != nil {
 		return DiskUsage{}, err
 	}
 	du := DiskUsage{
-		Images:     DiskUsageCategory{res.Images.TotalCount, res.Images.ActiveCount, res.Images.TotalSize, res.Images.Reclaimable},
-		Containers: DiskUsageCategory{res.Containers.TotalCount, res.Containers.ActiveCount, res.Containers.TotalSize, res.Containers.Reclaimable},
-		Volumes:    DiskUsageCategory{res.Volumes.TotalCount, res.Volumes.ActiveCount, res.Volumes.TotalSize, res.Volumes.Reclaimable},
+		Images:      DiskUsageCategory{res.Images.TotalCount, res.Images.ActiveCount, res.Images.TotalSize, res.Images.Reclaimable},
+		Containers:  DiskUsageCategory{res.Containers.TotalCount, res.Containers.ActiveCount, res.Containers.TotalSize, res.Containers.Reclaimable},
+		Volumes:     DiskUsageCategory{res.Volumes.TotalCount, res.Volumes.ActiveCount, res.Volumes.TotalSize, res.Volumes.Reclaimable},
+		VolumeSizes: make(map[string]int64, len(res.Volumes.Items)),
+	}
+	for _, v := range res.Volumes.Items {
+		if v.UsageData != nil {
+			du.VolumeSizes[v.Name] = v.UsageData.Size
+		}
 	}
 	// Before API 1.52 the SDK decodes the legacy list schema, where a missing
 	// "BuildCache" key (Podman's compat /system/df) leaves Items nil; Docker

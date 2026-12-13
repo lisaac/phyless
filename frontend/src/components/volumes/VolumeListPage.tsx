@@ -1,6 +1,6 @@
 import { Component, createSignal, createResource, onMount, onCleanup, For, Show } from "solid-js";
 import { useNavigate } from "@solidjs/router";
-import { createResourceStore } from "../../stores/resource";
+import { createResourceStore, settled } from "../../stores/resource";
 import { Button, PageHeader, fieldCls } from "../shared/Button";
 import { Modal } from "../shared/Modal";
 import { SourceFileBrowser } from "../shared/SourceFileBrowser";
@@ -25,9 +25,30 @@ const fmtDate = (s?: string): string => {
   return fmt.dateTime(t.getTime(), "short");
 };
 
+/** A volume's size cell: bytes, or a muted "—" saying why there is none. */
+const VolumeSize: Component<{ size?: number; loading: boolean; error?: unknown }> = (p) => (
+  <Show
+    when={p.size !== undefined && p.size >= 0}
+    fallback={
+      <span
+        class="text-zinc-500"
+        title={p.loading ? t("common.state.loading") : p.error ? errorText(p.error) : p.size === undefined ? t("volume.list.sizeUnknown") : t("volume.list.sizeUnsupported")}
+      >
+        {p.loading ? "…" : "—"}
+      </span>
+    }
+  >
+    {fmt.bytes(p.size!, 1)}
+  </Show>
+);
+
 export const VolumeListPage: Component = () => {
   const navigate = useNavigate();
   const store = createResourceStore<VolumeSummary>("/api/volumes", "Name");
+  // Sizes come from the server's cached `system df` (shared with the overview
+  // disk tile): fetched once, not polled — a df walks every volume.
+  const [sizes, { refetch: refetchSizes }] = createResource(() => get<Record<string, number>>("/api/system/df/volumes"));
+  const sizeOf = (v: VolumeSummary) => settled(sizes)?.[v.Name];
   const view = createListView(store.items, (v) =>
     `${v.Name} ${v.Driver} ${v.Mountpoint} ${v.UsedBy?.map((c) => c.Name).join(" ") ?? ""}`, {
     sort: {
@@ -35,6 +56,7 @@ export const VolumeListPage: Component = () => {
       driver: by((v) => v.Driver),
       mountpoint: by((v) => v.Mountpoint),
       used: by((v) => v.UsedBy?.length ?? 0),
+      size: by((v) => sizeOf(v) ?? -1),
       created: by((v) => (v.CreatedAt ? Date.parse(v.CreatedAt) || 0 : 0)),
     },
   });
@@ -53,7 +75,7 @@ export const VolumeListPage: Component = () => {
 
   const create = async () => {
     const n = name();
-    try { await queued(tx("volume.create.task", { name: n }), "POST", "/api/volumes", { name: n }); setShow(false); setName(""); await store.refresh(); }
+    try { await queued(tx("volume.create.task", { name: n }), "POST", "/api/volumes", { name: n }); setShow(false); setName(""); await store.refresh(); void refetchSizes(); }
     catch (e) { toast.error(() => errorText(e)); }
   };
   const deleting = (name: string) => isPending((task) => task.key === `volume:${name}`);
@@ -64,6 +86,7 @@ export const VolumeListPage: Component = () => {
       queued(tx("volume.delete.task", { name }), "DELETE", `/api/volumes/${encodeURIComponent(name)}`, undefined, { key: `volume:${name}` })
         .catch((e) => toast.error(() => errorText(e)))));
     await store.refresh();
+    void refetchSizes();
   };
   const remove = async (n: string) => {
     if (await confirmAction(tx("volume.delete.confirm", { name: n }), { title: tx("volume.delete.title"), confirmText: tx("common.action.delete"), danger: true })) void removeAll([n]);
@@ -102,12 +125,13 @@ export const VolumeListPage: Component = () => {
       {/* div-simulated table (same approach as ContainerRow) — a fixed-width
           name column left the mountpoint/used-by columns starved for room
           whenever a name happened to be long. */}
-      <ListFrame min="sm:min-w-[56rem]">
+      <ListFrame min="sm:min-w-[62rem]">
         <div class="hidden border-b border-zinc-800 text-xs text-zinc-500 sm:flex">
           <SortHead view={view} k="name" class="w-64 shrink-0 px-3 py-2">{t("common.field.name")}</SortHead>
           <SortHead view={view} k="driver" class="w-24 shrink-0 px-3 py-2">{t("common.field.driverScope")}</SortHead>
           <SortHead view={view} k="mountpoint" class="min-w-0 flex-1 px-3 py-2">{t("volume.list.mountpoint")}</SortHead>
           <SortHead view={view} k="used" class="w-48 shrink-0 px-3 py-2">{t("common.field.usedBy")}</SortHead>
+          <SortHead view={view} k="size" class="w-24 shrink-0 px-3 py-2 text-center">{t("common.field.size")}</SortHead>
           <SortHead view={view} k="created" class="w-40 shrink-0 px-3 py-2 text-center">{t("common.field.created")}</SortHead>
         </div>
         <div class="divide-y divide-zinc-800">
@@ -152,6 +176,9 @@ export const VolumeListPage: Component = () => {
                       )}
                     </More>
                   </Show>
+                </div>
+                <div class="w-full border-t border-zinc-800/60 px-3 py-2 text-left text-xs text-zinc-400 sm:w-24 sm:shrink-0 sm:border-t-0 sm:text-center">
+                  <VolumeSize size={sizeOf(v)} loading={sizes.loading} error={sizes.error} />
                 </div>
                 <div class="w-full border-t border-zinc-800/60 px-3 py-2 text-left text-xs text-zinc-400 sm:w-40 sm:shrink-0 sm:border-t-0 sm:text-center">{fmtDate(v.CreatedAt)}</div>
               </div>
