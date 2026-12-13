@@ -293,18 +293,22 @@ export function More<T>(p: { each: readonly T[] | undefined; max?: number; class
 }
 
 /** Click-to-select rows + bulk bar state, shared by every list with bulk actions.
- *  `rows` is what "select all" covers (the filtered list, not just loaded rows). */
+ *  `rows` is what "select all" covers (the filtered list, not just loaded rows).
+ *  Bulk actions act on `picked()`: the selected rows still in `rows`, so a row
+ *  that a poll removed or the search now hides is neither counted nor acted on. */
 export function createSelection<T>(rows: Accessor<T[]>, key: (row: T) => string) {
   const [selected, setSelected] = createSignal<Set<string>>(new Set());
+  const picked = createMemo(() => { const s = selected(); return s.size ? rows().filter((r) => s.has(key(r))) : []; });
   return {
     has: (id: string) => selected().has(id),
     toggle: (id: string) =>
       setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; }),
     setAll: (on: boolean) => setSelected(on ? new Set(rows().map(key)) : new Set<string>()),
     clear: () => setSelected(new Set<string>()),
-    count: () => selected().size,
-    ids: () => [...selected()],
-    all: () => rows().length > 0 && rows().every((r) => selected().has(key(r))),
+    picked,
+    count: () => picked().length,
+    ids: () => picked().map(key),
+    all: () => rows().length > 0 && picked().length === rows().length,
   };
 }
 export type Selection = ReturnType<typeof createSelection<unknown>>;

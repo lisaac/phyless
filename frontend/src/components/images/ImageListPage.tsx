@@ -191,7 +191,6 @@ export const ImageListPage: Component = () => {
       const image = store.items().find((item) => item.Id === id);
       return image ? `${image.RepoTags?.join(", ") || imgLabel(image)} · ${image.Id.replace("sha256:", "").slice(0, 12)}` : id;
     });
-    sel.clear();
     enqueue({
       title: tx("image.task.delete", { n: ids.length, force }),
       url: "/api/images/delete",
@@ -201,7 +200,7 @@ export const ImageListPage: Component = () => {
     });
   };
 
-  const bulkRemove = () => startImageDelete(sel.ids());
+  const bulkRemove = () => { const ids = sel.ids(); sel.clear(); startImageDelete(ids); };
 
   const prune = () => {
     sel.clear();

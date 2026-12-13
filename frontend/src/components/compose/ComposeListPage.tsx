@@ -90,7 +90,7 @@ export const ComposeListPage: Component = () => {
   onCleanup(() => { store.stopPolling(); containers.stopPolling(); });
 
   const n = sel.count;
-  const picked = () => store.items().filter((p) => sel.has(p.id));
+  const picked = sel.picked;
 
   // Bulk lifecycle: projects where the verb doesn't apply are skipped. Up runs
   // with default options (pull_policy missing) — per-project proxy/registry

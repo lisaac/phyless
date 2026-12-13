@@ -81,7 +81,6 @@ export const VolumeListPage: Component = () => {
   const deleting = (name: string) => isPending((task) => task.key === `volume:${name}`);
   // One task per volume (no batch endpoint); each failure toasts on its own.
   const removeAll = async (names: string[]) => {
-    sel.clear();
     await Promise.all(names.map((name) =>
       queued(tx("volume.delete.task", { name }), "DELETE", `/api/volumes/${encodeURIComponent(name)}`, undefined, { key: `volume:${name}` })
         .catch((e) => toast.error(() => errorText(e)))));
@@ -92,9 +91,10 @@ export const VolumeListPage: Component = () => {
     if (await confirmAction(tx("volume.delete.confirm", { name: n }), { title: tx("volume.delete.title"), confirmText: tx("common.action.delete"), danger: true })) void removeAll([n]);
   };
   const confirmBulkRemove = async () => {
-    const live = new Set(store.items().map((v) => v.Name));
-    const names = sel.ids().filter((n) => live.has(n));
-    if (names.length && await confirmAction(tx("volume.delete.confirmSelected", { n: names.length }), { title: tx("volume.delete.title"), confirmText: tx("common.action.delete"), danger: true })) void removeAll(names);
+    const names = sel.ids();
+    if (!names.length || !await confirmAction(tx("volume.delete.confirmSelected", { n: names.length }), { title: tx("volume.delete.title"), confirmText: tx("common.action.delete"), danger: true })) return;
+    sel.clear();
+    void removeAll(names);
   };
 
   return (

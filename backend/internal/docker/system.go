@@ -27,9 +27,11 @@ type DiskUsage struct {
 }
 
 // SystemDiskUsage is `docker system df -v`: the SDK computes reclaimable
-// sizes the same way the CLI does, for old and new API schemas. Verbose costs
-// the daemon nothing extra (it sizes every volume for the totals anyway) and
-// yields the per-volume sizes the volume list shows.
+// sizes the same way the CLI does, for old and new API schemas. Verbose adds
+// no daemon walk (it sizes every volume for the totals anyway) but makes API
+// ≥1.52 send every image/container/build-cache item too, as the legacy schema
+// always did; only the totals and per-volume sizes are kept, the rest is
+// dropped once decoded, and the result is cached (see dfCache).
 func (c *Client) SystemDiskUsage(ctx context.Context) (DiskUsage, error) {
 	res, err := c.DiskUsage(ctx, client.DiskUsageOptions{Containers: true, Images: true, Volumes: true, BuildCache: true, Verbose: true})
 	if err != nil {

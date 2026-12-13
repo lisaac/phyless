@@ -66,7 +66,6 @@ export const NetworkListPage: Component = () => {
   const deleting = (id: string) => isPending((task) => task.key === `network:${id}`);
   // One task per network (no batch endpoint); each failure toasts on its own.
   const removeAll = async (nets: { id: string; name: string }[]) => {
-    sel.clear();
     await Promise.all(nets.map(({ id, name }) =>
       queued(tx("network.delete.task", { name }), "DELETE", `/api/networks/${encodeURIComponent(id)}`, undefined, { key: `network:${id}` })
         .catch((e) => toast.error(() => errorText(e)))));
@@ -76,9 +75,10 @@ export const NetworkListPage: Component = () => {
     if (await confirmAction(tx("network.delete.confirm", { name }), { title: tx("network.delete.title"), confirmText: tx("common.action.delete"), danger: true })) void removeAll([{ id, name }]);
   };
   const confirmBulkRemove = async () => {
-    const ids = new Set(sel.ids());
-    const nets = store.items().filter((n) => ids.has(n.Id)).map((n) => ({ id: n.Id, name: n.Name }));
-    if (nets.length && await confirmAction(tx("network.delete.confirmSelected", { n: nets.length }), { title: tx("network.delete.title"), confirmText: tx("common.action.delete"), danger: true })) void removeAll(nets);
+    const nets = sel.picked().map((n) => ({ id: n.Id, name: n.Name }));
+    if (!nets.length || !await confirmAction(tx("network.delete.confirmSelected", { n: nets.length }), { title: tx("network.delete.title"), confirmText: tx("common.action.delete"), danger: true })) return;
+    sel.clear();
+    void removeAll(nets);
   };
 
   return (

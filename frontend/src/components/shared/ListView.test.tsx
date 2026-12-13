@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRoot } from "solid-js";
+import { createRoot, createSignal } from "solid-js";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
-import { createListView, by, More } from "./ListView";
+import { createListView, createSelection, by, More } from "./ListView";
 
 // Only the deep-link test sets search params; elsewhere the view has none.
 const router = vi.hoisted(() => ({ search: {} as Record<string, string | undefined>, setSearch: vi.fn() }));
@@ -86,5 +86,26 @@ describe("More", () => {
     expect(rowClicks).toBe(0);
     fireEvent.click(screen.getByText("收起"));
     expect(screen.queryByText("n3")).toBeNull();
+  });
+});
+
+describe("createSelection", () => {
+  it("acts only on selected rows still in the list", () => {
+    createRoot((dispose) => {
+      const [rows, setRows] = createSignal(["a", "b", "c"]);
+      const sel = createSelection(rows, (r) => r);
+      sel.setAll(true);
+      expect(sel.all()).toBe(true);
+      expect(sel.count()).toBe(3);
+      setRows(["a", "c"]); // b removed by a poll, or hidden by the search
+      expect(sel.ids()).toEqual(["a", "c"]);
+      expect(sel.all()).toBe(true);
+      sel.toggle("a");
+      expect(sel.picked()).toEqual(["c"]);
+      expect(sel.all()).toBe(false);
+      sel.clear();
+      expect(sel.count()).toBe(0);
+      dispose();
+    });
   });
 });

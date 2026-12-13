@@ -66,8 +66,7 @@ export const ContainerListPage: Component = () => {
   onCleanup(() => store.stopPolling());
 
   const bulk = (verb: "start" | "stop" | "pause" | "delete") => {
-    const byId = new Map(store.items().map((c) => [c.Id, containerName(c)]));
-    for (const id of sel.ids()) void act(id, verb, byId.get(id));
+    for (const c of sel.picked()) void act(c.Id, verb, containerName(c));
     sel.clear();
   };
 
@@ -85,11 +84,11 @@ export const ContainerListPage: Component = () => {
 
   // Selection-scoped like Run/Compose: nothing selected → check every container.
   const openCheck = () => {
-    const pool = sel.count() ? store.items().filter((c) => sel.has(c.Id)) : store.items();
+    const pool = sel.count() ? sel.picked() : store.items();
     setCheckTargets(pool.map((c) => ({ id: c.Id, name: containerName(c) || c.Id.slice(0, 8), image: containerImageRef(c) })));
   };
   const openBulkUpgrade = () => {
-    setUpgradeTargets(store.items().filter((c) => sel.has(c.Id)).map(toUpgradeTarget));
+    setUpgradeTargets(sel.picked().map(toUpgradeTarget));
   };
 
   const n = sel.count;
