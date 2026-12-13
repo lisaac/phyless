@@ -1,5 +1,7 @@
 # Static demo
 
+Pages layout: `site/` (landing page) is served at the root, the demo at `/demo/`. Old `/#/…` demo links are redirected by the landing page.
+
 The demo builds the current `main` frontend with an in-memory API/WebSocket mock. Product source files and the normal `frontend/dist` output are untouched; the Pages build runs from a temporary copy and deploys the generated artifact directly.
 
 - Push frontend changes to `main`: `.github/workflows/publish-demo.yml` calls the Pages build with that exact commit.

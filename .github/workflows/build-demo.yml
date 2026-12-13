@@ -5,6 +5,7 @@ on:
     branches: [gh-pages]
     paths:
       - demo/**
+      - site/**
       - .github/workflows/build-demo.yml
   workflow_call:
     inputs:
@@ -42,12 +43,16 @@ jobs:
         run: node pages/demo/smoke.test.mjs
 
       - name: Build static demo
-        run: bash pages/demo/build.sh "$GITHUB_WORKSPACE/source" "$RUNNER_TEMP/phyless-demo-dist"
+        run: bash pages/demo/build.sh "$GITHUB_WORKSPACE/source" "$RUNNER_TEMP/phyless-pages/demo"
+
+      # 落地页在根路径，演示在 /demo/（demo 用 base "./"，换目录无需改构建）
+      - name: Add landing page
+        run: cp -R pages/site/. "$RUNNER_TEMP/phyless-pages/"
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
         with:
-          path: ${{ runner.temp }}/phyless-demo-dist
+          path: ${{ runner.temp }}/phyless-pages
 
   deploy:
     needs: build
