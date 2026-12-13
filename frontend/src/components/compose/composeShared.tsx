@@ -144,7 +144,7 @@ export const ComposeLink: Component<{ labels?: Record<string, string> | null; cl
       <a
         href={href()}
         title={tip()}
-        class={`inline-flex min-w-0 items-center gap-1 text-indigo-400 transition-colors hover:text-indigo-300 hover:underline ${p.class ?? ""}`}
+        class={`link inline-flex min-w-0 items-center gap-1 ${p.class ?? ""}`}
         onClick={(e) => { e.stopPropagation(); e.preventDefault(); navigate(href(), { replace: true }); }}
       >
         <ComposeIcon size={12} />

@@ -98,7 +98,7 @@ export const PodListPage: Component = () => {
                         <span class={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${STATE_DOT[c.Status] ?? "bg-zinc-600"}`} />
                         <a
                           href={`/containers/${c.Id}`}
-                          class="truncate text-indigo-400 transition-colors hover:text-indigo-300 hover:underline"
+                          class="link truncate"
                           onClick={(e) => { e.preventDefault(); navigate(`/containers/${c.Id}`, { replace: true }); }}
                         >{c.Names}</a>
                         <Show when={c.Id === p.InfraId}><span class="shrink-0 text-[10px] text-zinc-500">infra</span></Show>

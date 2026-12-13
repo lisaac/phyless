@@ -220,7 +220,7 @@ export const TaskQueueWidget: Component = () => {
                       {(l) => (
                         <a
                           href={l().href}
-                          class="mt-2 block text-indigo-400 hover:text-indigo-300 hover:underline"
+                          class="link mt-2 block"
                           onClick={(e) => { e.preventDefault(); navigate(l().href, { replace: true }); setPanelHidden(true); }}
                         >→ {l().label}</a>
                       )}

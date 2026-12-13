@@ -154,7 +154,7 @@ export const AccountPicker: Component<{
       <Show when={hiddenCount() > 0}>
         <div class="flex flex-wrap items-center gap-x-2 text-[11px] text-zinc-500">
           <span>{t("pull.account.focusOnly", { hosts: joinNames([...focus()!]) })}</span>
-          <button type="button" class="text-indigo-400 hover:text-indigo-300" onClick={() => setShowAll((v) => !v)}>
+          <button type="button" class="link" onClick={() => setShowAll((v) => !v)}>
             {showAll() ? t("pull.account.showRelevant") : t("pull.account.showOthers", { n: hiddenCount() })}
           </button>
         </div>
@@ -181,7 +181,7 @@ export const AccountPicker: Component<{
                   <span class="truncate text-[10px] text-zinc-500" title={joinNames(users())}>{t("pull.account.usedBy", { services: serviceUsageText(users()) })}</span>
                 </Show>
               </span>
-              <button type="button" class="ml-auto shrink-0 text-[11px] text-indigo-400 hover:text-indigo-300" aria-label={t("pull.account.addFor", { host })} onClick={() => props.onAdd(host)}>{t("pull.account.addShort")}</button>
+              <button type="button" class="link ml-auto shrink-0 text-[11px]" aria-label={t("pull.account.addFor", { host })} onClick={() => props.onAdd(host)}>{t("pull.account.addShort")}</button>
             </div>
             <label class={`border-t border-zinc-800/60 ${rowCls(props.selected(host) === "")}`}>
               <input type="radio" name={`${name}-${host}`} aria-label={t("pull.account.noneFor", { host })} checked={props.selected(host) === ""} onChange={() => props.onSelect(host, "")} />
@@ -236,7 +236,7 @@ const EmptyAccounts: Component<{ text: string; onAdd: (host: string) => void; fo
   <div class="rounded-md border border-dashed border-zinc-700 px-3 py-3 text-center">
     <p class="text-[11px] text-zinc-500">{props.text}</p>
     <div class="mt-2 flex flex-wrap justify-center gap-3">
-      <button type="button" class="text-xs text-indigo-400 hover:text-indigo-300" onClick={() => props.onAdd(host())}>{t("pull.account.addKnown", { name: KNOWN[host()]?.label ?? host() })}</button>
+      <button type="button" class="link text-xs" onClick={() => props.onAdd(host())}>{t("pull.account.addKnown", { name: KNOWN[host()]?.label ?? host() })}</button>
       <button type="button" class="text-xs text-zinc-400 hover:text-zinc-200" onClick={() => props.onAdd("")}>{t("pull.account.addOther")}</button>
     </div>
   </div>
@@ -375,7 +375,7 @@ export const FrontendAccounts: Component<{ options: PullOptionsState; focus?: st
       <div class="mb-1.5 flex items-center justify-between">
         <span class="text-xs text-zinc-500">{t("pull.account.browserTitle")}</span>
         <Show when={rows().length && adding() === null}>
-          <button type="button" class="text-xs text-indigo-400 hover:text-indigo-300" onClick={() => startAdd("")}>{t("pull.account.add")}</button>
+          <button type="button" class="link text-xs" onClick={() => startAdd("")}>{t("pull.account.add")}</button>
         </Show>
       </div>
       <Show when={rows().length || adding() !== null} fallback={
@@ -480,7 +480,7 @@ export const ServerAccounts: Component<{ options: PullOptionsState; focus?: stri
       <div class="mb-1.5 flex items-center justify-between">
         <span class="text-xs text-zinc-500" title={t("pull.account.serverTitleHint")}>{t("pull.account.serverTitle")}</span>
         <Show when={list().length && adding() === null}>
-          <button type="button" class="text-xs text-indigo-400 hover:text-indigo-300" onClick={() => startAdd("")}>{t("pull.account.add")}</button>
+          <button type="button" class="link text-xs" onClick={() => startAdd("")}>{t("pull.account.add")}</button>
         </Show>
       </div>
       <Show when={registries.error}><p class="text-[11px] text-red-400">{t("pull.account.serverLoadFailed")}</p></Show>

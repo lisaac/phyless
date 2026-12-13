@@ -426,7 +426,7 @@ export const ImageListPage: Component = () => {
                   <Show when={img.UsedBy && img.UsedBy.length > 0} fallback={<span class="text-zinc-600">—</span>}>
                     <More each={img.UsedBy} max={3} class="flex flex-col items-start gap-0.5 sm:items-center">
                       {(c) => (
-                        <A href={`/containers/${c.Id}`} replace class="text-indigo-400 hover:text-indigo-300 hover:underline" onClick={(e) => e.stopPropagation()}>
+                        <A href={`/containers/${c.Id}`} replace class="link" onClick={(e) => e.stopPropagation()}>
                           {c.Name}
                         </A>
                       )}

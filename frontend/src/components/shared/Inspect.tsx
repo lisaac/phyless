@@ -46,7 +46,7 @@ export const ContainerLinks: Component<{ items: { Id: string; Name: string }[] }
       {(c, i) => (
         <>
           <Show when={i() > 0}>{", "}</Show>
-          <A href={`/containers/${c.Id}`} replace class="text-indigo-400 hover:text-indigo-300 hover:underline" onClick={(e) => e.stopPropagation()}>
+          <A href={`/containers/${c.Id}`} replace class="link" onClick={(e) => e.stopPropagation()}>
             {c.Name || shortId(c.Id)}
           </A>
         </>
@@ -67,11 +67,11 @@ export const ImageLink: Component<{ id?: string; label: string; class?: string; 
   const open = (e: MouseEvent) => { e.stopPropagation(); openImageInspect(p.id || p.label); };
   return (
     <span class={`inline-flex min-w-0 max-w-full items-baseline gap-1.5 ${p.wrap ? "flex-wrap" : ""} ${p.class ?? ""}`}>
-      <button type="button" class={`min-w-0 text-left transition-colors hover:text-indigo-400 hover:underline ${p.wrap ? "break-all" : "truncate"}`} title={t("files.inspect.viewImage", { name: p.label })} onClick={open}>
+      <button type="button" class={`link-subtle min-w-0 text-left ${p.wrap ? "break-all" : "truncate"}`} title={t("files.inspect.viewImage", { name: p.label })} onClick={open}>
         <Show when={p.full} fallback={p.label}><ImageRef image={p.label} size="" /></Show>
       </button>
       <Show when={p.id}>
-        <button type="button" class="shrink-0 font-mono text-zinc-500 transition-colors hover:text-indigo-400 hover:underline" title={p.id} onClick={open}>
+        <button type="button" class="link-subtle shrink-0 font-mono text-zinc-500" title={p.id} onClick={open}>
           {shortId(p.id)}
         </button>
       </Show>

@@ -26,7 +26,7 @@ import { t, tx } from "../../i18n";
 
 // ponytail: one in-row navigation link look (name / ID / network) — dashed underline turns indigo on hover.
 // A text-decoration, not a border, so the link never makes its line taller than its neighbours.
-const NAV_LINK = "underline decoration-zinc-600 decoration-dashed underline-offset-[3px] transition-colors hover:decoration-indigo-400 hover:text-indigo-400";
+const NAV_LINK = "link-subtle";
 
 // One容器 row, laid out with flex/div "cells" (not a real <table>) so it can
 // be dropped anywhere — including inside ComposeListPage's expanded project
@@ -269,7 +269,7 @@ export const ContainerRow: Component<{
                 href={`http://${location.hostname}:${port.PublicPort}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                class="font-mono text-[11px] text-zinc-400 hover:text-emerald-400 transition-colors"
+                class="link-subtle font-mono text-[11px] text-zinc-400"
                 title={t("container.row.openPort", { addr: `${location.hostname}:${port.PublicPort}` })}
                 onClick={(e) => e.stopPropagation()}
               >
@@ -292,7 +292,7 @@ export const ContainerRow: Component<{
             <Show when={browsable()} fallback={<span class="text-xs text-zinc-500">—</span>}>
               <a
                 href="#"
-                class="text-xs text-zinc-500 hover:text-emerald-400 hover:underline transition-colors"
+                class="link-subtle text-xs text-zinc-500"
                 title={t("container.row.browseRoot")}
                 onClick={(e) => { e.stopPropagation(); e.preventDefault(); setBrowsePath("/"); }}
               >—</a>
@@ -323,7 +323,7 @@ export const ContainerRow: Component<{
               >
                 <a
                   href="#"
-                  class="flex w-fit max-w-full items-center gap-0.5 self-start font-mono text-[11px] text-zinc-400 hover:text-emerald-400 hover:underline transition-colors"
+                  class="flex w-fit max-w-full items-center gap-0.5 self-start link-subtle font-mono text-[11px] text-zinc-400"
                   title={t(m.Mode?.includes("ro") ? "container.row.mountRo" : "container.row.mount", { src: m.Source, dst: m.Destination })}
                   onClick={(e) => { e.stopPropagation(); e.preventDefault(); setBrowsePath(m.Destination || "/"); }}
                 >

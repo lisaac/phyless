@@ -50,7 +50,7 @@ export const ComposeImageList: Component<{
             <Show when={props.chips} fallback={<span class="text-zinc-400">{composeImageSummary(props.entries)}</span>}>
               <ComposeImageChips groups={groups()} />
             </Show>
-            <button type="button" class="shrink-0 text-[11px] text-indigo-400 hover:text-indigo-300" aria-expanded={open()} onClick={() => setOpen((v) => !v)}>
+            <button type="button" class="link shrink-0 text-[11px]" aria-expanded={open()} onClick={() => setOpen((v) => !v)}>
               {open() ? t("common.action.collapse") : t("common.action.expand")}
             </button>
           </div>

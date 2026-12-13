@@ -81,7 +81,7 @@ export const LayerTable: Component<{
             <Row idx="W" size={w().size ?? 0} max={max()}>
               <span class="text-zinc-200">{t("files.layers.writableLayer")}</span>
               <Show when={w().onShow}>
-                <button type="button" class="ml-2 text-indigo-400 hover:text-indigo-300 hover:underline" onClick={() => w().onShow!()}>{t("files.layers.viewChanges")}</button>
+                <button type="button" class="link ml-2" onClick={() => w().onShow!()}>{t("files.layers.viewChanges")}</button>
               </Show>
             </Row>
           )}

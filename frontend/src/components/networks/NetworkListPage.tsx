@@ -128,11 +128,12 @@ export const NetworkListPage: Component = () => {
                 </div>
                 <div class="w-full border-t border-zinc-800/60 px-3 py-2 sm:w-44 sm:shrink-0 sm:border-t-0">
                   <Show when={(n.UsedBy?.length ?? 0) > 0} fallback={<span class="text-xs text-zinc-500">—</span>}>
-                    <More each={n.UsedBy} max={6} class="flex flex-wrap gap-x-1.5 gap-y-0.5">
+                    <More each={n.UsedBy} max={6} class="flex min-w-0 flex-wrap gap-x-1.5 gap-y-0.5">
                       {(c) => (
                         <a
                           href={`/containers/${c.Id}`}
-                          class="text-xs text-indigo-400 hover:text-indigo-300 hover:underline transition-colors"
+                          title={c.Name || c.Id}
+                          class="link block max-w-full truncate text-xs"
                           onClick={(e) => { e.preventDefault(); navigate(`/containers/${c.Id}`, { replace: true }); }}
                         >
                           {c.Name || c.Id.slice(0, 8)}

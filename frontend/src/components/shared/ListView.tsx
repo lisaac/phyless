@@ -281,7 +281,7 @@ export function More<T>(p: { each: readonly T[] | undefined; max?: number; class
       <For each={open() || hidden() <= 0 ? all() : all().slice(0, max())}>{p.children}</For>
       <Show when={hidden() > 0}>
         <button
-          class="w-fit text-left text-[11px] text-zinc-500 transition-colors hover:text-indigo-400 hover:underline"
+          class="link-subtle w-fit text-left text-[11px] text-zinc-500"
           title={open() ? t("common.action.collapse") : t("files.list.expandRest", { n: hidden() })}
           onClick={(e) => { e.stopPropagation(); setOpen(!open()); }}
         >

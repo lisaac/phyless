@@ -544,7 +544,7 @@ export const ContainerDetailPage: Component = () => {
                           <span class="text-zinc-500">{cPort}</span>
                           <span class="text-zinc-600">: </span>
                           <a
-                            class="text-zinc-300 hover:text-indigo-400 transition-colors"
+                            class="link-subtle text-zinc-300"
                             href={`http://${location.hostname}:${b.HostPort}`}
                             target="_blank" rel="noopener"
                           >{b.HostIp && b.HostIp !== "0.0.0.0" ? `${b.HostIp}:` : ""}{b.HostPort}</a>
@@ -563,7 +563,7 @@ export const ContainerDetailPage: Component = () => {
                   <div class="flex flex-wrap items-baseline gap-x-2 break-all">
                     <span class="text-zinc-500">{t("container.detail.netMode")}</span>
                     <span class="text-zinc-300">{t("container.detail.sharedNet")}</span>
-                    <A class="text-zinc-300 hover:text-indigo-400 transition-colors" href={`/containers/${target()}`}>{inspect()?.NetworkContainerName || target().slice(0, 12)}</A>
+                    <A class="link-subtle text-zinc-300" href={`/containers/${target()}`}>{inspect()?.NetworkContainerName || target().slice(0, 12)}</A>
                   </div>
                 )}
               </Show>

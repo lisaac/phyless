@@ -48,6 +48,33 @@ body { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }
 html:not(.dark) .nav-active.nav-active { background-color: #eef2ff; color: #4338ca; box-shadow: inset 2px 0 0 #4f46e5; }
 html:not(.dark) .nav-active.nav-active:hover { background-color: #e0e7ff; color: #3730a3; }
 
+/* ── Text links (the only two link styles; never hand-roll hover:underline) ──
+   .link         standalone/primary link: accent text, underline on hover.
+   .link-subtle  link inside data (names, ids, paths, ports): keeps the
+                 caller's text-zinc-* colour, dashed underline at rest so it
+                 reads as clickable, accent colour + solid underline on hover.
+   Selectors are doubled so they beat the light override table's
+   `html:not(.dark) .text-zinc-*` / `.text-indigo-*` rules. Works on <a>,
+   <A> and link-like <button>s alike. */
+.link, .link-subtle {
+  cursor: pointer;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+  transition: color .15s, text-decoration-color .15s;
+}
+.link.link { color: rgb(var(--accent)); text-decoration: underline transparent; }
+.link.link:hover, .link.link:focus-visible { color: rgb(165 180 252); text-decoration-color: currentColor; }
+.link-subtle.link-subtle { text-decoration: underline dashed rgb(var(--zinc-600)); }
+.link-subtle.link-subtle:hover, .link-subtle.link-subtle:focus-visible {
+  color: rgb(var(--accent));
+  text-decoration-style: solid;
+  text-decoration-color: currentColor;
+}
+html:not(.dark) .link.link { color: #4f46e5; }
+html:not(.dark) .link.link:hover, html:not(.dark) .link.link:focus-visible { color: #3730a3; }
+html:not(.dark) .link-subtle.link-subtle { text-decoration-color: #94a3b8; }
+html:not(.dark) .link-subtle.link-subtle:hover, html:not(.dark) .link-subtle.link-subtle:focus-visible { color: #4f46e5; text-decoration-color: currentColor; }
+
 /* A newly queued task follows the initiating pointer into the persistent
    task control, like a browser download joining its shelf.
    Curved path: X and Y ride separate nested animations with opposite

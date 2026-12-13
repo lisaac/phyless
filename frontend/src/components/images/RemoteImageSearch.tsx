@@ -51,7 +51,7 @@ const Skeleton: Component<{ rows: number }> = (props) => (
 const ErrorLine: Component<{ message: string | Text; onRetry: () => void }> = (props) => (
   <div class="m-3 flex items-start gap-2 border border-red-900/50 bg-red-950/20 px-3 py-2 text-xs text-red-300">
     <span class="min-w-0 flex-1 break-words">{text(props.message)}</span>
-    <button type="button" class="shrink-0 text-indigo-400 hover:text-indigo-300" onClick={props.onRetry}>{t("common.action.retry")}</button>
+    <button type="button" class="link shrink-0" onClick={props.onRetry}>{t("common.action.retry")}</button>
   </div>
 );
 
@@ -275,7 +275,7 @@ export const RemoteImageSearch: Component<{
               <span class="rounded bg-amber-500/10 px-1.5 leading-5 text-amber-300">{t("image.search.anonymous")}</span>
               <span class="text-zinc-500">{t("image.search.anonymousHint")}</span>
               <Show when={props.onAddAccount}>
-                <button type="button" class="text-indigo-400 hover:text-indigo-300" onClick={() => props.onAddAccount!("docker.io")}>{t("image.search.addHubAccount")}</button>
+                <button type="button" class="link" onClick={() => props.onAddAccount!("docker.io")}>{t("image.search.addHubAccount")}</button>
               </Show>
             </>
           }>
@@ -288,7 +288,7 @@ export const RemoteImageSearch: Component<{
               <span class="rounded bg-red-500/10 px-1.5 leading-5 text-red-300">{t("image.search.loginFailed")}</span>
               <span class="min-w-0 break-words text-zinc-500">{t("image.search.loginFailedHint", { error: text(hubError()) })}</span>
               <Show when={props.onAddAccount}>
-                <button type="button" class="text-indigo-400 hover:text-indigo-300" onClick={() => props.onAddAccount!("docker.io")}>{t("image.search.editAccount")}</button>
+                <button type="button" class="link" onClick={() => props.onAddAccount!("docker.io")}>{t("image.search.editAccount")}</button>
               </Show>
             </Show>
           </Show>
@@ -386,7 +386,7 @@ export const RemoteImageSearch: Component<{
                       <Show when={info().description}><p class="line-clamp-2 text-zinc-400">{info().description}</p></Show>
                       <div class="mt-0.5 flex flex-wrap gap-x-3">
                         <Show when={info().source}>
-                          <a class="min-w-0 truncate text-indigo-400 hover:text-indigo-300" href={info().source} target="_blank" rel="noopener noreferrer">{t("image.search.source")}</a>
+                          <a class="link min-w-0 truncate" href={info().source} target="_blank" rel="noopener noreferrer">{t("image.search.source")}</a>
                         </Show>
                         <Show when={info().license}><span>{t("image.search.license", { license: info().license })}</span></Show>
                       </div>

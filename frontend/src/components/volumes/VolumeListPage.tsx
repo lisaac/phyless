@@ -116,7 +116,7 @@ export const VolumeListPage: Component = () => {
                       {(c) => (
                         <a
                           href={`/containers/${c.Id}`}
-                          class="text-xs text-indigo-400 hover:text-indigo-300 hover:underline transition-colors"
+                          class="link text-xs"
                           onClick={(e) => { e.preventDefault(); navigate(`/containers/${c.Id}`, { replace: true }); }}
                         >
                           {c.Name || c.Id.slice(0, 8)}

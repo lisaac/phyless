@@ -31,7 +31,7 @@ import { META_LINE, UsageLine } from "../containers/UsageLine";
 import { errorText, t, T, tx } from "../../i18n";
 
 // Files-tab links for the Compose 文件 column; only files under base_dir are reachable there.
-const fileLinkCls = "text-zinc-400 transition-colors hover:text-indigo-400 hover:underline";
+const fileLinkCls = "link-subtle text-zinc-400";
 const filesUrl = (id: string, rel?: string) => `/compose/${id}?tab=files${rel ? `&file=${encodeURIComponent(rel)}` : ""}`;
 export const composeFileRel = (baseDir: string, file: string) => {
   const base = baseDir.replace(/\/+$/, "");
@@ -305,7 +305,7 @@ export const ComposeListPage: Component = () => {
                           <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <a
                               href={`/compose/${p.id}`}
-                              class="break-all font-medium text-indigo-400 underline decoration-indigo-400/60 decoration-dashed underline-offset-[3px] transition-colors hover:text-indigo-300 hover:decoration-indigo-300"
+                              class="link break-all font-medium"
                               onClick={(e) => { e.stopPropagation(); e.preventDefault(); navigate(`/compose/${p.id}`, { replace: true }); }}
                             >{p.name}</a>
                             <AutoUpdateBadge kind="compose" target={p.id} title={p.name} composeImages={entriesFromContainers(cs())} />

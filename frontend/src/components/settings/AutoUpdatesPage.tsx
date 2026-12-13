@@ -72,7 +72,7 @@ export const AutoUpdatesPage: Component = () => {
                         {(h) => (
                           <a
                             href={h()}
-                            class="break-all font-medium text-indigo-400 transition-colors hover:text-indigo-300 hover:underline"
+                            class="link break-all font-medium"
                             onClick={(e) => { e.preventDefault(); navigate(h(), { replace: true }); }}
                           >{p.target}</a>
                         )}
