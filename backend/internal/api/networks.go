@@ -42,7 +42,9 @@ func (s *Server) handleListNetworks(w http.ResponseWriter, r *http.Request) {
 		if len(c.Names) > 0 {
 			name = strings.TrimPrefix(c.Names[0], "/")
 		}
-		if c.NetworkSettings == nil {
+		// Helper containers (phyless-autoremove-*) are hidden from the
+		// container list, so they must not show up as network users either.
+		if c.NetworkSettings == nil || docker.IsHelper(c.Labels) {
 			continue
 		}
 		for _, ep := range c.NetworkSettings.Networks {
